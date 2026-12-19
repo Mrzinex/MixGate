@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { KeyRound, Loader2, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { bytesToGB, formatBytes, gbToBytes } from '../lib/utils';
@@ -52,11 +52,13 @@ type BoolPermKey =
   | 'can_view_docs';
 
 export function AdminsPage({ currentAdmin }: AdminsPageProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isFa = lang === 'fa';
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Admin | null>(null);
   const [resetTarget, setResetTarget] = useState<Admin | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Admin | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [formError, setFormError] = useState('');
   const [form, setForm] = useState<AdminFormState>({
@@ -97,7 +99,10 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
 
   const deleteMutation = useMutation({
     mutationFn: api.deleteAdmin,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admins'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admins'] });
+      setDeleteTarget(null);
+    },
   });
 
   const resetPwdMutation = useMutation({
@@ -204,8 +209,9 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-semibold tracking-tight text-ink">{t.admins.title}</h1>
+          {!adminsQuery.isLoading && <Badge tone="neutral">{admins.length}</Badge>}
         </div>
         <Button size="sm" onClick={openCreate}>
           <Plus className="h-3.5 w-3.5" />
@@ -213,121 +219,138 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
         </Button>
       </div>
 
-      <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-        {admins.map((admin) => {
-          const trafficPct =
-            admin.traffic_limit_bytes > 0
-              ? Math.min(100, Math.round((admin.traffic_used_bytes / admin.traffic_limit_bytes) * 100))
-              : 0;
-          const clientPct =
-            admin.max_clients > 0
-              ? Math.min(100, Math.round((admin.client_count / admin.max_clients) * 100))
-              : 0;
+      {adminsQuery.isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-inkMuted">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {isFa ? 'در حال بارگذاری...' : 'Loading...'}
+        </div>
+      ) : admins.length === 0 ? (
+        <Card className="p-8 text-center">
+          <Users className="mx-auto mb-3 h-8 w-8 text-inkMuted" />
+          <p className="text-sm text-inkSecondary">
+            {isFa ? 'هنوز ادمینی وجود ندارد' : 'No admins yet'}
+          </p>
+        </Card>
+      ) : (
+        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          {admins.map((admin) => {
+            const trafficPct =
+              admin.traffic_limit_bytes > 0
+                ? Math.min(100, Math.round((admin.traffic_used_bytes / admin.traffic_limit_bytes) * 100))
+                : 0;
+            const clientPct =
+              admin.max_clients > 0
+                ? Math.min(100, Math.round((admin.client_count / admin.max_clients) * 100))
+                : 0;
+            const activePerms = permLabels.filter(([key]) => admin.permissions[key]);
 
-          return (
-            <Card key={admin.id} className="flex flex-col justify-between p-4">
-              <div className="space-y-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-ink">{admin.username}</h3>
-                      <Badge tone={admin.role === 'super_admin' ? 'emerald' : 'neutral'}>
-                        {admin.role === 'super_admin' ? t.superAdmin : t.reseller}
-                      </Badge>
+            return (
+              <Card key={admin.id} className="flex flex-col justify-between p-4">
+                <div className="space-y-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-ink">{admin.username}</h3>
+                        <Badge tone={admin.role === 'super_admin' ? 'emerald' : 'neutral'}>
+                          {admin.role === 'super_admin' ? t.superAdmin : t.reseller}
+                        </Badge>
+                      </div>
+                      <div dir="ltr" className="mt-1 font-mono text-xs text-emerald-600 dark:text-emerald-400">
+                        {admin.custom_path}
+                      </div>
                     </div>
-                    <div dir="ltr" className="mt-1 font-mono text-xs text-emerald-600 dark:text-emerald-400">
-                      {admin.custom_path}
-                    </div>
-                  </div>
-                  <Badge tone={admin.enabled ? 'emerald' : 'rose'}>
-                    {admin.enabled ? t.active : t.disabled}
-                  </Badge>
-                </div>
-
-                <div className="space-y-2.5 rounded-md border border-hairline bg-subtle p-3">
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className="text-inkMuted">{t.admins.trafficUsage}</span>
-                      <span dir="ltr" className="font-mono text-ink">
-                        {formatBytes(admin.traffic_used_bytes)} /{' '}
-                        {admin.traffic_limit_bytes === 0
-                          ? t.unlimited
-                          : formatBytes(admin.traffic_limit_bytes)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-hairline">
-                      <div
-                        className="h-full rounded-full bg-emerald-500 transition-all"
-                        style={{ width: `${admin.traffic_limit_bytes === 0 ? 12 : trafficPct}%` }}
-                      />
-                    </div>
+                    <Badge tone={admin.enabled ? 'emerald' : 'rose'}>
+                      {admin.enabled ? t.active : t.disabled}
+                    </Badge>
                   </div>
 
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1 text-inkMuted">
-                        <Users className="h-3 w-3" /> {t.admins.clients}
-                      </span>
-                      <span dir="ltr" className="font-mono text-ink">
-                        {admin.client_count} / {admin.max_clients === 0 ? t.unlimited : admin.max_clients}
-                      </span>
+                  <div className="space-y-2.5 rounded-md border border-hairline bg-subtle p-3">
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <span className="text-inkMuted">{t.admins.trafficUsage}</span>
+                        <span dir="ltr" className="font-mono text-ink">
+                          {formatBytes(admin.traffic_used_bytes)} /{' '}
+                          {admin.traffic_limit_bytes === 0
+                            ? t.unlimited
+                            : formatBytes(admin.traffic_limit_bytes)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-hairline">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 transition-all"
+                          style={{ width: `${admin.traffic_limit_bytes === 0 ? 12 : trafficPct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-hairline">
-                      <div
-                        className="h-full rounded-full bg-teal-500 transition-all"
-                        style={{ width: `${admin.max_clients === 0 ? 12 : clientPct}%` }}
-                      />
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1 text-inkMuted">
+                          <Users className="h-3 w-3" /> {t.admins.clients}
+                        </span>
+                        <span dir="ltr" className="font-mono text-ink">
+                          {admin.client_count} / {admin.max_clients === 0 ? t.unlimited : admin.max_clients}
+                        </span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-hairline">
+                        <div
+                          className="h-full rounded-full bg-teal-500 transition-all"
+                          style={{ width: `${admin.max_clients === 0 ? 12 : clientPct}%` }}
+                        />
+                      </div>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {admin.totp_enabled && <Badge tone="emerald">2FA</Badge>}
+                    {admin.expires_at && (
+                      <Badge tone="amber">{admin.expires_at.slice(0, 10)}</Badge>
+                    )}
+                    {admin.role !== 'super_admin' && activePerms.length > 0 && (
+                      <>
+                        {activePerms.slice(0, 3).map(([key, label]) => (
+                          <Badge key={key} tone="neutral">{label}</Badge>
+                        ))}
+                        {activePerms.length > 3 && (
+                          <Badge tone="neutral">+{activePerms.length - 3}</Badge>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {admin.totp_enabled && <Badge tone="emerald">2FA</Badge>}
-                  {admin.expires_at && (
-                    <Badge tone="amber">{admin.expires_at.slice(0, 10)}</Badge>
-                  )}
-                  {admin.permissions.can_view_stats && <Badge tone="neutral">{t.nav.info}</Badge>}
-                  {admin.permissions.can_create_client && <Badge tone="neutral">{t.nav.client}</Badge>}
-                  {admin.permissions.can_manage_inbounds && <Badge tone="neutral">{t.nav.inbound}</Badge>}
-                  {admin.permissions.can_manage_nodes && <Badge tone="neutral">{t.nav.nodes}</Badge>}
-                </div>
-              </div>
-
-              <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-hairline pt-3">
-                <Button size="sm" variant="secondary" onClick={() => openEdit(admin)}>
-                  <Pencil className="h-3.5 w-3.5" />
-                  {t.edit}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setFormError('');
-                    setResetPasswordVal('');
-                    setResetTarget(admin);
-                  }}
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  {t.login.password}
-                </Button>
-                {admin.role !== 'super_admin' && (
+                <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-hairline pt-3">
+                  <Button size="sm" variant="secondary" onClick={() => openEdit(admin)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    {t.edit}
+                  </Button>
                   <Button
                     size="sm"
-                    variant="danger"
+                    variant="ghost"
                     onClick={() => {
-                      if (window.confirm(`${t.confirmDelete} (${admin.username})`)) {
-                        deleteMutation.mutate(admin.id);
-                      }
+                      setFormError('');
+                      setResetPasswordVal('');
+                      setResetTarget(admin);
                     }}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <KeyRound className="h-3.5 w-3.5" />
+                    {t.login.password}
                   </Button>
-                )}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+                  {admin.role !== 'super_admin' && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setDeleteTarget(admin)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       <Modal
         open={modalOpen}
@@ -486,6 +509,35 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={t.confirmDelete}
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">
+            {isFa
+              ? `آیا مطمئن هستید که می‌خواهید «${deleteTarget?.username}» را حذف کنید؟ این عملیات قابل بازگشت نیست.`
+              : `Delete "${deleteTarget?.username}"? This cannot be undone.`}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+              }}
+              disabled={deleteMutation.isPending}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
