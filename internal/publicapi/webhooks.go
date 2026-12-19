@@ -122,8 +122,10 @@ func (d *WebhookDispatcher) EnqueueEvent(e events.Event) {
 		case <-d.stopCh:
 			return
 		case d.queue <- job:
-		default:
-			go d.deliver(job)
+		case <-time.After(100 * time.Millisecond):
+			// Queue is saturated: drop this delivery instead of spawning an
+			// unbounded goroutine. Workers will drain the backlog.
+			_ = d.store.InsertNotificationLog(ctx, models.NotifyChannelWebhook, e.Type, models.NotifyStatusFailed, job.summary, "queue full: dropped")
 		}
 	}
 }
@@ -189,9 +191,14 @@ func (d *WebhookDispatcher) deliverWithContext(ctx context.Context, job webhookJ
 			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
-				timer.Stop()
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
 				lastErr = ctx.Err()
-				break
+				return lastStatus, lastErr
 			case <-timer.C:
 			}
 		}
