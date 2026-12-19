@@ -107,7 +107,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 pb-3 pt-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-accent bg-accent-lit text-white shadow-[0_6px_16px_-4px_rgba(10,132,255,0.5),inset_0_1px_0_rgba(255,255,255,0.35)]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-gradient-to-br from-[var(--accent)] to-[var(--accent-hover)] text-white shadow-[0_6px_16px_-4px_var(--accent),inset_0_1px_0_rgba(255,255,255,0.4)]">
             <Shield className="h-4 w-4" />
           </div>
           <div>
@@ -127,7 +127,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3">
         {visibleGroups.map((group) => (
           <div key={group.groupKey}>
-            <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.09em] text-inkMuted">
+            <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-inkMuted">
               {t.navGroups[group.groupKey]}
             </div>
             <div className="space-y-0.5">
@@ -143,7 +143,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                       cn(
                         'flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-[13px] font-medium transition-all duration-200 ease-apple active:scale-[0.98]',
                         isActive
-                          ? 'border border-accent/20 bg-accent/[0.14] text-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_0_18px_-6px_var(--accent)]'
+                          ? 'border border-accent/25 bg-accent/[0.16] text-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_0_20px_-6px_var(--accent)]'
                           : 'border border-transparent text-inkSecondary hover:bg-subtle hover:text-ink',
                       )
                     }
@@ -210,7 +210,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex p-3 lg:hidden">
           <div
-            className="backdrop-fade fixed inset-0 bg-black/45 backdrop-blur-[10px]"
+            className="backdrop-fade fixed inset-0 bg-black/50 backdrop-blur-[12px]"
             onClick={() => setMobileOpen(false)}
           />
           <aside className="glass-sidebar sheet-slide relative z-50 w-[252px] overflow-hidden rounded-[24px]">
@@ -241,12 +241,12 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                 onClick={toggleTheme}
                 title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                 aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary transition-colors hover:bg-elevated hover:text-ink"
+                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary transition-all duration-200 hover:bg-elevated hover:text-ink"
               >
                 {theme === 'dark' ? (
-                  <Sun className="h-3.5 w-3.5 text-[#ff9f0a]" />
+                  <Sun className="h-3.5 w-3.5 text-[#ff9f0a] transition-transform duration-300" />
                 ) : (
-                  <Moon className="h-3.5 w-3.5 text-[#5856d6]" />
+                  <Moon className="h-3.5 w-3.5 text-[#5856d6] transition-transform duration-300 -rotate-12" />
                 )}
                 <span className="hidden sm:inline">{theme === 'dark' ? 'Dark' : 'Light'}</span>
               </button>
