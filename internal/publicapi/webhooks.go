@@ -48,6 +48,10 @@ type WebhookDispatcher struct {
 	maxRetries int
 	baseDelay  time.Duration
 
+	// enqueueMu serializes EnqueueEvent with Stop so that a job cannot slip
+	// into the queue after workers have exited.
+	enqueueMu sync.RWMutex
+
 	queue    chan webhookJob
 	wg       sync.WaitGroup
 	stopOnce sync.Once
@@ -123,6 +127,8 @@ func SignPayload(secret string, body []byte) string {
 }
 
 func (d *WebhookDispatcher) EnqueueEvent(e events.Event) {
+	d.enqueueMu.RLock()
+	defer d.enqueueMu.RUnlock()
 	if d.stopped.Load() {
 		return
 	}
@@ -164,7 +170,10 @@ func (d *WebhookDispatcher) EnqueueEvent(e events.Event) {
 		case <-time.After(100 * time.Millisecond):
 			// Queue is saturated: drop this delivery instead of spawning an
 			// unbounded goroutine. Workers will drain the backlog.
-			_ = d.store.InsertNotificationLog(ctx, models.NotifyChannelWebhook, e.Type, models.NotifyStatusFailed, job.summary, "queue full: dropped")
+			// Use a fresh context: the outer one has already been cancelled.
+			recCtx, recCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = d.store.InsertNotificationLog(recCtx, models.NotifyChannelWebhook, e.Type, models.NotifyStatusFailed, job.summary, "queue full: dropped")
+			recCancel()
 		}
 	}
 }
@@ -239,15 +248,21 @@ func computeBackoff(base time.Duration, attempt int) time.Duration {
 	if base <= 0 || attempt <= 0 {
 		return 0
 	}
+	// Cap the starting value so doubling cannot overflow.
+	if base > maxRetryDelay {
+		return maxRetryDelay
+	}
 	d := base
 	for i := 1; i < attempt; i++ {
+		// Check before multiplying: if d is already over half the cap,
+		// one more doubling would exceed it (or overflow).
+		if d > maxRetryDelay/2 {
+			return maxRetryDelay
+		}
 		d *= 2
 		if d >= maxRetryDelay {
 			return maxRetryDelay
 		}
-	}
-	if d > maxRetryDelay {
-		return maxRetryDelay
 	}
 	return d
 }
@@ -343,8 +358,12 @@ func (d *WebhookDispatcher) deliverWithContext(ctx context.Context, job webhookJ
 
 func (d *WebhookDispatcher) Stop() {
 	d.stopOnce.Do(func() {
+		// Wait for any in-flight EnqueueEvent calls to finish before closing
+		// stopCh. New calls will see stopped=true and return immediately.
+		d.enqueueMu.Lock()
 		d.stopped.Store(true)
 		close(d.stopCh)
+		d.enqueueMu.Unlock()
 	})
 	d.wg.Wait()
 }
