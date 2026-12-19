@@ -53,6 +53,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/openapi.json", h.handleOpenAPI)
 
 	mux.HandleFunc("GET /api/v1/info", h.authenticate(ScopeInfoRead, h.handleInfo))
+	mux.HandleFunc("GET /api/v1/metrics", h.authenticate(ScopeInfoRead, h.handleMetrics))
 	mux.HandleFunc("GET /api/v1/nodes", h.authenticate(ScopeNodesRead, h.handleNodes))
 	mux.HandleFunc("GET /api/v1/inbounds", h.authenticate(ScopeInboundsRead, h.handleInbounds))
 	mux.HandleFunc("GET /api/v1/tunnels", h.authenticate(ScopeTunnelsRead, h.handleTunnels))
@@ -213,6 +214,76 @@ func (h *Handler) handleInfo(w http.ResponseWriter, r *http.Request, p *principa
 	})
 }
 
+func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request, p *principal) {
+	ctx := r.Context()
+	var scopeAdmin int64
+	if !p.isSuper() {
+		scopeAdmin = p.admin.ID
+	}
+	totalUsers, onlineUsers, deleted, traffic, err := h.deps.Store.GetDashboardTotals(ctx, scopeAdmin)
+	if err != nil {
+		http.Error(w, "failed to load totals", http.StatusInternalServerError)
+		return
+	}
+	nodes, err := h.deps.Store.ListNodes(ctx)
+	if err != nil {
+		http.Error(w, "failed to load nodes", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	writeLine := func(line string) {
+		_, _ = fmt.Fprintln(w, line)
+	}
+	writeLine("# HELP mixgate_clients_total Number of clients visible to the API key owner.")
+	writeLine("# TYPE mixgate_clients_total gauge")
+	_, _ = fmt.Fprintf(w, "mixgate_clients_total %d\n", totalUsers)
+	writeLine("# HELP mixgate_clients_online Number of online clients visible to the API key owner.")
+	writeLine("# TYPE mixgate_clients_online gauge")
+	_, _ = fmt.Fprintf(w, "mixgate_clients_online %d\n", onlineUsers)
+	writeLine("# HELP mixgate_clients_deleted Number of deleted clients visible to the API key owner.")
+	writeLine("# TYPE mixgate_clients_deleted gauge")
+	_, _ = fmt.Fprintf(w, "mixgate_clients_deleted %d\n", deleted)
+	writeLine("# HELP mixgate_traffic_bytes_total Cumulative client traffic in bytes.")
+	writeLine("# TYPE mixgate_traffic_bytes_total counter")
+	_, _ = fmt.Fprintf(w, "mixgate_traffic_bytes_total %d\n", traffic)
+
+	var nodesTotal, nodesOnline int
+	for _, node := range nodes {
+		if !p.allowsNode(node.ID) {
+			continue
+		}
+		nodesTotal++
+		if node.Status == "online" {
+			nodesOnline++
+		}
+	}
+	writeLine("# HELP mixgate_nodes_total Number of nodes visible to the API key owner.")
+	writeLine("# TYPE mixgate_nodes_total gauge")
+	_, _ = fmt.Fprintf(w, "mixgate_nodes_total %d\n", nodesTotal)
+	writeLine("# HELP mixgate_nodes_online Number of online nodes visible to the API key owner.")
+	writeLine("# TYPE mixgate_nodes_online gauge")
+	_, _ = fmt.Fprintf(w, "mixgate_nodes_online %d\n", nodesOnline)
+	writeLine("# HELP mixgate_node_cpu_percent Current node CPU utilization percentage.")
+	writeLine("# TYPE mixgate_node_cpu_percent gauge")
+	writeLine("# HELP mixgate_node_ram_percent Current node RAM utilization percentage.")
+	writeLine("# TYPE mixgate_node_ram_percent gauge")
+	for _, node := range nodes {
+		if !p.allowsNode(node.ID) {
+			continue
+		}
+		labels := fmt.Sprintf(`node="%s",role="%s"`, escapePrometheusLabel(node.Name), escapePrometheusLabel(node.NodeRole))
+		_, _ = fmt.Fprintf(w, "mixgate_node_cpu_percent{%s} %g\n", labels, node.CPUUsage)
+		_, _ = fmt.Fprintf(w, "mixgate_node_ram_percent{%s} %g\n", labels, node.RAMUsage)
+	}
+}
+
+func escapePrometheusLabel(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, "\n", `\n`)
+	return strings.ReplaceAll(value, `"`, `\"`)
+}
+
 func (h *Handler) handleNodes(w http.ResponseWriter, r *http.Request, p *principal) {
 	ctx := r.Context()
 	nodes, err := h.deps.Store.ListNodes(ctx)
@@ -261,15 +332,15 @@ func (h *Handler) handleInbounds(w http.ResponseWriter, r *http.Request, p *prin
 			continue
 		}
 		out = append(out, map[string]any{
-			"id":            inb.ID,
-			"tag":           inb.Tag,
-			"protocol":      inb.Protocol,
-			"engine":        inb.Engine,
-			"node_id":       inb.NodeID,
-			"node_name":     inb.NodeName,
-			"listen_port":   inb.ListenPort,
-			"enabled":       inb.Enabled,
-			"client_count":  inb.ClientCount,
+			"id":             inb.ID,
+			"tag":            inb.Tag,
+			"protocol":       inb.Protocol,
+			"engine":         inb.Engine,
+			"node_id":        inb.NodeID,
+			"node_name":      inb.NodeName,
+			"listen_port":    inb.ListenPort,
+			"enabled":        inb.Enabled,
+			"client_count":   inb.ClientCount,
 			"active_clients": inb.ClientCount,
 		})
 	}
@@ -429,14 +500,14 @@ func (h *Handler) handleClientAction(w http.ResponseWriter, r *http.Request, p *
 }
 
 type createClientBody struct {
-	InboundID         int64   `json:"inbound_id"`
-	Name              string  `json:"name"`
-	TrafficLimitBytes int64   `json:"traffic_limit_bytes"`
-	ExpiryTime        string  `json:"expiry_time"`
-	OnHold            bool    `json:"on_hold"`
-	OnHoldDurationSec int64   `json:"on_hold_duration_sec"`
-	MaxDevices        int     `json:"max_devices"`
-	Enabled           *bool   `json:"enabled"`
+	InboundID         int64  `json:"inbound_id"`
+	Name              string `json:"name"`
+	TrafficLimitBytes int64  `json:"traffic_limit_bytes"`
+	ExpiryTime        string `json:"expiry_time"`
+	OnHold            bool   `json:"on_hold"`
+	OnHoldDurationSec int64  `json:"on_hold_duration_sec"`
+	MaxDevices        int    `json:"max_devices"`
+	Enabled           *bool  `json:"enabled"`
 	RemoteBinding     *struct {
 		NodePanelID     int64  `json:"node_panel_id"`
 		RemoteInboundID string `json:"remote_inbound_id"`

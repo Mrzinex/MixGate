@@ -118,6 +118,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
   const [nodeFilter, setNodeFilter] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<RoutingRule | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RoutingRule | null>(null);
   const [form, setForm] = useState<RoutingFormState>(() => defaultRoutingForm(''));
   const [formError, setFormError] = useState('');
 
@@ -550,11 +551,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                         <Button
                           variant="danger"
                           size="sm"
-                          onClick={() => {
-                            if (window.confirm(t.routing.deleteConfirm)) {
-                              deleteMutation.mutate(rule.id);
-                            }
-                          }}
+                          onClick={() => setDeleteTarget(rule)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -567,6 +564,34 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
           })}
         </div>
       )}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={t.routing.deleteConfirm}
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">
+            {deleteTarget?.inbound_tag || `#${deleteTarget?.inbound_id}`}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+                setDeleteTarget(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={modalOpen}

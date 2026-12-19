@@ -377,6 +377,18 @@ func TestPhase6PublicBotAPIScopesResellerQuotasRateLimitAndOpenAPI(t *testing.T)
 	if rec := doPublicAPI(handler, http.MethodGet, "/api/v1/info", "Authorization", "Bearer "+readOnlyKey, nil); rec.Code != http.StatusOK {
 		t.Fatalf("Bearer auth expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
+	if rec := doPublicAPI(handler, http.MethodGet, "/api/v1/metrics", "", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("metrics without key expected 401, got %d", rec.Code)
+	}
+	metricsRec := doPublicAPI(handler, http.MethodGet, "/api/v1/metrics", "X-API-Key", readOnlyKey, nil)
+	if metricsRec.Code != http.StatusOK {
+		t.Fatalf("metrics with info:read scope expected 200, got %d: %s", metricsRec.Code, metricsRec.Body.String())
+	}
+	if !strings.HasPrefix(metricsRec.Header().Get("Content-Type"), "text/plain") ||
+		!strings.Contains(metricsRec.Body.String(), "# TYPE mixgate_clients_total gauge") ||
+		!strings.Contains(metricsRec.Body.String(), "mixgate_traffic_bytes_total ") {
+		t.Fatalf("unexpected Prometheus metrics response: %s", metricsRec.Body.String())
+	}
 
 	forbidCreate := doPublicAPI(handler, http.MethodPost, "/api/v1/clients", "X-API-Key", readOnlyKey, map[string]any{
 		"inbound_id": inbResp.Inbound.ID,
@@ -387,10 +399,10 @@ func TestPhase6PublicBotAPIScopesResellerQuotasRateLimitAndOpenAPI(t *testing.T)
 	}
 
 	superClientRec := doPublicAPI(handler, http.MethodPost, "/api/v1/clients", "X-API-Key", superFullKey, map[string]any{
-		"inbound_id":          inbResp.Inbound.ID,
-		"name":                "super-owned-client",
-		"traffic_limit_bytes": 10737418240,
-		"on_hold":             true,
+		"inbound_id":           inbResp.Inbound.ID,
+		"name":                 "super-owned-client",
+		"traffic_limit_bytes":  10737418240,
+		"on_hold":              true,
 		"on_hold_duration_sec": 2592000,
 	})
 	if superClientRec.Code != http.StatusCreated {

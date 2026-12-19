@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Globe,
+  Loader2,
   Pencil,
   Plus,
   Power,
@@ -178,6 +179,7 @@ function buildLivePreview(
 export function HostsPage({ currentAdmin }: HostsPageProps) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const [deleteTarget, setDeleteTarget] = useState<InboundHost | null>(null);
 
   const [inboundFilter, setInboundFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -468,7 +470,12 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
         </div>
       </div>
 
-      {groupedByInbound.length === 0 ? (
+      {inboundsQuery.isLoading || hostsQuery.isLoading ? (
+        <Card className="flex items-center justify-center gap-2 p-8 text-xs text-inkMuted">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {t.loading}
+        </Card>
+      ) : groupedByInbound.length === 0 ? (
         <Card className="p-8 text-center text-xs text-inkMuted">{t.inbounds.noInbounds}</Card>
       ) : (
         <div className="space-y-4">
@@ -581,11 +588,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => {
-                              if (window.confirm(`${t.confirmDelete} (${h.remark || h.address})`)) {
-                                deleteMutation.mutate(h.id);
-                              }
-                            }}
+                            onClick={() => setDeleteTarget(h)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -599,6 +602,34 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
           ))}
         </div>
       )}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={t.confirmDelete}
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">
+            {deleteTarget?.remark || deleteTarget?.address}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+                setDeleteTarget(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={modalOpen}

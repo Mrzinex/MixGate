@@ -16,6 +16,7 @@ import {
   Info,
   Layers,
   LayoutGrid,
+  Loader2,
   Link2,
   Pencil,
   Plus,
@@ -175,6 +176,10 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
   const [bulkTrafficGB, setBulkTrafficGB] = useState('10');
   const [bulkTargetGroup, setBulkTargetGroup] = useState('');
   const [bulkFeedback, setBulkFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{
+    label: string;
+    confirm: () => void;
+  } | null>(null);
 
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<ClientGroup | null>(null);
@@ -753,11 +758,12 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                 size="sm"
                 variant="danger"
                 disabled={bulkMutation.isPending}
-                onClick={() => {
-                  if (window.confirm(`${t.confirmDelete} (${selectedIds.length})`)) {
-                    bulkMutation.mutate({ action: 'delete', client_ids: selectedIds });
-                  }
-                }}
+                onClick={() =>
+                  setDeleteConfirmation({
+                    label: `${selectedIds.length}`,
+                    confirm: () => bulkMutation.mutate({ action: 'delete', client_ids: selectedIds }),
+                  })
+                }
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {t.clients.bulkDelete}
@@ -767,7 +773,12 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
         </Card>
       )}
 
-      {viewMode === 'table' ? (
+      {clientsQuery.isLoading ? (
+        <Card className="flex items-center justify-center gap-2 p-8 text-xs text-inkMuted">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {t.loading}
+        </Card>
+      ) : viewMode === 'table' ? (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
@@ -968,11 +979,12 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                               variant="ghost"
                               className="h-7 w-7 p-0 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
                               title={t.delete}
-                              onClick={() => {
-                                if (window.confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
-                                  deleteMutation.mutate(cl.id);
-                                }
-                              }}
+                              onClick={() =>
+                                setDeleteConfirmation({
+                                  label: cl.email_or_name,
+                                  confirm: () => deleteMutation.mutate(cl.id),
+                                })
+                              }
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -1208,11 +1220,12 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                           variant="ghost"
                           className="h-7 w-7 p-0 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
                           title={t.delete}
-                          onClick={() => {
-                            if (window.confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
-                              deleteMutation.mutate(cl.id);
-                            }
-                          }}
+                          onClick={() =>
+                            setDeleteConfirmation({
+                              label: cl.email_or_name,
+                              confirm: () => deleteMutation.mutate(cl.id),
+                            })
+                          }
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -1231,6 +1244,36 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
         )}
       </div>
       )}
+
+      <Modal
+        open={Boolean(deleteConfirmation)}
+        title={t.confirmDelete}
+        onClose={() => setDeleteConfirmation(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">{deleteConfirmation?.label}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteConfirmation(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={
+                deleteMutation.isPending ||
+                bulkMutation.isPending ||
+                deleteGroupMutation.isPending
+              }
+              onClick={() => {
+                deleteConfirmation?.confirm();
+                setDeleteConfirmation(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={modalOpen}
@@ -1414,11 +1457,12 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                       size="sm"
                       variant="ghost"
                       className="text-rose-500"
-                      onClick={() => {
-                        if (window.confirm(`${t.confirmDelete} (${g.name})`)) {
-                          deleteGroupMutation.mutate(g.id);
-                        }
-                      }}
+                      onClick={() =>
+                        setDeleteConfirmation({
+                          label: g.name,
+                          confirm: () => deleteGroupMutation.mutate(g.id),
+                        })
+                      }
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
