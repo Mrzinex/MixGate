@@ -31,7 +31,7 @@ export function Checkbox({ checked, onChange, label, disabled = false, className
         className={cn(
           'flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-all duration-200 ease-apple focus:outline-none focus:ring-2 focus:ring-accent/30',
           checked
-            ? 'border-accent bg-accent text-white shadow-[0_2px_6px_rgba(10,132,255,0.35)]'
+            ? 'border-accent bg-accent text-white shadow-[0_2px_6px_var(--accent-shadow)]'
             : 'border-hairlineHover bg-subtle hover:border-accent/60',
         )}
       >
@@ -73,7 +73,7 @@ export function Switch({ checked, onChange, label, description, disabled = false
       >
         <span
           className={cn(
-            'inline-block h-4.5 w-4.5 h-[18px] w-[18px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.22)] transition-transform duration-200 ease-apple',
+            'inline-block h-[18px] w-[18px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.22)] transition-transform duration-200 ease-apple',
             checked ? 'translate-x-[19px] rtl:-translate-x-[19px]' : 'translate-x-[2px] rtl:-translate-x-[2px]',
           )}
         />
@@ -123,7 +123,7 @@ export function SegmentedControl<T extends string = string>({
             className={cn(
               'rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ease-apple active:scale-[0.98]',
               active
-                ? 'bg-accent bg-accent-lit text-white shadow-[0_4px_14px_-2px_rgba(10,132,255,0.45),inset_0_1px_0_rgba(255,255,255,0.3)]'
+                ? 'bg-accent bg-accent-lit text-white shadow-[0_4px_14px_-2px_var(--accent-shadow),inset_0_1px_0_rgba(255,255,255,0.3)]'
                 : 'text-inkMuted hover:bg-subtle hover:text-ink',
             )}
           >
