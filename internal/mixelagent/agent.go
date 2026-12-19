@@ -76,9 +76,25 @@ type DoctorCheck struct {
 	Detail string `json:"detail"`
 }
 
-func Enroll(ctx context.Context, masterURL, token, dataDir, advertiseHost string, insecureSkipVerify bool) (*Config, error) {
+func isLoopbackIP(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func Enroll(ctx context.Context, masterURL, token, dataDir, advertiseHost string) (*Config, error) {
 	if masterURL == "" || token == "" {
 		return nil, errors.New("master URL and enrollment token are required")
+	}
+	parsedMaster, err := url.Parse(strings.TrimRight(masterURL, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("parse master URL: %w", err)
+	}
+	if parsedMaster.User != nil || parsedMaster.Hostname() == "" || parsedMaster.RawQuery != "" || parsedMaster.Fragment != "" {
+		return nil, errors.New("master URL must not contain credentials and must include a host")
+	}
+	if parsedMaster.Scheme != "https" &&
+		!(parsedMaster.Scheme == "http" && (strings.EqualFold(parsedMaster.Hostname(), "localhost") || isLoopbackIP(parsedMaster.Hostname()))) {
+		return nil, errors.New("master URL must use HTTPS with a trusted certificate (HTTP is allowed only on loopback)")
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
@@ -94,10 +110,6 @@ func Enroll(ctx context.Context, masterURL, token, dataDir, advertiseHost string
 		return nil, fmt.Errorf("write local private key: %w", err)
 	}
 
-	parsedMaster, err := url.Parse(strings.TrimRight(masterURL, "/"))
-	if err != nil {
-		return nil, fmt.Errorf("parse master URL: %w", err)
-	}
 	if advertiseHost == "" {
 		if h, err := os.Hostname(); err == nil && h != "" {
 			advertiseHost = h
@@ -117,8 +129,7 @@ func Enroll(ctx context.Context, masterURL, token, dataDir, advertiseHost string
 		Timeout: 20 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
-				MinVersion:         tls.VersionTLS12,
-				InsecureSkipVerify: insecureSkipVerify,
+				MinVersion: tls.VersionTLS12,
 			},
 		},
 	}

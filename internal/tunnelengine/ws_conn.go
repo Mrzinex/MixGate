@@ -195,11 +195,12 @@ func dialWebSocketWithSNI(ctx context.Context, targetAddr, path string, useTLS b
 		WriteBufferSize:  64 * 1024,
 	}
 	if useTLS {
-		dialer.TLSClientConfig = &tls.Config{
-			MinVersion:         tls.VersionTLS13,
-			InsecureSkipVerify: true,
-			ServerName:         sni,
+		serverName := tunnelTLSServerName(sni, targetAddr)
+		tlsConfig, err := tunnelTLSClientConfig(serverName)
+		if err != nil {
+			return nil, err
 		}
+		dialer.TLSClientConfig = tlsConfig
 	}
 	hdr := http.Header{}
 	hdr.Set("User-Agent", browserUserAgent)

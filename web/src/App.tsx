@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './lib/api';
@@ -8,19 +8,20 @@ import { canAccessSection, getFirstPermittedPath, type SectionKey } from './lib/
 import type { Admin } from './types';
 import { Layout } from './components/Layout';
 import { ToastHost } from './components/ui/ToastHost';
-import { LoginPage } from './pages/LoginPage';
-import { InfoPage } from './pages/InfoPage';
-import { NodesPage } from './pages/NodesPage';
-import { TunnelsPage } from './pages/TunnelsPage';
-import { InboundsPage } from './pages/InboundsPage';
-import { HostsPage } from './pages/HostsPage';
-import { ClientsPage } from './pages/ClientsPage';
-import { AdminsPage } from './pages/AdminsPage';
-import { OutboundsPage } from './pages/OutboundsPage';
-import { RoutingPage } from './pages/RoutingPage';
-import { MigrationPage } from './pages/MigrationPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ApiDocsPage } from './pages/ApiDocsPage';
+
+const LoginPage = lazy(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })));
+const InfoPage = lazy(() => import('./pages/InfoPage').then((module) => ({ default: module.InfoPage })));
+const NodesPage = lazy(() => import('./pages/NodesPage').then((module) => ({ default: module.NodesPage })));
+const TunnelsPage = lazy(() => import('./pages/TunnelsPage').then((module) => ({ default: module.TunnelsPage })));
+const InboundsPage = lazy(() => import('./pages/InboundsPage').then((module) => ({ default: module.InboundsPage })));
+const HostsPage = lazy(() => import('./pages/HostsPage').then((module) => ({ default: module.HostsPage })));
+const ClientsPage = lazy(() => import('./pages/ClientsPage').then((module) => ({ default: module.ClientsPage })));
+const AdminsPage = lazy(() => import('./pages/AdminsPage').then((module) => ({ default: module.AdminsPage })));
+const OutboundsPage = lazy(() => import('./pages/OutboundsPage').then((module) => ({ default: module.OutboundsPage })));
+const RoutingPage = lazy(() => import('./pages/RoutingPage').then((module) => ({ default: module.RoutingPage })));
+const MigrationPage = lazy(() => import('./pages/MigrationPage').then((module) => ({ default: module.MigrationPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
+const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((module) => ({ default: module.ApiDocsPage })));
 
 function PermissionGuard({
   admin,
@@ -68,14 +69,17 @@ export function App() {
   return (
     <BrowserRouter basename={getBasePath() || '/'}>
       {!currentAdmin ? (
-        <LoginPage
-          onSuccess={() => {
-            queryClient.invalidateQueries({ queryKey: ['me'] });
-          }}
-        />
+        <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-inkMuted">{t.loading}</div>}>
+          <LoginPage
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: ['me'] });
+            }}
+          />
+        </Suspense>
       ) : (
         <Layout admin={currentAdmin} onLogout={handleLogout}>
-          <Routes>
+          <Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center text-sm text-inkMuted">{t.loading}</div>}>
+            <Routes>
             <Route
               path="/"
               element={
@@ -176,7 +180,8 @@ export function App() {
               }
             />
             <Route path="*" element={<Navigate to={getFirstPermittedPath(currentAdmin)} replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </Layout>
       )}
       <ToastHost />

@@ -30,10 +30,9 @@ func main() {
 		token := fs.String("token", "", "Single-use enrollment token")
 		dataDir := fs.String("data-dir", "/var/lib/mixgate/mixel", "Agent data directory")
 		host := fs.String("host", "", "Public host/IP to advertise")
-		insecure := fs.Bool("insecure", false, "Skip TLS verification during enrollment")
 		_ = fs.Parse(os.Args[2:])
 
-		cfg, err := mixelagent.Enroll(context.Background(), *masterURL, *token, *dataDir, *host, *insecure)
+		cfg, err := mixelagent.Enroll(context.Background(), *masterURL, *token, *dataDir, *host)
 		if err != nil {
 			log.Fatalf("enrollment failed: %v", err)
 		}

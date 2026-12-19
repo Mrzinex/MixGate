@@ -15,6 +15,8 @@ MixGate manages Linux kernel WireGuard, AmneziaWG, Xray-core, and MTProto proxie
 - **Routing & federation:** Reusable outbounds (WARP, WireGuard, VLESS, VMess), per-inbound routing rules, and remote `3x-ui` / MixGate panel linking.
 - **Panel migration:** Import existing inbounds and users from `3x-ui`, `Marzban`, `PasarGuard`, or `Hiddify`.
 - **Storage & backups:** Runs on SQLite by default or PostgreSQL for larger deployments, with encrypted `.mgbak` backups and optional nightly Telegram backups.
+- **Mobile experience:** Installable PWA with an iPhone-style responsive interface, safe-area-aware bottom navigation, and persisted light/dark themes.
+- **Languages:** English and Persian, with Russian, Simplified Chinese, and Azerbaijani locale support and English fallback for untranslated strings.
 
 ## Installation
 
