@@ -32,7 +32,6 @@ type Service struct {
 	mu        sync.Mutex
 	lastAlert map[string]time.Time
 
-	// Event queue + worker pool (replaces the unbounded `go HandleEvent`).
 	eventQueue chan events.Event
 	workersWG  sync.WaitGroup
 
@@ -86,7 +85,6 @@ func (s *Service) SetClock(fn func() time.Time) {
 	s.mu.Unlock()
 }
 
-// getNow reads the current clock safely. SetClock writes under the same mutex.
 func (s *Service) getNow() time.Time {
 	s.mu.Lock()
 	fn := s.now
@@ -101,8 +99,6 @@ func (s *Service) Attach(bus *events.Bus) {
 			return
 		case s.eventQueue <- e:
 		case <-time.After(enqueueTimeout):
-			// Queue is saturated; drop the event instead of spawning an
-			// unbounded goroutine. HandleEvent is idempotent (dedup + cooldown).
 		}
 	})
 }
@@ -154,8 +150,6 @@ func (s *Service) HandleEvent(e events.Event) {
 		s.mu.Unlock()
 		return
 	}
-	// Claim the slot optimistically so concurrent events don't race to send
-	// the same alert. We'll roll back on failure (see below).
 	s.lastAlert[dedupKey] = now
 	for k, t := range s.lastAlert {
 		if now.Sub(t) > 24*time.Hour {
@@ -168,8 +162,6 @@ func (s *Service) HandleEvent(e events.Event) {
 	err := sendMessage(ctx, s.hc, cfg, text)
 	s.logResult(ctx, e.Type, e.Title, err)
 	if err != nil {
-		// Delivery failed: release the cooldown slot so the next tick can
-		// retry. This mirrors the "mark only after success" fix in Tick.
 		s.mu.Lock()
 		if t, ok := s.lastAlert[dedupKey]; ok && t.Equal(now) {
 			delete(s.lastAlert, dedupKey)

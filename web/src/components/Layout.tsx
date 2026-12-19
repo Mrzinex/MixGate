@@ -27,6 +27,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { canAccessSection, type SectionKey } from '../lib/permissions';
 import { cn } from '../lib/utils';
 import { Badge } from './ui/Primitives';
+import { Select } from './ui/Select';
 
 interface LayoutProps {
   admin: Admin;
@@ -251,20 +252,16 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                 <span className="hidden sm:inline">{theme === 'dark' ? 'Dark' : 'Light'}</span>
               </button>
               <span className="h-3.5 w-px bg-hairline" />
-              <select
+              <Select
                 value={lang}
-                onChange={(event) => {
-                  if (isLang(event.target.value)) setLang(event.target.value);
+                onChange={(value) => {
+                  if (isLang(value)) setLang(value);
                 }}
-                aria-label="Language"
-                className="max-w-32 rounded-full border border-hairline bg-elevated px-2.5 py-1 text-[11px] font-medium text-inkSecondary outline-none transition-colors hover:border-hairlineHover focus:border-accent"
-              >
-                {LANG_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                options={[...LANG_OPTIONS]}
+                ariaLabel="Language"
+                className="w-auto max-w-32"
+                triggerClassName="w-auto max-w-32 rounded-full border border-hairline bg-elevated px-2.5 py-1 text-[11px] font-medium text-inkSecondary outline-none transition-colors hover:border-hairlineHover focus:border-accent"
+              />
             </div>
           </div>
         </header>
