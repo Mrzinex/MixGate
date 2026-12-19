@@ -62,6 +62,8 @@ interface SelectProps {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  triggerClassName?: string;
+  ariaLabel?: string;
 }
 
 export function Select({
@@ -71,6 +73,8 @@ export function Select({
   placeholder = '--',
   disabled = false,
   className,
+  triggerClassName,
+  ariaLabel,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -161,9 +165,11 @@ export function Select({
         onKeyDown={handleKeyDown}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={ariaLabel}
         className={cn(
           'flex w-full items-center justify-between gap-2 rounded-[14px] border border-hairline bg-subtle px-3.5 py-2 text-start text-sm text-ink transition-all duration-200 ease-apple hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50',
           open && 'border-accent bg-elevated ring-2 ring-accent/25',
+          triggerClassName,
         )}
       >
         <span className="flex min-w-0 items-center gap-2 truncate">

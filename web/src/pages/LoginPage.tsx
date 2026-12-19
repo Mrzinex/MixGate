@@ -7,6 +7,7 @@ import { isLang, LANG_OPTIONS } from '../i18n/translations';
 import { useTheme } from '../theme/ThemeContext';
 import type { Admin } from '../types';
 import { Button, Card, Input } from '../components/ui/Primitives';
+import { Select } from '../components/ui/Select';
 
 interface LoginPageProps {
   onSuccess: (admin: Admin) => void;
@@ -69,20 +70,16 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           <span className="h-3.5 w-px bg-hairline" />
           <label className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary">
             <Languages className="h-3.5 w-3.5 text-accent" />
-            <select
+            <Select
               value={lang}
-              onChange={(event) => {
-                if (isLang(event.target.value)) setLang(event.target.value);
+              onChange={(value) => {
+                if (isLang(value)) setLang(value);
               }}
-              aria-label="Language"
-              className="max-w-32 bg-transparent text-xs outline-none"
-            >
-              {LANG_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              options={[...LANG_OPTIONS]}
+              ariaLabel="Language"
+              className="max-w-32"
+              triggerClassName="border-0 bg-transparent px-0 py-0 text-xs outline-none hover:border-transparent focus:border-transparent focus:ring-0"
+            />
           </label>
         </div>
       </div>
