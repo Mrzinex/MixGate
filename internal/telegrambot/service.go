@@ -94,13 +94,6 @@ func (s *Service) getNow() time.Time {
 	return fn()
 }
 
-func (s *Service) getCooldown() time.Duration {
-	s.mu.Lock()
-	d := s.cooldown
-	s.mu.Unlock()
-	return d
-}
-
 func (s *Service) Attach(bus *events.Bus) {
 	bus.Subscribe(func(e events.Event) {
 		select {
