@@ -24,9 +24,11 @@
   /* Accent & status */
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
+  --accent-shadow: rgba(37, 99, 235, 0.45);
   --apple-green: #34c759;
   --apple-amber: #ff9500;
   --apple-red: #ff3b30;
+  --apple-red-shadow: rgba(255, 59, 48, 0.26);
   --apple-indigo: #5856d6;
 
   /* Liquid glass — light */
@@ -64,9 +66,11 @@
   /* Accent & status (electric blue) */
   --accent: #0066ff;
   --accent-hover: #3388ff;
+  --accent-shadow: rgba(0, 102, 255, 0.45);
   --apple-green: #30d158;
   --apple-amber: #ff9f0a;
   --apple-red: #ff453a;
+  --apple-red-shadow: rgba(255, 69, 58, 0.26);
   --apple-indigo: #5e5ce6;
 
   /* Liquid glass — dark */
