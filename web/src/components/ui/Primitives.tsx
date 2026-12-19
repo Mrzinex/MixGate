@@ -176,3 +176,13 @@ export function Modal({
         )}
         <div className={cn('min-h-0 flex-1 overflow-y-auto', !noBodyPadding && 'px-6 py-5')}>
           {children}
+        </div>
+        {footer && (
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-divider px-6 py-3.5">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
