@@ -179,8 +179,9 @@ func (s *Service) Tick(ctx context.Context) {
 			scheduled := time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, loc)
 			last := s.store.GetSettingOrDefault(ctx, keyLastReportDate, "")
 			if !local.Before(scheduled) && last != today {
-				_ = s.store.SetSetting(ctx, keyLastReportDate, today, false)
-				_ = s.SendReport(ctx, true)
+				if err := s.SendReport(ctx, true); err == nil {
+					_ = s.store.SetSetting(ctx, keyLastReportDate, today, false)
+				}
 			}
 		}
 	}
@@ -189,8 +190,9 @@ func (s *Service) Tick(ctx context.Context) {
 		lastDate := s.store.GetSettingOrDefault(ctx, keyLastBackupDate, "")
 		due, today, err := ShouldTriggerNightlyBackup(now, cfg.BackupTime, cfg.BackupTimezone, lastDate)
 		if err == nil && due {
-			_ = s.store.SetSetting(ctx, keyLastBackupDate, today, false)
-			_ = s.SendBackup(ctx)
+			if err := s.SendBackup(ctx); err == nil {
+				_ = s.store.SetSetting(ctx, keyLastBackupDate, today, false)
+			}
 		}
 	}
 }
