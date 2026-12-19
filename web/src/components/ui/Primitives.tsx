@@ -15,11 +15,11 @@ export function Button({
 }: ButtonProps) {
   const variants = {
     primary:
-      'bg-accent bg-accent-lit hover:bg-accentHover text-white border border-white/20 shadow-[0_6px_18px_-4px_rgba(10,132,255,0.45),inset_0_1px_0_rgba(255,255,255,0.32)] active:scale-[0.98]',
+      'bg-accent bg-accent-lit hover:bg-accentHover text-white border border-white/20 shadow-[0_6px_18px_-4px_var(--accent-shadow),inset_0_1px_0_rgba(255,255,255,0.32)] active:scale-[0.98]',
     secondary:
       'glass-pill hover:bg-elevated text-ink hover:border-hairlineHover active:scale-[0.98]',
     danger:
-      'bg-[#ff3b30] dark:bg-[#ff453a] bg-accent-lit hover:opacity-90 text-white border border-white/20 shadow-[0_6px_16px_rgba(255,59,48,0.26),inset_0_1px_0_rgba(255,255,255,0.24)] active:scale-[0.98]',
+      'bg-[#ff3b30] dark:bg-[#ff453a] bg-accent-lit hover:opacity-90 text-white border border-white/20 shadow-[0_6px_16px_var(--apple-red-shadow),inset_0_1px_0_rgba(255,255,255,0.24)] active:scale-[0.98]',
     ghost:
       'bg-transparent hover:bg-subtle text-inkMuted hover:text-ink border border-transparent active:scale-[0.98]',
   };
@@ -95,9 +95,9 @@ export function Badge({ tone = 'neutral', className, ...props }: BadgeProps) {
     rose:
       'bg-[#ff3b30]/12 dark:bg-[#ff453a]/14 text-[#c92a2a] dark:text-[#ff453a] border-[#ff3b30]/25',
     sky:
-      'bg-[#007aff]/12 dark:bg-[#0a84ff]/15 text-[#0066d6] dark:text-[#409cff] border-[#007aff]/25',
+      'bg-accent/12 dark:bg-accent/15 text-accent border-accent/25',
     blue:
-      'bg-[#007aff]/12 dark:bg-[#0a84ff]/15 text-[#0066d6] dark:text-[#409cff] border-[#007aff]/25',
+      'bg-accent/12 dark:bg-accent/15 text-accent border-accent/25',
     indigo:
       'bg-[#5856d6]/12 dark:bg-[#5e5ce6]/16 text-[#4745b8] dark:text-[#8b89ff] border-[#5856d6]/25',
     neutral: 'bg-subtle text-inkSecondary border-hairline',
@@ -148,7 +148,7 @@ export function Modal({
     xl: 'max-w-4xl',
   };
   return (
-    <div className="backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[10px]">
+    <div className="backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[12px]">
       <div
         className={cn(
           'glass-modal flex w-full flex-col overflow-hidden rounded-[24px]',
