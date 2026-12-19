@@ -1,5 +1,6 @@
 import type { InboundProtocol } from '../types';
 import type { SelectOption } from '../components/ui/Select';
+import type { Lang } from '../i18n/translations';
 
 export type SecurityMode = 'none' | 'tls' | 'reality';
 export type AmneziaMode = 'recommended' | 'stealth' | 'custom';
@@ -156,7 +157,7 @@ export function generateAmneziaPreset(mode: 'recommended' | 'stealth' | 'random'
   return { jc, jmin, jmax, s1, s2, h1, h2, h3, h4 };
 }
 
-export function validateAmneziaParams(p: AmneziaParams, lang: 'en' | 'fa'): string[] {
+export function validateAmneziaParams(p: AmneziaParams, lang: Lang): string[] {
   const errs: string[] = [];
   if (!Number.isInteger(p.jc) || p.jc < 1 || p.jc > 128) {
     errs.push(

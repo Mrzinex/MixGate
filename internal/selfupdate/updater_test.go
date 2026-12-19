@@ -55,6 +55,8 @@ func TestApplyUpdateSHA256VerificationAndAtomicSwap(t *testing.T) {
 	validSHA := hex.EncodeToString(sumBytes[:])
 	badSHA := strings.Repeat("a", 64)
 	menuPayload := []byte("#!/usr/bin/env bash\necho updated-menu\n")
+	menuSumBytes := sha256.Sum256(menuPayload)
+	menuSHA := hex.EncodeToString(menuSumBytes[:])
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -66,7 +68,7 @@ func TestApplyUpdateSHA256VerificationAndAtomicSwap(t *testing.T) {
 			_, _ = w.Write(menuPayload)
 		case "/v0.2.0/checksums.txt":
 			w.WriteHeader(http.StatusOK)
-			_, _ = fmt.Fprintf(w, "%s  node_mix-linux-amd64\n", validSHA)
+			_, _ = fmt.Fprintf(w, "%s  node_mix-linux-amd64\n%s  node_mix_menu.sh\n", validSHA, menuSHA)
 		default:
 			http.NotFound(w, r)
 		}
@@ -142,6 +144,62 @@ func TestApplyUpdateSHA256VerificationAndAtomicSwap(t *testing.T) {
 	}
 	if len(statuses) != 3 || statuses[0] != StatusDownloading || statuses[1] != StatusVerifying || statuses[2] != StatusRestarting {
 		t.Fatalf("unexpected status transitions: %+v", statuses)
+	}
+}
+
+func TestApplyUpdateDoesNotReplaceBinaryWhenMenuChecksumFails(t *testing.T) {
+	binaryPayload := []byte("#!/bin/sh\necho updated\n")
+	binarySum := sha256.Sum256(binaryPayload)
+	menuPayload := []byte("#!/usr/bin/env bash\necho trusted-menu\n")
+	menuSum := sha256.Sum256(menuPayload)
+	tamperedMenu := []byte("#!/usr/bin/env bash\necho tampered-menu\n")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.2.3/node_mix-linux-amd64":
+			_, _ = w.Write(binaryPayload)
+		case "/v1.2.3/node_mix_menu.sh":
+			_, _ = w.Write(tamperedMenu)
+		case "/v1.2.3/checksums.txt":
+			_, _ = fmt.Fprintf(w, "%x  node_mix-linux-amd64\n%x  node_mix_menu.sh\n", binarySum, menuSum)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "node_mix-bin")
+	menuPath := filepath.Join(dir, "node_mix")
+	oldBinary := []byte("previous-binary")
+	oldMenu := []byte("#!/bin/sh\necho previous-menu\n")
+	if err := os.WriteFile(exePath, oldBinary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(menuPath, oldMenu, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := ApplyUpdate(context.Background(), UpdateOptions{
+		BinaryName:     "node_mix",
+		TargetVersion:  "v1.2.3",
+		ExpectedSHA256: fmt.Sprintf("%x", binarySum),
+		ExecutablePath: exePath,
+		MenuScriptPath: menuPath,
+		ReleaseBaseURL: srv.URL,
+		GOARCH:         "amd64",
+		HTTPClient:     srv.Client(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+		t.Fatalf("expected menu checksum error, got %v", err)
+	}
+	gotBinary, err := os.ReadFile(exePath)
+	if err != nil || string(gotBinary) != string(oldBinary) {
+		t.Fatalf("binary changed after menu verification failed: %q, err=%v", gotBinary, err)
+	}
+	gotMenu, err := os.ReadFile(menuPath)
+	if err != nil || string(gotMenu) != string(oldMenu) {
+		t.Fatalf("menu changed after verification failed: %q, err=%v", gotMenu, err)
 	}
 }
 

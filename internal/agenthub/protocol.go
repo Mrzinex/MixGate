@@ -229,6 +229,7 @@ type SyncTunnelItem struct {
 	NoisePublicKey    string `json:"noise_public_key,omitempty"`
 	TLSCertPath       string `json:"tls_cert_path,omitempty"`
 	TLSKeyPath        string `json:"tls_key_path,omitempty"`
+	TLSCertSHA256     string `json:"tls_cert_sha256,omitempty"`
 	SNI               string `json:"sni,omitempty"`
 	AggressivePool    bool   `json:"aggressive_pool,omitempty"`
 	MuxVersion        int    `json:"mux_version,omitempty"`

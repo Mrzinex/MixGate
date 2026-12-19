@@ -94,6 +94,10 @@ option_update_sync() {
   mv -f "${BIN_PATH}.new" "${BIN_PATH}"
 
   if curl -fsSL "${base_url}/mixel_menu.sh" -o "${tmp_dir}/mixel_menu.sh"; then
+    local menu_sum
+    menu_sum="$(awk '$2 == "mixel_menu.sh" { print; exit }' "${tmp_dir}/checksums.txt")"
+    [[ -n "${menu_sum}" ]] || { log_err "Release checksums do not include mixel_menu.sh."; return 1; }
+    printf '%s\n' "${menu_sum}" | (cd "${tmp_dir}" && sha256sum -c -)
     install -m 0755 "${tmp_dir}/mixel_menu.sh" "${CLI_PATH}"
   fi
 

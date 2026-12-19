@@ -431,16 +431,17 @@ func (r *quicReverseRunner) startForeignClient() error {
 
 func (r *quicReverseRunner) maintainForeignQUIC(target string) {
 	backoff := 200 * time.Millisecond
-	sni := r.cfg.SNI
-	if sni == "" {
-		sni = "cdn-edge.cloudflare-dns.com"
+	peerHost, _, splitErr := net.SplitHostPort(target)
+	if splitErr != nil {
+		r.stats.setError(splitErr.Error())
+		return
 	}
-	tlsCfg := &tls.Config{
-		MinVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true,
-		ServerName:         sni,
-		NextProtos:         []string{quicALPN},
+	tlsCfg, tlsErr := tunnelTLSClientConfig(tunnelTLSServerName(r.cfg.SNI, peerHost))
+	if tlsErr != nil {
+		r.stats.setError(tlsErr.Error())
+		return
 	}
+	tlsCfg.NextProtos = []string{quicALPN}
 
 	for {
 		if r.ctx.Err() != nil {

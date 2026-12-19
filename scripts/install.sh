@@ -188,9 +188,10 @@ download_and_verify() {
   mv -f "${BIN_PATH}.new" "${BIN_PATH}"
 
   if curl -fsSL "${base_url}/mix.sh" -o "${tmp_dir}/mix.sh"; then
-    if grep -q " mix.sh$" "${tmp_dir}/checksums.txt"; then
-      (cd "${tmp_dir}" && grep " mix.sh$" checksums.txt | sha256sum -c -)
-    fi
+    local menu_sum
+    menu_sum="$(awk '$2 == "mix.sh" { print; exit }' "${tmp_dir}/checksums.txt")"
+    [[ -n "${menu_sum}" ]] || { log_err "Release checksums do not include mix.sh."; return 1; }
+    printf '%s\n' "${menu_sum}" | (cd "${tmp_dir}" && sha256sum -c -)
     install -m 0755 "${tmp_dir}/mix.sh" "${CLI_PATH}"
     ln -sf "${CLI_PATH}" "${CLI_ALIAS}"
   fi
@@ -214,15 +215,20 @@ install_and_enroll_local_node() {
   if [[ ! -f "${tmp_dir}/checksums.txt" ]]; then
     curl -fsSL "${base_url}/checksums.txt" -o "${tmp_dir}/checksums.txt"
   fi
-  if grep -q " ${node_asset}$" "${tmp_dir}/checksums.txt"; then
-    (cd "${tmp_dir}" && grep " ${node_asset}$" checksums.txt | sha256sum -c -)
-    log_ok "Checksum verified for ${node_asset}."
-  fi
+  local node_sum
+  node_sum="$(awk -v asset="${node_asset}" '$2 == asset { print; exit }' "${tmp_dir}/checksums.txt")"
+  [[ -n "${node_sum}" ]] || { log_err "Release checksums do not include ${node_asset}."; return 1; }
+  printf '%s\n' "${node_sum}" | (cd "${tmp_dir}" && sha256sum -c -)
+  log_ok "Checksum verified for ${node_asset}."
 
   install -m 0755 "${tmp_dir}/${node_asset}" "${NODE_BIN_PATH}.new"
   mv -f "${NODE_BIN_PATH}.new" "${NODE_BIN_PATH}"
 
   if curl -fsSL "${base_url}/node_mix_menu.sh" -o "${tmp_dir}/node_mix_menu.sh"; then
+    local menu_sum
+    menu_sum="$(awk '$2 == "node_mix_menu.sh" { print; exit }' "${tmp_dir}/checksums.txt")"
+    [[ -n "${menu_sum}" ]] || { log_err "Release checksums do not include node_mix_menu.sh."; return 1; }
+    printf '%s\n' "${menu_sum}" | (cd "${tmp_dir}" && sha256sum -c -)
     install -m 0755 "${tmp_dir}/node_mix_menu.sh" "${NODE_MENU_PATH}"
   fi
 

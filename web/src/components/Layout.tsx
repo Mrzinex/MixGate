@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   Activity,
@@ -86,9 +86,18 @@ const navGroups: NavGroupDef[] = [
 
 export function Layout({ admin, onLogout, children }: LayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { lang, toggleLang, t } = useI18n();
+  const { lang, setLang, t } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen]);
 
   const visibleGroups = navGroups
     .map((group) => ({
@@ -102,6 +111,9 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
     .find((item) =>
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
     );
+  const mobileItems = visibleGroups
+    .flatMap((group) => group.items)
+    .filter((item) => ['/', '/inbounds', '/clients', '/nodes', '/settings'].includes(item.to));
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -118,6 +130,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
+          aria-label={t.close}
           className="flex h-7 w-7 items-center justify-center rounded-full bg-subtle text-inkMuted hover:text-ink lg:hidden"
         >
           <X className="h-4 w-4" />
@@ -209,11 +222,13 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
 
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex p-3 lg:hidden">
-          <div
-            className="backdrop-fade fixed inset-0 bg-black/45 backdrop-blur-[10px]"
+          <button
+            type="button"
+            aria-label={t.close}
+            className="backdrop-fade fixed inset-0 cursor-default border-0 bg-black/45 p-0 backdrop-blur-[10px]"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="glass-sidebar sheet-slide relative z-50 w-[252px] overflow-hidden rounded-[24px]">
+          <aside id="mobile-navigation" className="glass-sidebar sheet-slide relative z-50 w-[252px] overflow-hidden rounded-[24px]">
             {sidebarContent}
           </aside>
         </div>
@@ -226,6 +241,9 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
+                aria-label={t.openMenu}
+                aria-expanded={mobileOpen}
+                aria-controls="mobile-navigation"
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-inkSecondary hover:text-ink lg:hidden"
               >
                 <Menu className="h-4 w-4" />
@@ -239,8 +257,8 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
               <button
                 type="button"
                 onClick={toggleTheme}
-                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                title={theme === 'dark' ? t.lightMode : t.darkMode}
+                aria-label={theme === 'dark' ? t.lightMode : t.darkMode}
                 className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary transition-colors hover:bg-elevated hover:text-ink"
               >
                 {theme === 'dark' ? (
@@ -248,23 +266,58 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                 ) : (
                   <Moon className="h-3.5 w-3.5 text-[#5856d6]" />
                 )}
-                <span className="hidden sm:inline">{theme === 'dark' ? 'Dark' : 'Light'}</span>
+                <span className="hidden sm:inline">{theme === 'dark' ? t.darkMode : t.lightMode}</span>
               </button>
               <span className="h-3.5 w-px bg-hairline" />
-              <button
-                type="button"
-                onClick={toggleLang}
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary transition-colors hover:bg-elevated hover:text-ink"
-              >
+              <label className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium text-inkSecondary transition-colors hover:bg-elevated hover:text-ink">
                 <Languages className="h-3.5 w-3.5 text-accent" />
-                <span>{lang === 'en' ? 'فارسی' : 'EN'}</span>
-              </button>
+                <span className="sr-only">{t.language}</span>
+                <select
+                  aria-label={t.language}
+                  value={lang}
+                  onChange={(event) => setLang(event.target.value as typeof lang)}
+                  className="max-w-[84px] cursor-pointer appearance-none bg-transparent pe-1 text-xs font-medium text-inkSecondary focus:outline-none"
+                >
+                  <option value="en">English</option>
+                  <option value="fa">فارسی</option>
+                  <option value="ru">Русский</option>
+                  <option value="zh-CN">简体中文</option>
+                  <option value="az">Azərbaycanca</option>
+                </select>
+              </label>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 pt-5 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 pb-24 pt-5 sm:p-6 lg:pb-6">{children}</main>
       </div>
+
+      <nav
+        aria-label={t.navigation}
+        style={{ gridTemplateColumns: `repeat(${mobileItems.length}, minmax(0, 1fr))` }}
+        className="glass-panel fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 grid gap-1 rounded-[22px] p-1.5 lg:hidden"
+      >
+        {mobileItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              aria-label={t.nav[item.key]}
+              className={({ isActive }) =>
+                cn(
+                  'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-[16px] px-1 text-[10px] font-medium transition-colors',
+                  isActive ? 'bg-accent/[0.14] text-accent' : 'text-inkMuted hover:bg-subtle hover:text-ink',
+                )
+              }
+            >
+              <Icon className="h-4 w-4" />
+              <span className="max-w-full truncate">{t.nav[item.key]}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
     </div>
   );
 }
