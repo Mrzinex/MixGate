@@ -5,24 +5,30 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
+          cache: npm
           cache-dependency-path: web/package-lock.json
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
 
       - name: Build frontend
         working-directory: web
@@ -30,13 +36,20 @@ jobs:
           npm ci
           npm run build
 
-      - name: Run repository audit
+      - name: Repository audit
         run: bash scripts/audit.sh
 
-      - name: Run Go tests with race detector
-        run: go test -race -v ./...
+      - name: Go formatting
+        run: |
+          test -z "$(gofmt -l .)"
 
-      - name: Build all binaries
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go tests
+        run: go test -race ./...
+
+      - name: Build binaries
         run: |
           mkdir -p bin
           CGO_ENABLED=0 go build -o bin/mixgate-master ./cmd/master
