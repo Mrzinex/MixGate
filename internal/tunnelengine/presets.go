@@ -2,15 +2,10 @@ package tunnelengine
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/hex"
 	"fmt"
-	"math/big"
 	"net"
 	"strings"
 	"time"
@@ -266,40 +261,41 @@ func tuneUDPSocket(conn *net.UDPConn, bufBytes int) {
 	_ = conn.SetWriteBuffer(bufBytes)
 }
 
-func generateEphemeralTLSConfig() (*tls.Config, error) {
-	return generateEphemeralTLSConfigWithALPN(nil, "")
+func tunnelTLSClientConfig(serverName string) (*tls.Config, error) {
+	serverName = strings.TrimSpace(serverName)
+	if host, _, err := net.SplitHostPort(serverName); err == nil {
+		serverName = host
+	}
+	serverName = strings.Trim(serverName, "[]")
+	if serverName == "" {
+		return nil, fmt.Errorf("TLS tunnel requires a server name matching its certificate")
+	}
+	return &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		ServerName: serverName,
+	}, nil
 }
 
-func generateEphemeralTLSConfigWithALPN(alpn []string, sni string) (*tls.Config, error) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+func tunnelTLSServerName(sni, peerHost string) string {
+	name := strings.TrimSpace(sni)
+	if name == "" {
+		name = strings.TrimSpace(peerHost)
+	}
+	if host, _, err := net.SplitHostPort(name); err == nil {
+		name = host
+	}
+	return strings.Trim(name, "[]")
+}
+
+func loadOrGenerateTLSConfig(certPath, keyPath, _ string, alpn []string) (*tls.Config, error) {
+	certPath = strings.TrimSpace(certPath)
+	keyPath = strings.TrimSpace(keyPath)
+	if certPath == "" || keyPath == "" {
+		return nil, fmt.Errorf("TLS tunnel requires a certificate and private key signed by a trusted CA")
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
-		return nil, err
-	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 64))
-	if err != nil {
-		return nil, err
-	}
-	cn := strings.TrimSpace(sni)
-	if cn == "" {
-		cn = "cdn-edge.cloudflare-dns.com"
-	}
-	now := time.Now().UTC()
-	tmpl := &x509.Certificate{
-		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: cn},
-		DNSNames:     []string{cn},
-		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(365 * 24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		return nil, err
-	}
-	cert := tls.Certificate{
-		Certificate: [][]byte{der},
-		PrivateKey:  key,
+		return nil, fmt.Errorf("load TLS tunnel certificate: %w", err)
 	}
 	cfg := &tls.Config{
 		MinVersion:   tls.VersionTLS13,
@@ -309,21 +305,4 @@ func generateEphemeralTLSConfigWithALPN(alpn []string, sni string) (*tls.Config,
 		cfg.NextProtos = alpn
 	}
 	return cfg, nil
-}
-
-func loadOrGenerateTLSConfig(certPath, keyPath, sni string, alpn []string) (*tls.Config, error) {
-	if strings.TrimSpace(certPath) != "" && strings.TrimSpace(keyPath) != "" {
-		cert, err := tls.LoadX509KeyPair(strings.TrimSpace(certPath), strings.TrimSpace(keyPath))
-		if err == nil {
-			cfg := &tls.Config{
-				MinVersion:   tls.VersionTLS12,
-				Certificates: []tls.Certificate{cert},
-			}
-			if len(alpn) > 0 {
-				cfg.NextProtos = alpn
-			}
-			return cfg, nil
-		}
-	}
-	return generateEphemeralTLSConfigWithALPN(alpn, sni)
 }

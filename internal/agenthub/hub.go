@@ -904,6 +904,7 @@ func (h *Hub) BuildSyncTunnels(ctx context.Context, nodeID int64) (*SyncTunnelsP
 			NoisePublicKey:    t.Config.NoisePublicKey,
 			TLSCertPath:       t.Config.TLSCertPath,
 			TLSKeyPath:        t.Config.TLSKeyPath,
+			TLSCertSHA256:     t.Config.TLSCertSHA256,
 			SNI:               t.Config.SNI,
 			AggressivePool:    t.Config.AggressivePool,
 			MuxVersion:        t.Config.MuxVersion,

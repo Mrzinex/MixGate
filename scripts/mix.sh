@@ -164,6 +164,10 @@ atomic_upgrade_tag() {
   mv -f "${BIN_PATH}.new" "${BIN_PATH}"
 
   if curl -fsSL "${base_url}/mix.sh" -o "${tmp_dir}/mix.sh"; then
+    local menu_sum
+    menu_sum="$(awk '$2 == "mix.sh" { print; exit }' "${tmp_dir}/checksums.txt")"
+    [[ -n "${menu_sum}" ]] || { log_err "Release checksums do not include mix.sh."; return 1; }
+    printf '%s\n' "${menu_sum}" | (cd "${tmp_dir}" && sha256sum -c -)
     install -m 0755 "${tmp_dir}/mix.sh" "${CLI_PATH}"
     ln -sf "${CLI_PATH}" "${CLI_ALIAS}"
   fi

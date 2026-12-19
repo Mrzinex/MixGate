@@ -26,15 +26,15 @@ import (
 )
 
 type Server struct {
-	cfg     *config.Config
-	store   *database.Store
-	authMgr *auth.Manager
-	limiter *auth.RateLimiter
-	webFS   fs.FS
-	ca      *pki.CA
-	hub     *agenthub.Hub
-	events  *events.Bus
-	hooks   *publicapi.WebhookDispatcher
+	cfg       *config.Config
+	store     *database.Store
+	authMgr   *auth.Manager
+	limiter   *auth.RateLimiter
+	webFS     fs.FS
+	ca        *pki.CA
+	hub       *agenthub.Hub
+	events    *events.Bus
+	hooks     *publicapi.WebhookDispatcher
 	tgBot     *telegrambot.Service
 	tlsMgr    *tlsmgr.Manager
 	pubAPI    *publicapi.Handler
@@ -311,12 +311,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/autoconfig/apply", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleAutoConfigApply))
 
 	mux.Handle("GET /api/node-panels", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanViewStats }, s.handleListNodePanels))
-	mux.Handle("POST /api/node-panels", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleCreateNodePanel))
-	mux.Handle("PATCH /api/node-panels/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleUpdateNodePanel))
-	mux.Handle("PUT /api/node-panels/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleUpdateNodePanel))
-	mux.Handle("DELETE /api/node-panels/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleDeleteNodePanel))
-	mux.Handle("POST /api/node-panels/test", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleTestNodePanelDraft))
-	mux.Handle("POST /api/node-panels/{id}/test", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleTestNodePanelByID))
+	mux.Handle("POST /api/node-panels", superOnly(s.handleCreateNodePanel))
+	mux.Handle("PATCH /api/node-panels/{id}", superOnly(s.handleUpdateNodePanel))
+	mux.Handle("PUT /api/node-panels/{id}", superOnly(s.handleUpdateNodePanel))
+	mux.Handle("DELETE /api/node-panels/{id}", superOnly(s.handleDeleteNodePanel))
+	mux.Handle("POST /api/node-panels/test", superOnly(s.handleTestNodePanelDraft))
+	mux.Handle("POST /api/node-panels/{id}/test", superOnly(s.handleTestNodePanelByID))
 	mux.Handle("GET /api/node-panels/{id}/inbounds", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanManageInbounds }, s.handleNodePanelListInbounds))
 	mux.Handle("POST /api/node-panels/{id}/inbounds", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleNodePanelCreateInbound))
 	mux.Handle("GET /api/node-panels/{id}/clients", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanCreateClient || p.CanViewStats }, s.handleNodePanelListClients))
@@ -324,7 +324,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/node-panels/{id}/clients/{clientKey}/toggle", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanEditClient }, s.handleNodePanelToggleClient))
 	mux.Handle("POST /api/node-panels/{id}/clients/{clientKey}/reset-traffic", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanEditClient }, s.handleNodePanelResetClientTraffic))
 	mux.Handle("DELETE /api/node-panels/{id}/clients/{clientKey}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanDeleteClient }, s.handleNodePanelDeleteClient))
-	mux.Handle("GET /api/node-panels/{id}/clients/{clientKey}/export", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes || p.CanCreateClient || p.CanEditClient || p.CanViewStats }, s.handleNodePanelExportClient))
+	mux.Handle("GET /api/node-panels/{id}/clients/{clientKey}/export", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanManageNodes || p.CanCreateClient || p.CanEditClient || p.CanViewStats
+	}, s.handleNodePanelExportClient))
 
 	mux.Handle("GET /api/federation-keys", superOnly(s.handleListFederationKeys))
 	mux.Handle("POST /api/federation-keys", superOnly(s.handleCreateFederationKey))

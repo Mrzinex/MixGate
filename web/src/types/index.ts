@@ -520,6 +520,9 @@ export interface TunnelConfig {
   fallback_mode?: string;
   noise_private_key?: string;
   noise_public_key?: string;
+  tls_cert_path?: string;
+  tls_key_path?: string;
+  tls_cert_sha256?: string;
   sni?: string;
   aggressive_pool?: boolean;
 }

@@ -29,14 +29,14 @@ const (
 	StatusRestarting  = "restarting"
 	StatusFailed      = "failed"
 
-	DefaultStreamTimeout   = 10 * time.Minute
-	DefaultStallTimeout    = 45 * time.Second
-	DefaultRetryAttempts   = 3
-	DefaultRetryBaseDelay  = 2 * time.Second
-	DefaultDialTimeout     = 20 * time.Second
-	DefaultHeaderTimeout   = 30 * time.Second
-	maxBinarySizeBytes     = 256 << 20
-	maxMenuSizeBytes       = 2 << 20
+	DefaultStreamTimeout  = 10 * time.Minute
+	DefaultStallTimeout   = 45 * time.Second
+	DefaultRetryAttempts  = 3
+	DefaultRetryBaseDelay = 2 * time.Second
+	DefaultDialTimeout    = 20 * time.Second
+	DefaultHeaderTimeout  = 30 * time.Second
+	maxBinarySizeBytes    = 256 << 20
+	maxMenuSizeBytes      = 2 << 20
 )
 
 var (
@@ -501,6 +501,29 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 	}
 
 	exeDir := filepath.Dir(exePath)
+	menuPath := strings.TrimSpace(opts.MenuScriptPath)
+	menuName, updateMenu := menuByBinary[opts.BinaryName]
+	updateMenu = updateMenu && menuPath != ""
+	menuSHA := ""
+	if updateMenu {
+		if st, statErr := os.Stat(menuPath); statErr != nil || st.IsDir() {
+			updateMenu = false
+		} else {
+			checksums, checksumErr := FetchChecksums(ctx, client, baseURL, opts.TargetVersion)
+			if checksumErr != nil {
+				report(StatusFailed, "failed to verify management script: "+checksumErr.Error())
+				return fmt.Errorf("fetch release checksums for management script: %w", checksumErr)
+			}
+			var ok bool
+			menuSHA, ok = checksums[menuName]
+			if !ok {
+				err := fmt.Errorf("release checksums missing %s", menuName)
+				report(StatusFailed, err.Error())
+				return err
+			}
+		}
+	}
+
 	report(StatusDownloading, fmt.Sprintf("downloading %s %s", opts.BinaryName, opts.TargetVersion))
 
 	var dlRes *DownloadResult
@@ -572,12 +595,25 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 		return fmt.Errorf("chmod temp binary: %w", err)
 	}
 
+	stagedMenuPath := ""
+	if updateMenu {
+		menuURL := fmt.Sprintf("%s/%s/%s", baseURL, strings.TrimSpace(opts.TargetVersion), menuName)
+		stagedMenuPath, err = stageMenuScript(ctx, client, menuURL, menuPath, menuSHA)
+		if err != nil {
+			report(StatusFailed, "management script verification failed: "+err.Error())
+			return fmt.Errorf("verify management script: %w", err)
+		}
+		defer os.Remove(stagedMenuPath)
+	}
+
 	backupPath := exePath + ".bak"
+	hadExistingExecutable := false
 	if _, statErr := os.Stat(exePath); statErr == nil {
 		if copyErr := copyFile(exePath, backupPath, 0o755); copyErr != nil {
 			report(StatusFailed, "backup current binary: "+copyErr.Error())
 			return fmt.Errorf("backup current binary: %w", copyErr)
 		}
+		hadExistingExecutable = true
 	}
 
 	if err := os.Rename(tmpPath, exePath); err != nil {
@@ -586,12 +622,19 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 	}
 	cleanupTmp = false
 
-	if menuPath := strings.TrimSpace(opts.MenuScriptPath); menuPath != "" {
-		if st, err := os.Stat(menuPath); err == nil && !st.IsDir() {
-			if menuName, ok := menuByBinary[opts.BinaryName]; ok {
-				menuURL := fmt.Sprintf("%s/%s/%s", baseURL, strings.TrimSpace(opts.TargetVersion), menuName)
-				_ = updateMenuScript(ctx, client, menuURL, menuPath)
+	if updateMenu {
+		if err := os.Rename(stagedMenuPath, menuPath); err != nil {
+			var rollbackErr error
+			if hadExistingExecutable {
+				rollbackErr = copyFile(backupPath, exePath, 0o755)
+			} else {
+				rollbackErr = os.Remove(exePath)
 			}
+			if rollbackErr != nil {
+				err = errors.Join(err, fmt.Errorf("restore previous executable: %w", rollbackErr))
+			}
+			report(StatusFailed, "management script install failed: "+err.Error())
+			return fmt.Errorf("install management script: %w", err)
 		}
 	}
 
@@ -599,48 +642,50 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 	return nil
 }
 
-func updateMenuScript(ctx context.Context, client *http.Client, menuURL, menuPath string) error {
+func stageMenuScript(ctx context.Context, client *http.Client, menuURL, menuPath, expectedSHA string) (string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, menuURL, nil)
+	dl, err := DownloadToTempFileWithRetry(reqCtx, DownloadOptions{
+		URL:            menuURL,
+		Client:         client,
+		DestDir:        filepath.Dir(menuPath),
+		TempPattern:    ".mixgate-menu-*.tmp",
+		MaxBytes:       maxMenuSizeBytes,
+		ExpectedSHA256: expectedSHA,
+		UserAgent:      "MixGate-Updater/0.4.1",
+		StreamTimeout:  30 * time.Second,
+		StallTimeout:   10 * time.Second,
+		MaxRetries:     1,
+	})
 	if err != nil {
-		return err
+		return "", err
 	}
-	req.Header.Set("User-Agent", "MixGate-Updater/0.4.1")
-	resp, err := client.Do(req)
+
+	f, err := os.Open(dl.TempPath)
 	if err != nil {
-		return err
+		_ = os.Remove(dl.TempPath)
+		return "", err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("menu script HTTP %d", resp.StatusCode)
+	var header [2]byte
+	n, readErr := f.Read(header[:])
+	closeErr := f.Close()
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		_ = os.Remove(dl.TempPath)
+		return "", readErr
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMenuSizeBytes))
-	if err != nil || len(data) == 0 {
-		return errors.New("empty menu script")
+	if closeErr != nil {
+		_ = os.Remove(dl.TempPath)
+		return "", closeErr
 	}
-	if !strings.HasPrefix(string(data), "#!/") {
-		return errors.New("invalid menu script header")
+	if n != len(header) || string(header[:]) != "#!" {
+		_ = os.Remove(dl.TempPath)
+		return "", errors.New("invalid menu script header")
 	}
-	tmpFile, err := os.CreateTemp(filepath.Dir(menuPath), ".mixgate-menu-*.tmp")
-	if err != nil {
-		return err
+	if err := os.Chmod(dl.TempPath, 0o755); err != nil {
+		_ = os.Remove(dl.TempPath)
+		return "", err
 	}
-	tmpPath := tmpFile.Name()
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Chmod(tmpPath, 0o755); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return os.Rename(tmpPath, menuPath)
+	return dl.TempPath, nil
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {

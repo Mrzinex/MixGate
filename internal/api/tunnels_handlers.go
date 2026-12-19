@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,7 @@ type tunnelPayload struct {
 	NoisePublicKey    string     `json:"noise_public_key"`
 	TLSCertPath       string     `json:"tls_cert_path"`
 	TLSKeyPath        string     `json:"tls_key_path"`
+	TLSCertSHA256     string     `json:"tls_cert_sha256"`
 	SNI               string     `json:"sni"`
 	AggressivePool    *bool      `json:"aggressive_pool"`
 	MuxVersion        int        `json:"mux_version"`
@@ -873,6 +875,23 @@ func (s *Server) validateAndBuildTunnel(
 	if tlsKey == "" && existing != nil {
 		tlsKey = existing.Config.TLSKeyPath
 	}
+	tlsCertSHA256 := strings.ToLower(strings.TrimSpace(req.TLSCertSHA256))
+	if tlsCertSHA256 == "" && existing != nil {
+		tlsCertSHA256 = strings.ToLower(strings.TrimSpace(existing.Config.TLSCertSHA256))
+	}
+	if (tlsCert == "") != (tlsKey == "") {
+		return nil, nil, nil, http.StatusBadRequest, "TLS certificate and key paths must be configured together"
+	}
+	if tlsCert != "" {
+		if len(tlsCertSHA256) != 64 {
+			return nil, nil, nil, http.StatusBadRequest, "a SHA-256 certificate fingerprint is required for custom tunnel TLS certificates"
+		}
+		if _, err := hex.DecodeString(tlsCertSHA256); err != nil {
+			return nil, nil, nil, http.StatusBadRequest, "TLS certificate fingerprint must be 64 hexadecimal characters"
+		}
+	} else if tlsCertSHA256 != "" {
+		return nil, nil, nil, http.StatusBadRequest, "a TLS certificate fingerprint can only be used with a custom certificate"
+	}
 	aggPool := preset == "aggressive"
 	if req.AggressivePool != nil {
 		aggPool = *req.AggressivePool
@@ -918,6 +937,7 @@ func (s *Server) validateAndBuildTunnel(
 			NoisePublicKey:   noisePub,
 			TLSCertPath:      tlsCert,
 			TLSKeyPath:       tlsKey,
+			TLSCertSHA256:    tlsCertSHA256,
 			SNI:              sni,
 			AggressivePool:   aggPool,
 			MuxVersion:       req.MuxVersion,
