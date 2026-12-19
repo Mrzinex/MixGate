@@ -43,6 +43,7 @@ export function NodesPage() {
   const [expandedNodeErr, setExpandedNodeErr] = useState<number | null>(null);
   const [expandedMtlsNode, setExpandedMtlsNode] = useState<number | null>(null);
   const [revealedFp, setRevealedFp] = useState<Record<number, boolean>>({});
+  const [deleteTarget, setDeleteTarget] = useState<NodeServer | null>(null);
   const [nodeActionFeedback, setNodeActionFeedback] = useState<{
     type: 'ok' | 'err';
     text: string;
@@ -75,6 +76,7 @@ export function NodesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['nodes'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-info'] });
+      setDeleteTarget(null);
     },
   });
 
@@ -230,11 +232,7 @@ export function NodesPage() {
             <Button
               size="sm"
               variant="danger"
-              onClick={() => {
-                if (window.confirm(`${t.nodes.revokeConfirm} "${node.name}"?`)) {
-                  deleteNodeMutation.mutate(node.id);
-                }
-              }}
+              onClick={() => setDeleteTarget(node)}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
@@ -432,8 +430,8 @@ export function NodesPage() {
         <div
           className={
             nodeActionFeedback.type === 'ok'
-              ? 'rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300'
-              : 'rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-400'
+              ? 'rounded-[14px] border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300'
+              : 'rounded-[14px] border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-400'
           }
         >
           {nodeActionFeedback.text}
@@ -500,7 +498,7 @@ export function NodesPage() {
                 />
               </div>
               {enrollError && (
-                <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400">
+                <div className="rounded-[14px] border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400">
                   {enrollError}
                 </div>
               )}
@@ -520,9 +518,9 @@ export function NodesPage() {
             </form>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-2xl border border-hairline bg-subtle px-3.5 py-2.5 text-xs">
+              <div className="flex items-center justify-between rounded-[14px] border border-hairline bg-subtle px-3.5 py-2.5 text-xs">
                 <span className="font-semibold text-ink">{enrollData.node_name}</span>
-                <Badge tone={remainingSec > 0 ? 'amber' : 'rose'}>
+                <Badge tone={remainingSec > 30 ? 'amber' : remainingSec > 0 ? 'rose' : 'neutral'}>
                   <Clock className="h-3 w-3" />
                   {remainingSec > 0
                     ? `${t.nodes.expiresIn} ${formatMMSS(remainingSec)}`
@@ -536,7 +534,7 @@ export function NodesPage() {
                 </label>
                 <div
                   dir="ltr"
-                  className="rounded-2xl border border-hairline bg-panel p-3.5 font-mono text-xs text-accent break-all"
+                  className="select-all rounded-[14px] border border-hairline bg-panel p-3.5 font-mono text-xs text-accent break-all"
                 >
                   {enrollData.command}
                 </div>
@@ -554,6 +552,33 @@ export function NodesPage() {
               </div>
             </div>
           )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={t.nodes.revokeConfirm}
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">
+            {deleteTarget ? `"${deleteTarget.name}"` : ''}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (deleteTarget) deleteNodeMutation.mutate(deleteTarget.id);
+              }}
+              disabled={deleteNodeMutation.isPending}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>
