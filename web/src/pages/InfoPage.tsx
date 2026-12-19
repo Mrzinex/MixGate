@@ -325,7 +325,6 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
   const isDark = theme === 'dark';
 
-  // Chart colors that follow the current theme's accent palette.
   const chartColors = isDark
     ? {
         rx: '#0066ff',

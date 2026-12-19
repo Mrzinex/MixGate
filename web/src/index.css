@@ -3,7 +3,6 @@
 @tailwind utilities;
 
 :root {
-  /* Surface hierarchy — light theme */
   --bg-canvas: #fafafa;
   --bg-panel: rgba(255, 255, 255, 0.82);
   --bg-surface: rgba(255, 255, 255, 0.78);
@@ -11,17 +10,14 @@
   --bg-subtle: rgba(15, 23, 42, 0.03);
   --bg-inset: rgba(15, 23, 42, 0.03);
 
-  /* Borders & dividers */
   --border-hairline: rgba(15, 23, 42, 0.08);
   --border-hover: rgba(15, 23, 42, 0.16);
   --divider: rgba(15, 23, 42, 0.06);
 
-  /* Text */
   --text-primary: #0a0a0a;
   --text-secondary: #3d465a;
   --text-muted: #6b7488;
 
-  /* Accent & status */
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --accent-shadow: rgba(37, 99, 235, 0.45);
@@ -31,21 +27,18 @@
   --apple-red-shadow: rgba(255, 59, 48, 0.26);
   --apple-indigo: #5856d6;
 
-  /* Liquid glass — light */
   --glass-bg: rgba(255, 255, 255, 0.72);
   --glass-border: rgba(255, 255, 255, 0.9);
   --glass-highlight: rgba(255, 255, 255, 1);
   --glass-shadow: 0 20px 50px -12px rgba(30, 41, 70, 0.14);
   --card-shadow: 0 1px 2px rgba(30, 41, 70, 0.05), 0 12px 32px -14px rgba(30, 41, 70, 0.12);
 
-  /* Scrollbars */
   --scrollbar-track: transparent;
   --scrollbar-thumb: rgba(100, 116, 139, 0.3);
   --scrollbar-thumb-hover: rgba(100, 116, 139, 0.5);
 }
 
 .dark {
-  /* Surface hierarchy — dark theme (charcoal) */
   --bg-canvas: #0a0a0a;
   --bg-panel: rgba(18, 18, 20, 0.72);
   --bg-surface: rgba(18, 18, 20, 0.58);
@@ -53,17 +46,14 @@
   --bg-subtle: rgba(255, 255, 255, 0.04);
   --bg-inset: rgba(255, 255, 255, 0.03);
 
-  /* Borders & dividers */
   --border-hairline: rgba(255, 255, 255, 0.08);
   --border-hover: rgba(255, 255, 255, 0.18);
   --divider: rgba(255, 255, 255, 0.06);
 
-  /* Text */
   --text-primary: #f5f5f7;
   --text-secondary: #9ba3b4;
   --text-muted: #646d82;
 
-  /* Accent & status (electric blue) */
   --accent: #0066ff;
   --accent-hover: #3388ff;
   --accent-shadow: rgba(0, 102, 255, 0.45);
@@ -73,14 +63,12 @@
   --apple-red-shadow: rgba(255, 69, 58, 0.26);
   --apple-indigo: #5e5ce6;
 
-  /* Liquid glass — dark */
   --glass-bg: rgba(18, 18, 20, 0.68);
   --glass-border: rgba(255, 255, 255, 0.11);
   --glass-highlight: rgba(255, 255, 255, 0.14);
   --glass-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.5);
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -16px rgba(0, 0, 0, 0.55);
 
-  /* Scrollbars */
   --scrollbar-track: transparent;
   --scrollbar-thumb: rgba(148, 163, 184, 0.22);
   --scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
