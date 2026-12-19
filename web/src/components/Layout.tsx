@@ -8,7 +8,6 @@ import {
   BookOpen,
   GitBranch,
   Globe,
-  Languages,
   LogOut,
   Menu,
   Moon,
@@ -23,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { Admin } from '../types';
 import { useI18n } from '../i18n/I18nContext';
+import { isLang, LANG_OPTIONS } from '../i18n/translations';
 import { useTheme } from '../theme/ThemeContext';
 import { canAccessSection, type SectionKey } from '../lib/permissions';
 import { cn } from '../lib/utils';
@@ -86,7 +86,7 @@ const navGroups: NavGroupDef[] = [
 
 export function Layout({ admin, onLogout, children }: LayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { lang, toggleLang, t } = useI18n();
+  const { lang, setLang, t } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
 
@@ -251,14 +251,20 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                 <span className="hidden sm:inline">{theme === 'dark' ? 'Dark' : 'Light'}</span>
               </button>
               <span className="h-3.5 w-px bg-hairline" />
-              <button
-                type="button"
-                onClick={toggleLang}
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary transition-colors hover:bg-elevated hover:text-ink"
+              <select
+                value={lang}
+                onChange={(event) => {
+                  if (isLang(event.target.value)) setLang(event.target.value);
+                }}
+                aria-label="Language"
+                className="max-w-32 rounded-full border border-hairline bg-elevated px-2.5 py-1 text-[11px] font-medium text-inkSecondary outline-none transition-colors hover:border-hairlineHover focus:border-accent"
               >
-                <Languages className="h-3.5 w-3.5 text-accent" />
-                <span>{lang === 'en' ? 'فارسی' : 'EN'}</span>
-              </button>
+                {LANG_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </header>

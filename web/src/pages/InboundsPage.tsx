@@ -203,6 +203,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [autoConfigOpen, setAutoConfigOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Inbound | null>(null);
   const [activeTab, setActiveTab] = useState<ModalTab>('basic');
   const [editing, setEditing] = useState<Inbound | null>(null);
   const [formError, setFormError] = useState('');
@@ -383,7 +384,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         h3: Number(awgH3),
         h4: Number(awgH4),
       },
-      lang,
+      lang === 'fa' ? 'fa' : 'en',
     );
   }, [protocol, awgJc, awgJmin, awgJmax, awgS1, awgS2, awgH1, awgH2, awgH3, awgH4, lang]);
 
@@ -1122,7 +1123,12 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         </div>
       </div>
 
-      {viewMode === 'table' ? (
+      {inboundsQuery.isLoading ? (
+        <Card className="flex items-center justify-center gap-2 p-8 text-xs text-inkMuted">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {t.loading}
+        </Card>
+      ) : viewMode === 'table' ? (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
@@ -1187,11 +1193,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                             <Button
                               size="sm"
                               variant="danger"
-                              onClick={() => {
-                                if (window.confirm(`${t.confirmDelete} (${inb.tag})`)) {
-                                  deleteMutation.mutate(inb.id);
-                                }
-                              }}
+                              onClick={() => setDeleteTarget(inb)}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -1257,11 +1259,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                     <Button
                       size="sm"
                       variant="danger"
-                      onClick={() => {
-                        if (window.confirm(`${t.confirmDelete} (${inb.tag})`)) {
-                          deleteMutation.mutate(inb.id);
-                        }
-                      }}
+                      onClick={() => setDeleteTarget(inb)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
@@ -1277,6 +1275,32 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
           )}
         </div>
       )}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={t.confirmDelete}
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">{deleteTarget?.tag}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+                setDeleteTarget(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={modalOpen}

@@ -590,6 +590,22 @@ func BuildOpenAPISpec() map[string]any {
 					}),
 				},
 			},
+			"/api/v1/metrics": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Public Bot API v1"},
+					"summary":     "Export cluster metrics in Prometheus text format",
+					"operationId": "getPrometheusMetrics",
+					"x-scope":     ScopeInfoRead,
+					"responses": withStd(map[string]any{
+						"200": map[string]any{
+							"description": "Prometheus metrics",
+							"content": map[string]any{
+								"text/plain": map[string]any{"schema": map[string]any{"type": "string"}},
+							},
+						},
+					}),
+				},
+			},
 			"/api/v1/nodes": map[string]any{
 				"get": map[string]any{
 					"tags":        []string{"Public Bot API v1"},

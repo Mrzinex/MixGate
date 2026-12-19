@@ -220,12 +220,62 @@ func (s *Service) SendBackup(ctx context.Context) error {
 	return err
 }
 
+func (s *Service) sendExpiryReminders(ctx context.Context, cfg Settings, now time.Time) {
+	if !cfg.AlertsClientLimits {
+		return
+	}
+	today := now.UTC().Format("2006-01-02")
+	if s.store.GetSettingOrDefault(ctx, keyLastExpiryReminderDate, "") == today {
+		return
+	}
+	lastCheckRaw := s.store.GetSettingOrDefault(ctx, keyLastExpiryReminderCheck, "")
+	if lastCheck, err := time.Parse(time.RFC3339, lastCheckRaw); err == nil && now.Sub(lastCheck) < 15*time.Minute {
+		return
+	}
+
+	notices, err := s.store.ListClientsExpiringBetween(ctx, now, now.Add(72*time.Hour))
+	if err != nil {
+		s.logResult(ctx, "client_expiry_reminder", "upcoming client expirations", err)
+		return
+	}
+	_ = s.store.SetSetting(ctx, keyLastExpiryReminderCheck, now.UTC().Format(time.RFC3339), false)
+	if len(notices) == 0 {
+		return
+	}
+
+	text := "<b>Client expiry reminder</b>\nThe following enabled clients expire within 3 days:\n"
+	shown := 0
+	for _, notice := range notices {
+		name := []rune(notice.Name)
+		if len(name) > 100 {
+			name = append(name[:97], '.', '.', '.')
+		}
+		remaining := notice.ExpiryTime.Sub(now)
+		days := int((remaining + 24*time.Hour - 1) / (24 * time.Hour))
+		line := fmt.Sprintf("• <b>%s</b> — %d day(s)\n", html.EscapeString(string(name)), days)
+		if len(text)+len(line)+64 > 3500 {
+			break
+		}
+		text += line
+		shown++
+	}
+	if shown < len(notices) {
+		text += fmt.Sprintf("... and %d more\n", len(notices)-shown)
+	}
+	err = sendMessage(ctx, s.hc, cfg, text)
+	s.logResult(ctx, "client_expiry_reminder", fmt.Sprintf("%d clients expiring", len(notices)), err)
+	if err == nil {
+		_ = s.store.SetSetting(ctx, keyLastExpiryReminderDate, today, false)
+	}
+}
+
 func (s *Service) Tick(ctx context.Context) {
 	cfg := Load(ctx, s.store)
 	if !cfg.Enabled || !cfg.HasBotToken || len(cfg.ChatIDs) == 0 {
 		return
 	}
 	now := s.getNow()
+	s.sendExpiryReminders(ctx, cfg, now)
 
 	if cfg.DailyReportEnabled {
 		loc, err := ParseTimezone(cfg.DailyReportTimezone)

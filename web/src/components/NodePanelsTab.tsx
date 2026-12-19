@@ -70,6 +70,11 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
 
   const [panelModalOpen, setPanelModalOpen] = useState(false);
   const [editingPanel, setEditingPanel] = useState<NodePanel | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{
+    title: string;
+    label: string;
+    confirm: () => void;
+  } | null>(null);
   const [pType, setPType] = useState<NodePanelType>('3xui');
   const [pName, setPName] = useState('');
   const [pBaseUrl, setPBaseUrl] = useState('');
@@ -436,7 +441,12 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
           </Button>
         </div>
 
-        {panels.length === 0 ? (
+        {panelsQuery.isLoading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-inkMuted">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+            {t.loading}
+          </div>
+        ) : panels.length === 0 ? (
           <Card className="p-8 text-center text-xs text-inkMuted">{t.nodes.noNodePanels}</Card>
         ) : (
           <div className="grid gap-3.5 md:grid-cols-2">
@@ -553,11 +563,13 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                     <Button
                       size="sm"
                       variant="danger"
-                      onClick={() => {
-                        if (window.confirm(`${t.nodes.deletePanelConfirm} "${panel.name}"?`)) {
-                          deletePanelMutation.mutate(panel.id);
-                        }
-                      }}
+                      onClick={() =>
+                        setDeleteConfirmation({
+                          title: t.nodes.deletePanelConfirm,
+                          label: panel.name,
+                          confirm: () => deletePanelMutation.mutate(panel.id),
+                        })
+                      }
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
@@ -638,11 +650,13 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => {
-                              if (window.confirm(`${t.nodes.revokeFedKeyConfirm} "${fk.name}"?`)) {
-                                deleteFedKeyMutation.mutate(fk.id);
-                              }
-                            }}
+                            onClick={() =>
+                              setDeleteConfirmation({
+                                title: t.nodes.revokeFedKeyConfirm,
+                                label: fk.name,
+                                confirm: () => deleteFedKeyMutation.mutate(fk.id),
+                              })
+                            }
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -1273,11 +1287,13 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                                     <Button
                                       size="sm"
                                       variant="danger"
-                                      onClick={() => {
-                                        if (window.confirm(`Delete remote client "${c.email}"?`)) {
-                                          deleteRemoteClientMutation.mutate(c);
-                                        }
-                                      }}
+                                      onClick={() =>
+                                        setDeleteConfirmation({
+                                          title: 'Delete remote client',
+                                          label: c.email,
+                                          confirm: () => deleteRemoteClientMutation.mutate(c),
+                                        })
+                                      }
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
@@ -1344,6 +1360,36 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
             )}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteConfirmation)}
+        title={deleteConfirmation?.title ?? t.confirmDelete}
+        onClose={() => setDeleteConfirmation(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">{deleteConfirmation?.label}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteConfirmation(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={
+                deletePanelMutation.isPending ||
+                deleteFedKeyMutation.isPending ||
+                deleteRemoteClientMutation.isPending
+              }
+              onClick={() => {
+                deleteConfirmation?.confirm();
+                setDeleteConfirmation(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

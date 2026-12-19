@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import '@fontsource/vazirmatn/400.css';
 import '@fontsource/vazirmatn/500.css';
 import '@fontsource/vazirmatn/700.css';
-import { translations, type Lang } from './translations';
+import { isLang, translations, type Lang } from './translations';
 
 const STORAGE_KEY = 'mixgate_lang';
 
@@ -10,7 +10,6 @@ interface I18nContextValue {
   lang: Lang;
   dir: 'ltr' | 'rtl';
   setLang: (lang: Lang) => void;
-  toggleLang: () => void;
   t: (typeof translations)[Lang];
 }
 
@@ -19,7 +18,7 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 function loadInitialLang(): Lang {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === 'fa' || saved === 'en') {
+    if (saved && isLang(saved)) {
       return saved;
     }
   } catch {
@@ -45,7 +44,6 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       lang,
       dir: lang === 'fa' ? 'rtl' : 'ltr',
       setLang: (next: Lang) => setLangState(next),
-      toggleLang: () => setLangState((prev) => (prev === 'en' ? 'fa' : 'en')),
       t: translations[lang],
     };
   }, [lang]);

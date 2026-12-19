@@ -3,6 +3,7 @@ import { KeyRound, Languages, Lock, Moon, Shield, Sun, User } from 'lucide-react
 import { api, ApiError } from '../lib/api';
 import { getBasePath } from '../lib/basePath';
 import { useI18n } from '../i18n/I18nContext';
+import { isLang, LANG_OPTIONS } from '../i18n/translations';
 import { useTheme } from '../theme/ThemeContext';
 import type { Admin } from '../types';
 import { Button, Card, Input } from '../components/ui/Primitives';
@@ -12,7 +13,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
-  const { lang, toggleLang, t } = useI18n();
+  const { lang, setLang, t } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -66,20 +67,29 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             )}
           </button>
           <span className="h-3.5 w-px bg-hairline" />
-          <button
-            type="button"
-            onClick={toggleLang}
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary transition-colors hover:bg-elevated hover:text-ink"
-          >
+          <label className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-inkSecondary">
             <Languages className="h-3.5 w-3.5 text-accent" />
-            <span>{lang === 'en' ? 'فارسی' : 'EN'}</span>
-          </button>
+            <select
+              value={lang}
+              onChange={(event) => {
+                if (isLang(event.target.value)) setLang(event.target.value);
+              }}
+              aria-label="Language"
+              className="max-w-32 bg-transparent text-xs outline-none"
+            >
+              {LANG_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
       <div className="w-full max-w-[390px]">
         <div className="mb-7 text-center">
-          <div className="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-[20px] bg-accent/15 text-accent border border-accent/25 shadow-[0_12px_32px_rgba(10,132,255,0.2),inset_0_1px_0_rgba(255,255,255,0.28)]">
+          <div className="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-[20px] bg-accent/15 text-accent border border-accent/25 shadow-[0_12px_32px_var(--accent-shadow),inset_0_1px_0_rgba(255,255,255,0.28)]">
             <Shield className="h-6 w-6" />
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">{t.appName}</h1>

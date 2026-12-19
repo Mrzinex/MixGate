@@ -17,6 +17,7 @@ import {
   Globe,
   KeyRound,
   Link2,
+  Loader2,
   Lock,
   Monitor,
   Plus,
@@ -1514,7 +1515,9 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
           <Card className="p-5 space-y-3">
             <h3 className="text-sm font-semibold text-ink">{t.settings.certStatusTitle}</h3>
-            {(sslQuery.data?.certificates ?? []).length === 0 ? (
+            {sslQuery.isLoading ? (
+              <p className="text-xs text-inkMuted">{t.loading}</p>
+            ) : (sslQuery.data?.certificates ?? []).length === 0 ? (
               <p className="text-xs text-inkMuted">{t.settings.noActiveCerts}</p>
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
@@ -1627,7 +1630,22 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {(apiKeysQuery.data?.keys ?? []).map((k) => (
+                  {apiKeysQuery.isLoading ? (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-8 text-center text-inkMuted">
+                        <span className="inline-flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          {t.loading}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : (apiKeysQuery.data?.keys ?? []).length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-8 text-center text-inkMuted">
+                        {t.noData}
+                      </td>
+                    </tr>
+                  ) : (apiKeysQuery.data?.keys ?? []).map((k) => (
                     <tr key={k.id} className="hover:bg-subtle">
                       <td className="px-3 py-2.5 font-medium text-ink">{k.name}</td>
                       <td dir="ltr" className="px-3 py-2.5 font-mono text-emerald-600 dark:text-emerald-400">
@@ -1726,7 +1744,22 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {(webhooksQuery.data?.webhooks ?? []).map((wh) => (
+                  {webhooksQuery.isLoading ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-8 text-center text-inkMuted">
+                        <span className="inline-flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          {t.loading}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : (webhooksQuery.data?.webhooks ?? []).length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-8 text-center text-inkMuted">
+                        {t.noData}
+                      </td>
+                    </tr>
+                  ) : (webhooksQuery.data?.webhooks ?? []).map((wh) => (
                     <tr key={wh.id} className="hover:bg-subtle">
                       <td className="px-3 py-2.5 font-medium text-ink">{wh.name}</td>
                       <td dir="ltr" className="max-w-xs truncate px-3 py-2.5 font-mono text-inkSecondary">
@@ -2013,7 +2046,16 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       </td>
                     </tr>
                   ))}
-                  {(tgQuery.data?.logs ?? []).length === 0 && (
+                  {tgQuery.isLoading ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-inkMuted">
+                        <span className="inline-flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          {t.loading}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : (tgQuery.data?.logs ?? []).length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-4 py-6 text-center text-inkMuted">
                         {t.settings.noNotifLogs}
@@ -2264,7 +2306,16 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         </td>
                       </tr>
                     ))}
-                    {(auditQuery.data?.logs ?? []).length === 0 && (
+                    {auditQuery.isLoading ? (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8 text-center text-inkMuted">
+                          <span className="inline-flex items-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            {t.loading}
+                          </span>
+                        </td>
+                      </tr>
+                    ) : (auditQuery.data?.logs ?? []).length === 0 && (
                       <tr>
                         <td colSpan={5} className="px-4 py-8 text-center text-inkMuted">
                           {t.settings.noAudit}

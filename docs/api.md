@@ -20,6 +20,7 @@ Create keys in **Settings -> Bot API Keys**. The plaintext key (`mgapi_...`) is 
 | Method | Path | Scope | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/info` | `info:read` | Cluster summary, active user count, panel version |
+| `GET` | `/api/v1/metrics` | `info:read` | Prometheus metrics for client totals, traffic, nodes, CPU, and RAM |
 | `GET` | `/api/v1/nodes` | `nodes:read` | List VPN nodes and relay servers |
 | `GET` | `/api/v1/inbounds` | `inbounds:read` | List inbounds visible to the key owner |
 | `GET` | `/api/v1/clients` | `clients:read` | List or search clients |
