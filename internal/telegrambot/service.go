@@ -7,12 +7,19 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mixgate/internal/backup"
 	"mixgate/internal/database"
 	"mixgate/internal/events"
 	"mixgate/internal/models"
+)
+
+const (
+	eventQueueCap  = 256
+	eventWorkers   = 4
+	enqueueTimeout = 100 * time.Millisecond
 )
 
 type Service struct {
@@ -25,21 +32,45 @@ type Service struct {
 	mu        sync.Mutex
 	lastAlert map[string]time.Time
 
-	stopOnce sync.Once
-	stopCh   chan struct{}
-	doneCh   chan struct{}
+	// Event queue + worker pool (replaces the unbounded `go HandleEvent`).
+	eventQueue chan events.Event
+	workersWG  sync.WaitGroup
+
+	startOnce sync.Once
+	stopOnce  sync.Once
+	started   atomic.Bool
+	stopCh    chan struct{}
+	doneCh    chan struct{}
 }
 
 func New(store *database.Store, version string) *Service {
-	return &Service{
-		store:     store,
-		hc:        newHTTPClient(),
-		version:   version,
-		cooldown:  10 * time.Minute,
-		now:       time.Now,
-		lastAlert: make(map[string]time.Time),
-		stopCh:    make(chan struct{}),
-		doneCh:    make(chan struct{}),
+	s := &Service{
+		store:      store,
+		hc:         newHTTPClient(),
+		version:    version,
+		cooldown:   10 * time.Minute,
+		now:        time.Now,
+		lastAlert:  make(map[string]time.Time),
+		eventQueue: make(chan events.Event, eventQueueCap),
+		stopCh:     make(chan struct{}),
+		doneCh:     make(chan struct{}),
+	}
+	for i := 0; i < eventWorkers; i++ {
+		s.workersWG.Add(1)
+		go s.eventWorker()
+	}
+	return s
+}
+
+func (s *Service) eventWorker() {
+	defer s.workersWG.Done()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case e := <-s.eventQueue:
+			s.HandleEvent(e)
+		}
 	}
 }
 
@@ -55,9 +86,31 @@ func (s *Service) SetClock(fn func() time.Time) {
 	s.mu.Unlock()
 }
 
+// getNow reads the current clock safely. SetClock writes under the same mutex.
+func (s *Service) getNow() time.Time {
+	s.mu.Lock()
+	fn := s.now
+	s.mu.Unlock()
+	return fn()
+}
+
+func (s *Service) getCooldown() time.Duration {
+	s.mu.Lock()
+	d := s.cooldown
+	s.mu.Unlock()
+	return d
+}
+
 func (s *Service) Attach(bus *events.Bus) {
 	bus.Subscribe(func(e events.Event) {
-		go s.HandleEvent(e)
+		select {
+		case <-s.stopCh:
+			return
+		case s.eventQueue <- e:
+		case <-time.After(enqueueTimeout):
+			// Queue is saturated; drop the event instead of spawning an
+			// unbounded goroutine. HandleEvent is idempotent (dedup + cooldown).
+		}
 	})
 }
 
@@ -108,6 +161,8 @@ func (s *Service) HandleEvent(e events.Event) {
 		s.mu.Unlock()
 		return
 	}
+	// Claim the slot optimistically so concurrent events don't race to send
+	// the same alert. We'll roll back on failure (see below).
 	s.lastAlert[dedupKey] = now
 	for k, t := range s.lastAlert {
 		if now.Sub(t) > 24*time.Hour {
@@ -119,6 +174,15 @@ func (s *Service) HandleEvent(e events.Event) {
 	text := fmt.Sprintf("%s <b>%s</b>\n%s\n<i>%s</i>", alertIcon(e.Type), html.EscapeString(e.Title), html.EscapeString(e.Message), html.EscapeString(e.At.UTC().Format("2006-01-02 15:04:05 UTC")))
 	err := sendMessage(ctx, s.hc, cfg, text)
 	s.logResult(ctx, e.Type, e.Title, err)
+	if err != nil {
+		// Delivery failed: release the cooldown slot so the next tick can
+		// retry. This mirrors the "mark only after success" fix in Tick.
+		s.mu.Lock()
+		if t, ok := s.lastAlert[dedupKey]; ok && t.Equal(now) {
+			delete(s.lastAlert, dedupKey)
+		}
+		s.mu.Unlock()
+	}
 }
 
 func (s *Service) logResult(ctx context.Context, eventType, summary string, err error) {
@@ -133,7 +197,7 @@ func (s *Service) logResult(ctx context.Context, eventType, summary string, err 
 
 func (s *Service) SendReport(ctx context.Context, persistSnapshot bool) error {
 	cfg := Load(ctx, s.store)
-	text, total, err := BuildReport(ctx, s.store, s.now())
+	text, total, err := BuildReport(ctx, s.store, s.getNow())
 	if err != nil {
 		s.logResult(ctx, "report", "daily report", err)
 		return err
@@ -158,7 +222,7 @@ func (s *Service) SendBackup(ctx context.Context) error {
 	err = sendDocument(ctx, s.hc, cfg, res.Filename, res.Data, caption)
 	s.logResult(ctx, "backup", res.Filename+" sha256:"+res.SHA256[:16], err)
 	if err == nil {
-		_ = s.store.SetSetting(ctx, keyLastBackupAt, s.now().UTC().Format(time.RFC3339), false)
+		_ = s.store.SetSetting(ctx, keyLastBackupAt, s.getNow().UTC().Format(time.RFC3339), false)
 	}
 	return err
 }
@@ -168,7 +232,7 @@ func (s *Service) Tick(ctx context.Context) {
 	if !cfg.Enabled || !cfg.HasBotToken || len(cfg.ChatIDs) == 0 {
 		return
 	}
-	now := s.now()
+	now := s.getNow()
 
 	if cfg.DailyReportEnabled {
 		loc, err := ParseTimezone(cfg.DailyReportTimezone)
@@ -198,23 +262,32 @@ func (s *Service) Tick(ctx context.Context) {
 }
 
 func (s *Service) Start() {
-	go func() {
-		defer close(s.doneCh)
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-s.stopCh:
-				return
-			case <-ticker.C:
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-				s.Tick(ctx)
-				cancel()
+	s.startOnce.Do(func() {
+		s.started.Store(true)
+		go func() {
+			defer close(s.doneCh)
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-s.stopCh:
+					return
+				case <-ticker.C:
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					s.Tick(ctx)
+					cancel()
+				}
 			}
-		}
-	}()
+		}()
+	})
 }
 
 func (s *Service) Stop() {
-	s.stopOnce.Do(func() { close(s.stopCh) })
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+		if s.started.Load() {
+			<-s.doneCh
+		}
+		s.workersWG.Wait()
+	})
 }
