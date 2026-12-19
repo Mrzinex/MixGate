@@ -342,6 +342,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
   const [formError, setFormError] = useState('');
   const [testingIds, setTestingIds] = useState<Record<number, boolean>>({});
   const [testMessages, setTestMessages] = useState<Record<number, { ok: boolean; text: string }>>({});
+  const [deleteTarget, setDeleteTarget] = useState<Outbound | null>(null);
 
   const canMutate = currentAdmin.role === 'super_admin' || Boolean(currentAdmin.permissions.can_manage_outbounds);
 
@@ -691,11 +692,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
                       <Button
                         variant="danger"
                         size="sm"
-                        onClick={() => {
-                          if (window.confirm(t.outbounds.deleteConfirm)) {
-                            deleteMutation.mutate(ob.id);
-                          }
-                        }}
+                        onClick={() => setDeleteTarget(ob)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -707,6 +704,32 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
           })}
         </div>
       )}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title={t.outbounds.deleteConfirm}
+        onClose={() => setDeleteTarget(null)}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-inkSecondary">{deleteTarget?.tag}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+                setDeleteTarget(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.delete}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={modalOpen}

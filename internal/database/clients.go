@@ -238,6 +238,41 @@ func (s *Store) ResetClientTraffic(ctx context.Context, id int64) error {
 	return nil
 }
 
+type ClientExpiryNotice struct {
+	Name       string
+	ExpiryTime time.Time
+}
+
+func (s *Store) ListClientsExpiringBetween(ctx context.Context, start, end time.Time) ([]ClientExpiryNotice, error) {
+	rows, err := s.query(ctx, `
+		SELECT email_or_name, expiry_time
+		FROM clients
+		WHERE deleted_at IS NULL AND enabled = 1 AND expiry_time IS NOT NULL
+		ORDER BY expiry_time ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list expiring clients: %w", err)
+	}
+	defer rows.Close()
+
+	notices := make([]ClientExpiryNotice, 0)
+	for rows.Next() {
+		var notice ClientExpiryNotice
+		var expiryRaw string
+		if err := rows.Scan(&notice.Name, &expiryRaw); err != nil {
+			return nil, fmt.Errorf("scan expiring client: %w", err)
+		}
+		notice.ExpiryTime = parseSQLiteTime(expiryRaw)
+		if !notice.ExpiryTime.Before(start.UTC()) && notice.ExpiryTime.Before(end.UTC()) {
+			notices = append(notices, notice)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate expiring clients: %w", err)
+	}
+	return notices, nil
+}
+
 func (s *Store) SetClientEnabled(ctx context.Context, id int64, enabled bool) error {
 	res, err := s.exec(ctx, "UPDATE clients SET enabled = ? WHERE id = ? AND deleted_at IS NULL", boolToInt(enabled), id)
 	if err != nil {

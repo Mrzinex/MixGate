@@ -140,6 +140,7 @@ func TestTelegramDailyReportAlertDeduplicationAndEncryptedBackupUpload(t *testin
 	if err != nil {
 		t.Fatalf("create inbound: %v", err)
 	}
+	expiryTime := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	clientID, err := store.CreateClient(ctx, &models.Client{
 		AdminID:          adminID,
 		InboundID:        inbID,
@@ -147,22 +148,26 @@ func TestTelegramDailyReportAlertDeduplicationAndEncryptedBackupUpload(t *testin
 		SubToken:         "tok_tg_1",
 		ConfigJSON:       `{}`,
 		TrafficUsedBytes: 5368709120,
+		ExpiryTime:       &expiryTime,
 		Enabled:          true,
 	})
 	if err != nil {
 		t.Fatalf("create client: %v", err)
 	}
 	_, _, _ = store.ApplyClientTelemetry(ctx, clientID, 0, 0, true, nil)
+	if err := store.SetClientEnabled(ctx, clientID, true); err != nil {
+		t.Fatalf("enable client for expiry reminder test: %v", err)
+	}
 
 	err = Save(ctx, store, Settings{
 		Enabled:             true,
 		BotToken:            "999888777:AAFakeBotTokenForUnitTests",
 		ChatIDs:             []string{"-100123456789"},
 		APIBaseURL:          mockTG.URL,
-		DailyReportEnabled:  true,
+		DailyReportEnabled:  false,
 		DailyReportTime:     "09:00",
 		DailyReportTimezone: "+03:30",
-		BackupEnabled:       true,
+		BackupEnabled:       false,
 		BackupIntervalHours: 24,
 		AlertsNodeStatus:    true,
 		AlertsTunnelStatus:  true,
@@ -196,6 +201,26 @@ func TestTelegramDailyReportAlertDeduplicationAndEncryptedBackupUpload(t *testin
 		}
 	}
 
+	notices, err := store.ListClientsExpiringBetween(ctx, now, now.Add(72*time.Hour))
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("expected one client expiring within 72 hours, got %+v (err=%v)", notices, err)
+	}
+	svc.Tick(ctx)
+	mu.Lock()
+	if len(calls) != 2 || !strings.Contains(calls[1].Text, "Client expiry reminder") ||
+		!strings.Contains(calls[1].Text, "tg_customer_1") {
+		mu.Unlock()
+		t.Fatalf("expected one expiry reminder, got %+v", calls)
+	}
+	mu.Unlock()
+	svc.Tick(ctx)
+	mu.Lock()
+	if len(calls) != 2 {
+		mu.Unlock()
+		t.Fatalf("expiry reminder should be sent only once per day, got %d calls", len(calls))
+	}
+	mu.Unlock()
+
 	offlineEvent := events.Event{
 		Type:    events.NodeOffline,
 		Key:     "node-1",
@@ -209,8 +234,8 @@ func TestTelegramDailyReportAlertDeduplicationAndEncryptedBackupUpload(t *testin
 	mu.Lock()
 	countAfterDup := len(calls)
 	mu.Unlock()
-	if countAfterDup != 2 {
-		t.Fatalf("expected duplicate alert within cooldown to be suppressed (total 2 calls), got %d", countAfterDup)
+	if countAfterDup != 3 {
+		t.Fatalf("expected duplicate alert within cooldown to be suppressed (total 3 calls), got %d", countAfterDup)
 	}
 
 	now = now.Add(6 * time.Minute)
@@ -218,19 +243,19 @@ func TestTelegramDailyReportAlertDeduplicationAndEncryptedBackupUpload(t *testin
 	mu.Lock()
 	countAfterCooldown := len(calls)
 	mu.Unlock()
-	if countAfterCooldown != 3 {
-		t.Fatalf("expected alert after cooldown expiry to be delivered (total 3 calls), got %d", countAfterCooldown)
+	if countAfterCooldown != 4 {
+		t.Fatalf("expected alert after cooldown expiry to be delivered (total 4 calls), got %d", countAfterCooldown)
 	}
 
 	if err := svc.SendBackup(ctx); err != nil {
 		t.Fatalf("SendBackup failed: %v", err)
 	}
 	mu.Lock()
-	if len(calls) != 4 || calls[3].Method != "sendDocument" {
+	if len(calls) != 5 || calls[4].Method != "sendDocument" {
 		mu.Unlock()
-		t.Fatalf("expected sendDocument on call 4, got %+v", calls)
+		t.Fatalf("expected sendDocument on call 5, got %+v", calls)
 	}
-	docCall := calls[3]
+	docCall := calls[4]
 	mu.Unlock()
 
 	if !strings.HasSuffix(docCall.Filename, ".mgbak") {

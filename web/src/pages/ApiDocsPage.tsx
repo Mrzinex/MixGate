@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   KeyRound,
+  Loader2,
   Play,
   Search,
   ShieldCheck,
@@ -636,7 +637,14 @@ export function ApiDocsPage() {
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto pe-1">
-            {groupedEndpoints.map((group) => (
+            {specQuery.isLoading ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-inkMuted">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {t.loading}
+              </div>
+            ) : groupedEndpoints.length === 0 ? (
+              <div className="py-8 text-center text-xs text-inkMuted">{t.noData}</div>
+            ) : groupedEndpoints.map((group) => (
               <div key={group.tag}>
                 <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-inkMuted">
                   {group.tag}

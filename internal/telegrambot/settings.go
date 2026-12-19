@@ -27,10 +27,12 @@ const (
 	keyAlertsSecurity = "tg_alerts_security_ban"
 	keyAlertsClients  = "tg_alerts_client_limits"
 
-	KeyBackupPassphrase = "backup_passphrase"
-	keyLastReportDate   = "tg_last_report_date"
-	keyLastBackupAt     = "tg_last_backup_at"
-	keyTrafficSnapshot  = "tg_traffic_snapshot"
+	KeyBackupPassphrase        = "backup_passphrase"
+	keyLastReportDate          = "tg_last_report_date"
+	keyLastBackupAt            = "tg_last_backup_at"
+	keyTrafficSnapshot         = "tg_traffic_snapshot"
+	keyLastExpiryReminderDate  = "tg_last_expiry_reminder_date"
+	keyLastExpiryReminderCheck = "tg_last_expiry_reminder_check"
 )
 
 type Settings struct {
