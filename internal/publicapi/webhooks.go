@@ -10,12 +10,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mixgate/internal/database"
 	"mixgate/internal/events"
 	"mixgate/internal/models"
+)
+
+const (
+	maxRetryAttempts = 10
+	maxRetryDelay    = 30 * time.Second
 )
 
 type WebhookPayload struct {
@@ -34,14 +41,18 @@ type webhookJob struct {
 }
 
 type WebhookDispatcher struct {
-	store      *database.Store
-	hc         *http.Client
+	store *database.Store
+	hc    *http.Client
+
+	retryMu    sync.RWMutex
 	maxRetries int
 	baseDelay  time.Duration
-	queue      chan webhookJob
-	wg         sync.WaitGroup
-	stopOnce   sync.Once
-	stopCh     chan struct{}
+
+	queue    chan webhookJob
+	wg       sync.WaitGroup
+	stopOnce sync.Once
+	stopped  atomic.Bool
+	stopCh   chan struct{}
 }
 
 func NewWebhookDispatcher(store *database.Store, workers int) *WebhookDispatcher {
@@ -49,8 +60,21 @@ func NewWebhookDispatcher(store *database.Store, workers int) *WebhookDispatcher
 		workers = 2
 	}
 	d := &WebhookDispatcher{
-		store:      store,
-		hc:         &http.Client{Timeout: 10 * time.Second},
+		store: store,
+		hc: &http.Client{
+			Timeout: 10 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return fmt.Errorf("too many redirects")
+				}
+				// Refuse to forward the MixGate signature to a different host.
+				// Same-host redirects (e.g. http -> https) are allowed.
+				if req.URL.Host != via[0].URL.Host {
+					return fmt.Errorf("redirect to different host not allowed")
+				}
+				return nil
+			},
+		},
 		maxRetries: 3,
 		baseDelay:  300 * time.Millisecond,
 		queue:      make(chan webhookJob, 256),
@@ -67,8 +91,20 @@ func (d *WebhookDispatcher) SetRetryPolicy(maxRetries int, baseDelay time.Durati
 	if maxRetries < 1 {
 		maxRetries = 1
 	}
+	if maxRetries > maxRetryAttempts {
+		maxRetries = maxRetryAttempts
+	}
+	d.retryMu.Lock()
 	d.maxRetries = maxRetries
 	d.baseDelay = baseDelay
+	d.retryMu.Unlock()
+}
+
+func (d *WebhookDispatcher) getRetryPolicy() (int, time.Duration) {
+	d.retryMu.RLock()
+	r, b := d.maxRetries, d.baseDelay
+	d.retryMu.RUnlock()
+	return r, b
 }
 
 func (d *WebhookDispatcher) Attach(bus *events.Bus) {
@@ -87,6 +123,9 @@ func SignPayload(secret string, body []byte) string {
 }
 
 func (d *WebhookDispatcher) EnqueueEvent(e events.Event) {
+	if d.stopped.Load() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	hooks, err := d.store.ListWebhooksForEvent(ctx, e.Type)
 	cancel()
@@ -175,31 +214,79 @@ func (d *WebhookDispatcher) deliver(job webhookJob) {
 	_, _ = d.deliverWithContext(ctx, job)
 }
 
+// parseRetryAfter parses an HTTP Retry-After header value. The header can be
+// either a number of seconds or an HTTP-date (RFC 7231).
+func parseRetryAfter(s string) (time.Duration, bool) {
+	if s == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(s); err == nil && secs >= 0 {
+		return time.Duration(secs) * time.Second, true
+	}
+	if t, err := http.ParseTime(s); err == nil {
+		d := time.Until(t)
+		if d < 0 {
+			d = 0
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+// computeBackoff returns base * 2^(attempt-1), capped at maxRetryDelay.
+// Never overflows.
+func computeBackoff(base time.Duration, attempt int) time.Duration {
+	if base <= 0 || attempt <= 0 {
+		return 0
+	}
+	d := base
+	for i := 1; i < attempt; i++ {
+		d *= 2
+		if d >= maxRetryDelay {
+			return maxRetryDelay
+		}
+	}
+	if d > maxRetryDelay {
+		return maxRetryDelay
+	}
+	return d
+}
+
 func (d *WebhookDispatcher) deliverWithContext(ctx context.Context, job webhookJob) (int, error) {
 	sig := SignPayload(job.hook.Secret, job.body)
 	var lastStatus int
 	var lastErr error
 
-	attempts := d.maxRetries
+	attempts, baseDelay := d.getRetryPolicy()
 	if attempts < 1 {
 		attempts = 1
 	}
 
+	// delayNext allows a Retry-After header from the server to override the
+	// computed exponential backoff for the next iteration.
+	var delayNext time.Duration
+
 	for attempt := 0; attempt < attempts; attempt++ {
-		if attempt > 0 && d.baseDelay > 0 {
-			delay := d.baseDelay * time.Duration(1<<(attempt-1))
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
+		if attempt > 0 {
+			delay := computeBackoff(baseDelay, attempt)
+			if delayNext > delay {
+				delay = delayNext
+			}
+			delayNext = 0
+			if delay > 0 {
+				timer := time.NewTimer(delay)
+				select {
+				case <-ctx.Done():
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
 					}
+					lastErr = ctx.Err()
+					return lastStatus, lastErr
+				case <-timer.C:
 				}
-				lastErr = ctx.Err()
-				return lastStatus, lastErr
-			case <-timer.C:
 			}
 		}
 
@@ -218,6 +305,8 @@ func (d *WebhookDispatcher) deliverWithContext(ctx context.Context, job webhookJ
 			lastErr = err
 			continue
 		}
+		// Drain the body but cap the read so a misbehaving server cannot
+		// stream forever. Draining also lets the connection be reused.
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 		_ = resp.Body.Close()
 		lastStatus = resp.StatusCode
@@ -229,6 +318,12 @@ func (d *WebhookDispatcher) deliverWithContext(ctx context.Context, job webhookJ
 		lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
 		if resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
 			break
+		}
+		// Honour the server's Retry-After hint for 429 and 5xx responses.
+		if ra := resp.Header.Get("Retry-After"); ra != "" {
+			if d, ok := parseRetryAfter(ra); ok && d > 0 {
+				delayNext = d
+			}
 		}
 	}
 
@@ -248,6 +343,7 @@ func (d *WebhookDispatcher) deliverWithContext(ctx context.Context, job webhookJ
 
 func (d *WebhookDispatcher) Stop() {
 	d.stopOnce.Do(func() {
+		d.stopped.Store(true)
 		close(d.stopCh)
 	})
 	d.wg.Wait()
