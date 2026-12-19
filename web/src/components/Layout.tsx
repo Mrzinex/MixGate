@@ -107,7 +107,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 pb-3 pt-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-gradient-to-br from-[var(--accent)] to-[var(--accent-hover)] text-white shadow-[0_6px_16px_-4px_var(--accent),inset_0_1px_0_rgba(255,255,255,0.4)]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-gradient-to-br from-[var(--accent)] to-[var(--accent-hover)] text-white shadow-[0_6px_16px_-4px_var(--accent-shadow),inset_0_1px_0_rgba(255,255,255,0.4)]">
             <Shield className="h-4 w-4" />
           </div>
           <div>
