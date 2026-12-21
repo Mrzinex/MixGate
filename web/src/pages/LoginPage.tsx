@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { KeyRound, Lock, Moon, Sun, User } from 'lucide-react';
+import { Key, Lock, User } from '@phosphor-icons/react';
 import { BrandLogo } from '../components/BrandLogo';
 import { api, ApiError } from '../lib/api';
 import { getBasePath } from '../lib/basePath';
 import { useI18n } from '../i18n/I18nContext';
-import { useTheme } from '../theme/ThemeContext';
 import type { Admin } from '../types';
-import { Button, Card, Input } from '../components/ui/Primitives';
+import { Button, Card, Input, ThemeSwitcher } from '../components/ui/Primitives';
 
 interface LoginPageProps {
   onSuccess: (admin: Admin) => void;
@@ -14,7 +13,6 @@ interface LoginPageProps {
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
   const { lang, toggleLang, t } = useI18n();
-  const { theme, toggleTheme } = useTheme();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -50,21 +48,13 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="grid-canvas relative flex min-h-screen items-center justify-center bg-canvas p-4">
+    <div className="grid-canvas relative flex min-h-screen items-center justify-center p-4">
       <div className="absolute end-4 top-4 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={toggleTheme}
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
-        >
-          {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </button>
+        <ThemeSwitcher compact />
         <button
           type="button"
           onClick={toggleLang}
-          className="inline-flex h-8 min-w-[44px] items-center justify-center rounded-lg border border-hairline bg-surface px-2.5 text-xs font-medium text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
+          className="mg-sharp inline-flex h-8 min-w-[44px] items-center justify-center rounded-[4px] px-2.5 text-xs font-medium text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
         >
           {lang === 'en' ? 'فا' : 'EN'}
         </button>
@@ -72,7 +62,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
       <div className="w-full max-w-[380px]">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-hairline bg-surface shadow-sm">
+          <div className="mg-glass mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-[20px]">
             <BrandLogo className="h-8 w-8" />
           </div>
           <h1 className="text-[22px] font-semibold tracking-tight text-ink">{t.appName}</h1>
@@ -83,14 +73,14 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             </span>
           </p>
         </div>
-        <Card className="p-6">
+        <Card className="rounded-[24px] p-7">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-inkSecondary">
                 {t.login.username}
               </label>
               <div className="relative">
-                <User className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-inkMuted" />
+                <User size={16} className="pointer-events-none absolute start-3 top-[10px] text-inkMuted" />
                 <Input
                   type="text"
                   autoComplete="username"
@@ -108,7 +98,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                 {t.login.password}
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-inkMuted" />
+                <Lock size={16} className="pointer-events-none absolute start-3 top-[10px] text-inkMuted" />
                 <Input
                   type="password"
                   autoComplete="current-password"
@@ -127,7 +117,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                   {t.login.totpLabel}
                 </label>
                 <div className="relative">
-                  <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-inkMuted" />
+                  <Key size={16} className="pointer-events-none absolute start-3 top-[10px] text-inkMuted" />
                   <Input
                     type="text"
                     inputMode="numeric"
@@ -144,7 +134,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             )}
 
             {error && (
-              <div className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">
+              <div className="mg-sharp border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">
                 {error}
               </div>
             )}

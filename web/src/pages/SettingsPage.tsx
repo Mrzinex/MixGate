@@ -2,40 +2,42 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
-  AlertTriangle,
-  ArchiveRestore,
-  Bot,
+  Archive,
+  ArrowCounterClockwise,
+  ArrowSquareOut,
   Check,
-  CheckCircle2,
-  Code2,
+  CheckCircle,
+  Code,
   Copy,
-  DatabaseBackup,
-  Download,
-  ExternalLink,
+  Database,
+  Desktop,
+  DeviceMobile,
+  DownloadSimple,
   Eye,
-  FileCode2,
+  FileCode,
   Globe,
-  Link2,
+  Link,
   Lock,
-  Monitor,
+  PaperPlaneTilt,
   Plus,
-  RotateCcw,
-  Send,
+  Robot,
   ShieldCheck,
-  Smartphone,
-  Sparkles,
-  Trash2,
-  Upload,
-  Webhook,
-} from 'lucide-react';
+  Sparkle,
+  Swatches,
+  Trash,
+  UploadSimple,
+  Warning,
+  WebhooksLogo,
+  X,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
-import { ACCENT_PRESETS, useTheme } from '../theme/ThemeContext';
+import { ACCENT_PRESETS, THEME_PRESETS, type ThemeId, useTheme } from '../theme/ThemeContext';
 import { usePrivacy } from '../theme/PrivacyContext';
 import { cn } from '../lib/utils';
 import type { Admin, SSLMode, SubTheme, TelegramSettings } from '../types';
-import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
+import { Badge, Button, Card, Input, Modal, ThemeSwatch } from '../components/ui/Primitives';
 import { Switch, Tabs } from '../components/ui/Controls';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
 import { Select } from '../components/ui/Select';
@@ -105,11 +107,12 @@ function SettingsSection({
 
 export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps) {
   const { lang, t } = useI18n();
-  const { theme, accent, setAccent } = useTheme();
+  const { theme, themeId, setThemeId, accent, setAccent } = useTheme();
   const { privacyClass } = usePrivacy();
-  const isFa = lang === 'fa';
   const queryClient = useQueryClient();
   const isSuper = currentAdmin.role === 'super_admin';
+  const activeThemePreset = THEME_PRESETS.find((p) => p.id === themeId) ?? THEME_PRESETS[0];
+  const themeDescKey = (id: ThemeId) => `${id}Desc` as `${ThemeId}Desc`;
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(isSuper ? 'general' : 'security');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -449,10 +452,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   const handleSavePanelPath = async () => {
     const clean = panelPathDraft.trim().replace(/^\/+|\/+$/g, '');
     if (!clean) return;
-    const confirmMsg =
-      lang === 'fa'
-        ? `آدرس مخفی پنل به /${clean} تغییر می‌کند و صفحه به آدرس جدید هدایت می‌شود. ادامه می‌دهید؟`
-        : `Change the secret panel path to /${clean} and redirect immediately?`;
+    const confirmMsg = t.settings.changePathConfirm.replace('{path}', clean);
     if (!window.confirm(confirmMsg)) {
       return;
     }
@@ -463,7 +463,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
       const nextPath = resp.panel_path;
       setFeedback({
         type: 'ok',
-        text: lang === 'fa' ? `مسیر پنل به ${nextPath} تغییر یافت. در حال انتقال...` : `Panel path updated to ${nextPath}. Redirecting...`,
+        text: t.settings.pathUpdatedRedirect.replace('{path}', nextPath),
       });
       window.setTimeout(() => {
         window.location.href = `${nextPath}/settings`;
@@ -489,7 +489,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
       queryClient.invalidateQueries({ queryKey: ['settings-sub-template'] });
       setFeedback({
         type: 'ok',
-        text: isFa ? 'قالب HTML سفارشی با موفقیت ذخیره و فعال شد.' : 'Custom HTML template validated, saved, and enabled.',
+        text: t.settings.customTplSavedOk,
       });
     } catch (err) {
       showError(err, 'Failed to upload custom template');
@@ -510,7 +510,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
       queryClient.invalidateQueries({ queryKey: ['settings-sub-template'] });
       setFeedback({
         type: 'ok',
-        text: isFa ? 'قالب HTML سفارشی با موفقیت ذخیره و فعال شد.' : 'Custom HTML template validated, saved, and enabled.',
+        text: t.settings.customTplSavedOk,
       });
     } catch (err) {
       showError(err, 'Invalid Go HTML template syntax');
@@ -531,7 +531,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
       queryClient.invalidateQueries({ queryKey: ['settings-sub-template'] });
       setFeedback({
         type: 'ok',
-        text: isFa ? 'قالب سفارشی حذف شد و به پوسته پیش‌فرض بازگشت.' : 'Custom template cleared. Reverted to built-in theme.',
+        text: t.settings.customTplResetOk,
       });
     } catch (err) {
       showError(err, 'Failed to reset custom template');
@@ -557,7 +557,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
   const openSubPreview = async (modeOrTheme: string, useDraft = false) => {
     setFeedback(null);
-    const preferredLang: 'en' | 'fa' = isFa ? 'fa' : 'en';
+    const preferredLang: 'en' | 'fa' = lang === 'fa' ? 'fa' : 'en';
     setSubPreviewLang(preferredLang);
     setSubPreviewTheme(modeOrTheme);
     setSubPreviewSrcDoc(null);
@@ -576,73 +576,38 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
   const SUB_THEMES: {
     id: SubTheme;
-    nameEn: string;
-    nameFa: string;
-    descEn: string;
-    descFa: string;
     swatch: string;
     dot: string;
-    badge: string;
   }[] = [
     {
       id: 'linear-dark',
-      nameEn: 'Linear Dark',
-      nameFa: 'لینیر تیره (Linear Dark)',
-      descEn: 'Carbon #09090B utility card with SVG ring gauge & segmented tabs',
-      descFa: 'کارت کربنی تیره با حلقه مصرف SVG و تب‌های یکپارچه',
       swatch: 'bg-[#09090B] text-[#F4F4F5] border-[#242429]',
       dot: 'bg-[#10B981]',
-      badge: 'Default',
     },
     {
       id: 'swiss-light',
-      nameEn: 'Swiss Light',
-      nameFa: 'سوئیس روشن (Swiss Light)',
-      descEn: 'Crisp pure white daylight layout with razor-sharp hairlines',
-      descFa: 'پوسته سفید روزانه با تایپوگرافی دقیق و خطوط ظریف',
       swatch: 'bg-[#FFFFFF] text-[#09090B] border-[#E4E4E7]',
       dot: 'bg-[#09090B]',
-      badge: 'Light',
     },
     {
       id: 'ios-card',
-      nameEn: 'iOS Card',
-      nameFa: 'کارت iOS (iOS Card)',
-      descEn: 'Adaptive light/dark native iOS grouped-list sheet layout',
-      descFa: 'چیدمان لیستی بومی iOS با تطبیق خودکار حالت روشن و تیره',
       swatch: 'bg-[#F2F2F7] text-[#1C1C1E] border-[#D1D1D6]',
       dot: 'bg-[#007AFF]',
-      badge: 'Adaptive',
     },
     {
       id: 'slate-emerald',
-      nameEn: 'Slate Emerald',
-      nameFa: 'اسلیت زمردی (Slate Emerald)',
-      descEn: 'Deep neutral slate #0F1115 with emerald status & mono pills',
-      descFa: 'خاکستری تیره خنثی با نشانگر زمردی و تگ‌های مونواسپیس',
       swatch: 'bg-[#0F1115] text-[#F1F5F9] border-[#222630]',
       dot: 'bg-[#10B981]',
-      badge: 'Emerald',
     },
     {
       id: 'terminal-mono',
-      nameEn: 'Terminal Mono',
-      nameFa: 'ترمینال مونو (Terminal Mono)',
-      descEn: 'Developer-grade monospace status sheet inspired by Vercel CLI',
-      descFa: 'برگه وضعیت مونواسپیس مهندسی با تراز دقیق و سرعت بالا',
       swatch: 'bg-[#0A0A0A] text-[#EDEDED] border-[#262626] font-mono',
       dot: 'bg-[#EDEDED]',
-      badge: 'Mono',
     },
     {
       id: 'obsidian-warm',
-      nameEn: 'Obsidian Warm',
-      nameFa: 'ابسیدین گرم (Obsidian Warm)',
-      descEn: 'Warm charcoal #121110 with understated sand/amber accents',
-      descFa: 'ذغالی گرم با تاکیدهای کهربایی ملایم و فاصله‌گذاری ظریف',
       swatch: 'bg-[#121110] text-[#F5F2EB] border-[#292623]',
       dot: 'bg-[#D6A85A]',
-      badge: 'Warm',
     },
   ];
 
@@ -931,13 +896,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     : '';
 
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode; superOnly?: boolean }[] = [
-    { id: 'general', label: t.settings.tabGeneral, icon: <Globe className="h-3.5 w-3.5" />, superOnly: true },
-    { id: 'sub', label: t.settings.tabSub, icon: <Link2 className="h-3.5 w-3.5" />, superOnly: true },
-    { id: 'ssl', label: t.settings.tabSSL, icon: <Lock className="h-3.5 w-3.5" />, superOnly: true },
-    { id: 'api', label: t.settings.tabAPI, icon: <Webhook className="h-3.5 w-3.5" />, superOnly: true },
-    { id: 'telegram', label: t.settings.tabTelegram, icon: <Bot className="h-3.5 w-3.5" />, superOnly: true },
-    { id: 'backup', label: t.settings.tabBackup, icon: <DatabaseBackup className="h-3.5 w-3.5" />, superOnly: true },
-    { id: 'security', label: t.settings.tabSecurity, icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'general', label: t.settings.tabGeneral, icon: <Globe size={14} weight="duotone" />, superOnly: true },
+    { id: 'sub', label: t.settings.tabSub, icon: <Link size={14} weight="bold" />, superOnly: true },
+    { id: 'ssl', label: t.settings.tabSSL, icon: <Lock size={14} weight="duotone" />, superOnly: true },
+    { id: 'api', label: t.settings.tabAPI, icon: <WebhooksLogo size={14} weight="duotone" />, superOnly: true },
+    { id: 'telegram', label: t.settings.tabTelegram, icon: <Robot size={14} weight="duotone" />, superOnly: true },
+    { id: 'backup', label: t.settings.tabBackup, icon: <Database size={14} weight="duotone" />, superOnly: true },
+    { id: 'security', label: t.settings.tabSecurity, icon: <ShieldCheck size={14} weight="duotone" /> },
   ];
 
   const availableScopes = apiKeysQuery.data?.available_scopes ?? [
@@ -971,20 +936,20 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     if (primaryCert && !primaryCert.error && primaryCert.active !== false) {
       return (
         <Badge tone={primaryCert.days_left > 14 ? 'emerald' : 'amber'} dot>
-          {isFa ? `SSL معتبر · ${primaryCert.days_left} روز` : `Valid · ${primaryCert.days_left}d`}
+          {t.settings.sslValidDays.replace('{days}', String(primaryCert.days_left))}
         </Badge>
       );
     }
     if (primaryCert?.error) {
       return (
         <Badge tone="rose" dot>
-          {isFa ? 'خطای SSL' : 'SSL Error'}
+          {t.settings.sslErrorBadge}
         </Badge>
       );
     }
     return (
       <Badge tone="neutral" dot>
-        {sslMode === 'none' ? (isFa ? 'بدون SSL' : 'No SSL') : `SSL (${sslMode.toUpperCase()})`}
+        {sslMode === 'none' ? t.settings.noSslBadge : `SSL (${sslMode.toUpperCase()})`}
       </Badge>
     );
   };
@@ -1006,11 +971,11 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
         <div
           className={
             feedback.type === 'ok'
-              ? 'flex items-center gap-2 rounded-lg border border-ok/30 bg-ok/10 px-3.5 py-2 text-xs text-[#15803d] dark:text-[#4ade80]'
-              : 'rounded-lg border border-bad/30 bg-bad/10 px-3.5 py-2 text-xs text-bad'
+              ? 'mg-sharp flex items-center gap-2 border-ok/35 bg-ok/10 px-3.5 py-2 text-xs text-ok'
+              : 'mg-sharp border-bad/35 bg-bad/10 px-3.5 py-2 text-xs text-bad'
           }
         >
-          {feedback.type === 'ok' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+          {feedback.type === 'ok' && <CheckCircle size={16} weight="duotone" className="shrink-0" />}
           <span>{feedback.text}</span>
         </div>
       )}
@@ -1018,64 +983,128 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
       {activeTab === 'general' && isSuper && (
         <form onSubmit={submitCoreSettings} className="space-y-6">
           <SettingsSection
-            title={isFa ? 'ظاهر و رنگ تاکیدی پنل' : 'Appearance & Accent Color'}
-            hint={
-              isFa
-                ? 'رنگ تاکیدی دکمه‌ها، تب‌های فعال، سوئیچ‌ها و نشانگر برند را شخصی‌سازی کنید.'
-                : 'Customize the accent color used for primary buttons, active tabs, switches, progress bars, and the brand mark.'
-            }
+            title={t.settings.appearanceTitle}
+            hint={t.settings.appearanceHint}
           >
-            <Card className="p-4 sm:p-5">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                {ACCENT_PRESETS.map((preset) => {
-                  const selected = accent === preset.id;
-                  const swatchColor = theme === 'dark' ? preset.darkSwatch : preset.lightSwatch;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setAccent(preset.id)}
-                      aria-pressed={selected}
-                      className={cn(
-                        'flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-start transition-colors duration-150',
-                        selected
-                          ? 'border-accent bg-subtle text-ink ring-1 ring-accent'
-                          : 'border-hairline bg-inset text-inkSecondary hover:border-hairlineHover hover:text-ink',
-                      )}
-                    >
-                      <span
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-black/15 dark:border-white/15"
-                        style={{ backgroundColor: swatchColor }}
-                      >
-                        {selected && (
-                          <Check
-                            className="h-3 w-3 stroke-[2.75]"
-                            style={{ color: 'var(--accent-primary-fg)' }}
-                          />
+            <Card className="p-4 sm:p-5 space-y-5">
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                  <Swatches size={15} weight="duotone" className="text-accent" />
+                  <span>{t.settings.curatedThemesLabel}</span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+                  {THEME_PRESETS.map((preset) => {
+                    const selected = themeId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setThemeId(preset.id)}
+                        aria-pressed={selected}
+                        className={cn(
+                          'mg-sharp flex flex-col justify-between gap-2.5 p-3 text-start transition-colors duration-150',
+                          selected
+                            ? 'border-accent bg-accent/10 text-ink ring-1 ring-accent'
+                            : 'bg-inset text-inkSecondary hover:border-hairlineHover hover:text-ink',
                         )}
-                      </span>
-                      <span className="truncate text-xs font-medium">
-                        {isFa ? preset.labelFa : preset.labelEn}
-                      </span>
-                    </button>
-                  );
-                })}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <ThemeSwatch canvas={preset.canvas} accent={preset.accent} size={22} />
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone="neutral">
+                              {preset.dark ? t.themes.darkTag : t.themes.lightTag}
+                            </Badge>
+                            {selected && <Check size={14} weight="bold" className="text-accent" />}
+                          </div>
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-semibold text-ink">
+                            {t.themes[preset.id]}
+                          </div>
+                          <div className="text-[11px] leading-snug text-inkMuted">
+                            {t.themes[themeDescKey(preset.id)]}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5 border-t border-hairline pt-4">
+                <div>
+                  <div className="text-xs font-semibold text-ink">{t.themes.accentTitle}</div>
+                  <div className="mt-0.5 text-[11px] text-inkMuted">{t.themes.accentHint}</div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  <button
+                    type="button"
+                    onClick={() => setAccent('theme')}
+                    aria-pressed={accent === 'theme'}
+                    className={cn(
+                      'mg-sharp flex items-center gap-2.5 px-3 py-2 text-start transition-colors duration-150',
+                      accent === 'theme'
+                        ? 'border-accent bg-accent/10 text-ink ring-1 ring-accent'
+                        : 'bg-inset text-inkSecondary hover:border-hairlineHover hover:text-ink',
+                    )}
+                  >
+                    <ThemeSwatch
+                      canvas={activeThemePreset.canvas}
+                      accent={activeThemePreset.accent}
+                      size={18}
+                    />
+                    <span className="truncate text-xs font-medium">{t.themes.accentDefault}</span>
+                  </button>
+                  {ACCENT_PRESETS.map((preset) => {
+                    const selected = accent === preset.id;
+                    const swatchColor = theme === 'dark' ? preset.darkSwatch : preset.lightSwatch;
+                    const isLightSwatch =
+                      swatchColor.toUpperCase() === '#E4E4E7' ||
+                      swatchColor.toUpperCase() === '#F4F4F5';
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setAccent(preset.id)}
+                        aria-pressed={selected}
+                        className={cn(
+                          'mg-sharp flex items-center gap-2.5 px-3 py-2 text-start transition-colors duration-150',
+                          selected
+                            ? 'border-accent bg-accent/10 text-ink ring-1 ring-accent'
+                            : 'bg-inset text-inkSecondary hover:border-hairlineHover hover:text-ink',
+                        )}
+                      >
+                        <span
+                          className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-[var(--border-sharp)]"
+                          style={{ backgroundColor: swatchColor }}
+                        >
+                          {selected && (
+                            <Check
+                              size={11}
+                              weight="bold"
+                              style={{ color: isLightSwatch ? '#09090B' : '#FFFFFF' }}
+                            />
+                          )}
+                        </span>
+                        <span className="truncate text-xs font-medium">
+                          {t.themes.accents[preset.id]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </Card>
           </SettingsSection>
 
           <SettingsSection
-            title={isFa ? 'دامنه، Nginx خودکار و SSL' : 'Domain, Auto-Nginx & SSL'}
-            hint={
-              isFa
-                ? 'بررسی رکورد DNS، پیکربندی Nginx و صدور گواهی SSL با یک کلیک.'
-                : 'Verify DNS records, configure Nginx reverse proxy, and issue TLS.'
-            }
+            title={t.settings.domainNginxSslTitle}
+            hint={t.settings.domainNginxSslHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
                 <span className="text-xs font-semibold text-ink">
-                  {isFa ? 'دامنه‌ها و گواهی زنده' : 'Domains & Live Certificate'}
+                  {t.settings.domainsLiveCert}
                 </span>
                 {renderLiveSslBadge()}
               </div>
@@ -1107,20 +1136,14 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 </div>
               </div>
 
-              <div className="rounded-lg border border-hairline bg-inset p-3 space-y-2.5">
+              <div className="mg-sharp bg-inset p-3 space-y-2.5">
                 <Switch
                   checked={strictDomainLock}
                   onChange={setStrictDomainLock}
-                  label={
-                    isFa
-                      ? 'فعال‌سازی قفل دامنه (مسدود کردن دسترسی مستقیم با IP)'
-                      : 'Enable Strict Domain Lock (Block direct IP:port access)'
-                  }
+                  label={t.settings.strictDomainLockLabel}
                 />
                 <p className="text-[11px] text-inkMuted">
-                  {isFa
-                    ? 'ابتدا اتصال DNS دامنه را بررسی کنید؛ بازیابی اضطراری همیشه از طریق دستور mix در دسترس است.'
-                    : 'Verify DNS before locking raw IP access; emergency recovery remains available via mix CLI.'}
+                  {t.settings.strictDomainLockHint}
                 </p>
               </div>
 
@@ -1136,14 +1159,10 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     }
                     onClick={() => issueSslMutation.mutate()}
                   >
-                    <Lock className="h-3.5 w-3.5" />
+                    <Lock size={14} weight="duotone" />
                     {issueSslMutation.isPending
-                      ? isFa
-                        ? 'در حال بررسی و صدور...'
-                        : 'Setting up Nginx + SSL...'
-                      : isFa
-                        ? 'بررسی DNS و نصب خودکار Nginx + SSL'
-                        : 'Verify DNS & Setup Nginx + SSL'}
+                      ? t.settings.settingUpNginxSsl
+                      : t.settings.verifyDnsSetupSsl}
                   </Button>
                   <Button
                     type="button"
@@ -1152,11 +1171,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     disabled={nginxBusy || (!panelDomain.trim() && !subDomain.trim())}
                     onClick={() => handleApplyNginx(true)}
                   >
-                    {nginxBusy
-                      ? '...'
-                      : isFa
-                        ? 'پیش‌نمایش Nginx'
-                        : 'Preview Nginx'}
+                    {nginxBusy ? '...' : t.settings.previewNginx}
                   </Button>
                   <Button
                     type="button"
@@ -1165,7 +1180,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     disabled={nginxBusy || (!panelDomain.trim() && !subDomain.trim())}
                     onClick={() => handleApplyNginx(false)}
                   >
-                    {isFa ? 'اعمال فقط Nginx' : 'Apply Nginx Only'}
+                    {t.settings.applyNginxOnly}
                   </Button>
                 </div>
               </div>
@@ -1186,7 +1201,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   {nginxPreview.config && (
                     <pre
                       dir="ltr"
-                      className="max-h-48 overflow-auto rounded-lg border border-hairline bg-inset p-3 font-mono text-[11px] text-inkSecondary"
+                      className="mg-sharp max-h-48 overflow-auto bg-inset p-3 font-mono text-[11px] text-inkSecondary"
                     >
                       {nginxPreview.config}
                     </pre>
@@ -1197,8 +1212,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           </SettingsSection>
 
           <SettingsSection
-            title={isFa ? 'شبکه و پورت‌های پنل' : 'Core Network & Ports'}
-            hint={isFa ? 'پورت پنل، DNS سراسری و پروفایل پیش‌فرض.' : 'Panel listener port, global DNS, and default profile.'}
+            title={t.settings.coreNetworkTitle}
+            hint={t.settings.coreNetworkHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
               <div className="space-y-2">
@@ -1208,8 +1223,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   label={t.settings.panelEnabled}
                 />
                 {!panelEnabled && (
-                  <div className="flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-[#b45309] dark:text-[#fbbf24]">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div className="mg-sharp flex items-start gap-2 border-warn/35 bg-warn/10 px-3 py-2 text-xs text-warn">
+                    <Warning size={16} weight="duotone" className="mt-0.5 shrink-0" />
                     <span>{t.settings.panelDisabledWarn}</span>
                   </div>
                 )}
@@ -1262,8 +1277,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           </SettingsSection>
 
           <SettingsSection
-            title={isFa ? 'مسیر مخفی پنل' : 'Panel Secret Path'}
-            hint={isFa ? 'تغییر آنی مسیر ورود پنل بدون قطعی.' : 'Live hot-swap base URL path without restart.'}
+            title={t.settings.secretPathTitle}
+            hint={t.settings.secretPathHint}
           >
             <Card className="p-4 sm:p-5 space-y-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1279,7 +1294,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="button" variant="secondary" size="sm" onClick={generateRandomPanelPath}>
-                    {isFa ? 'تصادفی' : 'Random'}
+                    {t.random}
                   </Button>
                   <Button
                     type="button"
@@ -1288,7 +1303,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     disabled={panelPathBusy || !panelPathDraft.trim()}
                     onClick={handleSavePanelPath}
                   >
-                    {panelPathBusy ? '...' : isFa ? 'ذخیره مسیر' : 'Update Path'}
+                    {panelPathBusy ? '...' : t.settings.updatePathBtn}
                   </Button>
                 </div>
               </div>
@@ -1300,7 +1315,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
           <SettingsSection
             title={t.settings.antiBanTitle}
-            hint={isFa ? 'محافظت خودکار نودها در برابر مسدودسازی دیتاسنتر.' : 'Node agent updates and outbound abuse protection.'}
+            hint={t.settings.antiBanHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
               <Switch
@@ -1354,10 +1369,10 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
         <form onSubmit={submitCoreSettings} className="space-y-6">
           <SettingsSection
             title={t.settings.resolvedEndpoint}
-            hint={isFa ? 'هاست، پورت و برندینگ سرویس اشتراک.' : 'Subscription host, port, and portal branding.'}
+            hint={t.settings.subEndpointHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-inset px-3 py-2.5 text-xs">
+              <div className="mg-sharp flex flex-wrap items-center justify-between gap-2 bg-inset px-3 py-2.5 text-xs">
                 <div dir="ltr" className={cn('flex flex-wrap items-center gap-3 font-mono', privacyClass)}>
                   <span className="text-ink">Host: {liveResolvedHost}</span>
                   {settings && (
@@ -1437,12 +1452,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           </SettingsSection>
 
           <SettingsSection
-            title={isFa ? 'الگوی نام کانفیگ (سبک 3x-ui / سنایی)' : 'Config Name / Remark Model (3x-ui Style)'}
-            hint={
-              isFa
-                ? 'نحوه نمایش نام کانفیگ‌ها در لینک اشتراک، QR کد و کلاینت‌های VPN (با پشتیبانی کامل ایموجی).'
-                : 'Control how config names appear in subscription links, QR codes, and VPN apps (full UTF-8 & emoji support).'
-            }
+            title={t.settings.remarkModelTitle}
+            hint={t.settings.remarkModelHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
               {(() => {
@@ -1481,7 +1492,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                          {isFa ? 'قالب آماده' : 'Remark Preset'}
+                          {t.settings.remarkPresetLabel}
                         </label>
                         <Select
                           value={effectivePreset}
@@ -1492,18 +1503,18 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             }
                           }}
                           options={[
-                            { value: 'i', label: isFa ? 'فقط نام اینباند (🇩🇪 Germany Reality)' : 'Inbound Name Only (🇩🇪 Germany Reality)' },
-                            { value: '-ie', label: isFa ? 'اینباند + کاربر (🇩🇪 Germany Reality - ali)' : 'Inbound + Client (🇩🇪 Germany Reality - ali)' },
-                            { value: '-ei', label: isFa ? 'کاربر + اینباند (ali - 🇩🇪 Germany Reality)' : 'Client + Inbound (ali - 🇩🇪 Germany Reality)' },
-                            { value: '-io', label: isFa ? 'اینباند + هاست (🇩🇪 Germany Reality - CDN)' : 'Inbound + Host (🇩🇪 Germany Reality - CDN)' },
-                            { value: '-iet', label: isFa ? 'اینباند + کاربر + حجم باقی‌مانده' : 'Inbound + Client + Remaining Traffic' },
-                            { value: 'custom', label: isFa ? 'قالب سفارشی' : 'Custom Template' },
+                            { value: 'i', label: t.settings.remarkPresetI },
+                            { value: '-ie', label: t.settings.remarkPresetIE },
+                            { value: '-ei', label: t.settings.remarkPresetEI },
+                            { value: '-io', label: t.settings.remarkPresetIO },
+                            { value: '-iet', label: t.settings.remarkPresetIET },
+                            { value: 'custom', label: t.settings.remarkPresetCustom },
                           ]}
                         />
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                          {isFa ? 'کد الگو' : 'Template Code'}
+                          {t.settings.templateCode}
                         </label>
                         <Input
                           dir="ltr"
@@ -1521,24 +1532,24 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     <div className="flex flex-wrap items-center gap-4">
                       <div>
                         <div className="mb-1 text-[11px] font-medium text-inkMuted">
-                          {isFa ? 'جداکننده' : 'Separator'}
+                          {t.settings.separatorLabel}
                         </div>
                         <div className="flex items-center gap-1.5">
                           {[
                             { v: '-', l: '-' },
                             { v: '|', l: '|' },
                             { v: '·', l: '·' },
-                            { v: ' ', l: isFa ? 'فاصله' : 'Space' },
+                            { v: ' ', l: t.settings.spaceSep },
                           ].map((s) => (
                             <button
                               key={s.v}
                               type="button"
                               onClick={() => setSep(s.v)}
                               className={cn(
-                                'rounded-md border px-2.5 py-1 font-mono text-xs transition-colors',
+                                'mg-sharp px-2.5 py-1 font-mono text-xs transition-colors',
                                 currentSep === s.v
-                                  ? 'border-accent bg-accent/10 text-ink font-semibold'
-                                  : 'border-hairline bg-subtle text-inkSecondary hover:text-ink',
+                                  ? 'border-accent bg-accent/12 text-ink font-semibold'
+                                  : 'bg-subtle text-inkSecondary hover:text-ink',
                               )}
                             >
                               {s.l}
@@ -1549,25 +1560,25 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
                       <div>
                         <div className="mb-1 text-[11px] font-medium text-inkMuted">
-                          {isFa ? 'فیلدها (کلیک برای فعال/غیرفعال)' : 'Tokens (click to toggle)'}
+                          {t.settings.tokensClickToggle}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {[
-                            { k: 'i', l: isFa ? 'i اینباند' : 'i Inbound' },
-                            { k: 'e', l: isFa ? 'e کاربر' : 'e Client' },
-                            { k: 'o', l: isFa ? 'o هاست' : 'o Host' },
-                            { k: 't', l: isFa ? 't حجم' : 't Traffic' },
-                            { k: 'd', l: isFa ? 'd روز' : 'd Days' },
+                            { k: 'i', l: t.settings.tokInbound },
+                            { k: 'e', l: t.settings.tokClient },
+                            { k: 'o', l: t.settings.tokHost },
+                            { k: 't', l: t.settings.tokTraffic },
+                            { k: 'd', l: t.settings.tokDays },
                           ].map((tok) => (
                             <button
                               key={tok.k}
                               type="button"
                               onClick={() => toggleToken(tok.k)}
                               className={cn(
-                                'rounded-md border px-2.5 py-1 text-xs transition-colors',
+                                'mg-sharp px-2.5 py-1 text-xs transition-colors',
                                 currentTokens.includes(tok.k)
-                                  ? 'border-accent bg-accent/10 text-ink font-semibold'
-                                  : 'border-hairline bg-subtle text-inkSecondary hover:text-ink',
+                                  ? 'border-accent bg-accent/12 text-ink font-semibold'
+                                  : 'bg-subtle text-inkSecondary hover:text-ink',
                               )}
                             >
                               {tok.l}
@@ -1577,9 +1588,9 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-hairline bg-inset px-3.5 py-2.5">
+                    <div className="mg-sharp bg-inset px-3.5 py-2.5">
                       <div className="text-[11px] font-medium text-inkMuted">
-                        {isFa ? 'پیش‌نمایش زنده نام کانفیگ' : 'Live Config Name Preview'}
+                        {t.settings.liveRemarkPreview}
                       </div>
                       <div className="mt-1 text-sm font-semibold text-ink">{previewText}</div>
                     </div>
@@ -1590,17 +1601,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           </SettingsSection>
 
           <SettingsSection
-            title={isFa ? 'پوسته صفحه اشتراک' : 'Subscription Theme'}
-            hint={
-              isFa
-                ? '۶ پوسته مدرن موبایل-محور یا قالب HTML سفارشی.'
-                : '6 precision mobile-first themes or a custom Go HTML template.'
-            }
+            title={t.settings.subThemeTitle}
+            hint={t.settings.subThemeHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-ink">
-                  {isFa ? 'انتخاب پوسته' : 'Built-in Themes'}
+                  {t.settings.builtInThemes}
                 </span>
                 <Button
                   type="button"
@@ -1608,14 +1615,15 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   variant="secondary"
                   onClick={() => openSubPreview(subCustomMode ? 'custom' : subTheme, subCustomMode)}
                 >
-                  <Eye className="h-3.5 w-3.5" />
-                  {isFa ? 'پیش‌نمایش زنده' : 'Live Preview'}
+                  <Eye size={14} weight="duotone" />
+                  {t.settings.livePreviewBtn}
                 </Button>
               </div>
 
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {SUB_THEMES.map((th) => {
                   const selected = !subCustomMode && subTheme === th.id;
+                  const meta = t.settings.subThemes[th.id];
                   return (
                     <button
                       key={th.id}
@@ -1625,7 +1633,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         setSubTheme(th.id);
                       }}
                       className={cn(
-                        'group relative flex flex-col justify-between rounded-xl border p-3.5 text-start transition-colors',
+                        'group relative flex flex-col justify-between rounded-[6px] border p-3.5 text-start transition-colors',
                         th.swatch,
                         selected ? 'ring-2 ring-accent' : 'hover:opacity-95',
                       )}
@@ -1633,17 +1641,17 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-2 text-xs font-semibold">
                           <span className={cn('h-2 w-2 rounded-full', th.dot)} />
-                          {isFa ? th.nameFa : th.nameEn}
+                          {meta.name}
                         </span>
                         <span className="flex items-center gap-1.5">
-                          <span className="rounded border border-current/20 px-1.5 py-0.5 text-[10px] font-medium opacity-75">
-                            {th.badge}
+                          <span className="rounded-[3px] border border-current/20 px-1.5 py-0.5 text-[10px] font-medium opacity-75">
+                            {meta.badge}
                           </span>
-                          {selected && <Check className="h-3.5 w-3.5 text-accent" />}
+                          {selected && <Check size={14} weight="bold" className="text-accent" />}
                         </span>
                       </div>
                       <p className="mt-2 text-[11px] leading-relaxed opacity-75">
-                        {isFa ? th.descFa : th.descEn}
+                        {meta.desc}
                       </p>
                       <div className="mt-3 flex items-center justify-between text-[10px] opacity-70">
                         <span dir="ltr" className="font-mono">
@@ -1665,8 +1673,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                           }}
                           className="inline-flex items-center gap-1 underline hover:opacity-100"
                         >
-                          <Eye className="h-3 w-3" />
-                          {isFa ? 'پیش‌نمایش' : 'Preview'}
+                          <Eye size={12} weight="duotone" />
+                          {t.preview}
                         </span>
                       </div>
                     </button>
@@ -1677,45 +1685,43 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   type="button"
                   onClick={() => setSubCustomMode(true)}
                   className={cn(
-                    'flex flex-col justify-between rounded-xl border border-dashed p-3.5 text-start transition-colors sm:col-span-2 lg:col-span-3',
+                    'mg-sharp flex flex-col justify-between border-dashed p-3.5 text-start transition-colors sm:col-span-2 lg:col-span-3',
                     subCustomMode
-                      ? 'border-accent bg-accent/5 ring-1 ring-accent'
-                      : 'border-hairline bg-inset hover:border-hairlineHover',
+                      ? 'border-accent bg-accent/10 ring-1 ring-accent'
+                      : 'bg-inset hover:border-hairlineHover',
                   )}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <FileCode2 className="h-4 w-4 text-inkSecondary" />
-                      {isFa ? 'حالت قالب HTML سفارشی' : 'Custom HTML Template'}
+                      <FileCode size={16} weight="duotone" className="text-inkSecondary" />
+                      {t.settings.customHtmlMode}
                     </span>
                     <div className="flex items-center gap-2">
                       {hasCustomSaved && (
                         <Badge tone={subCustomMode ? 'emerald' : 'neutral'}>
-                          {subCustomMode ? (isFa ? 'فعال' : 'Active') : isFa ? 'ذخیره شده' : 'Saved'}
+                          {subCustomMode ? t.active : t.settings.savedBadge}
                         </Badge>
                       )}
-                      {subCustomMode && <Check className="h-4 w-4 text-accent" />}
+                      {subCustomMode && <Check size={15} weight="bold" className="text-accent" />}
                     </div>
                   </div>
                   <p className="mt-1 text-[11px] text-inkMuted">
-                    {isFa
-                      ? 'آپلود یا ویرایش قالب Go html/template اختصاصی (حداکثر ۵۱۲ کیلوبایت).'
-                      : 'Upload or edit a Go html/template subscription page (max 512 KB, XSS-safe).'}
+                    {t.settings.customHtmlDesc}
                   </p>
                 </button>
               </div>
 
               {subCustomMode && (
-                <div className="space-y-3.5 rounded-xl border border-hairline bg-inset p-4">
+                <div className="mg-sharp space-y-3.5 bg-inset p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <Code2 className="h-4 w-4 text-inkSecondary" />
-                      {isFa ? 'ویرایشگر قالب HTML سفارشی' : 'Custom HTML Template Editor'}
+                      <Code size={15} weight="bold" className="text-inkSecondary" />
+                      {t.settings.customHtmlEditor}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="button" size="sm" variant="secondary" onClick={handleDownloadStarterHtml}>
-                        <Download className="h-3.5 w-3.5" />
-                        {isFa ? 'دانلود فایل نمونه' : 'Starter HTML'}
+                        <DownloadSimple size={14} weight="bold" />
+                        {t.settings.starterHtml}
                       </Button>
                       <Button
                         type="button"
@@ -1724,8 +1730,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         disabled={!customHtmlDraft.trim() && !hasCustomSaved}
                         onClick={() => openSubPreview('custom', Boolean(customHtmlDraft.trim()))}
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        {isFa ? 'پیش‌نمایش' : 'Preview'}
+                        <Eye size={14} weight="duotone" />
+                        {t.preview}
                       </Button>
                       <Button
                         type="button"
@@ -1734,8 +1740,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         disabled={subTemplateBusy}
                         onClick={handleResetSubTemplate}
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        {isFa ? 'بازنشانی' : 'Reset'}
+                        <ArrowCounterClockwise size={14} />
+                        {t.reset}
                       </Button>
                     </div>
                   </div>
@@ -1754,10 +1760,10 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     }}
                     onClick={() => subTemplateFileRef.current?.click()}
                     className={cn(
-                      'flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-4 text-center transition-colors',
+                      'mg-sharp flex cursor-pointer flex-col items-center justify-center gap-1 border-dashed p-4 text-center transition-colors',
                       dragActive
                         ? 'border-accent bg-accent/10'
-                        : 'border-hairlineHover bg-surface hover:border-accent',
+                        : 'bg-subtle hover:border-accent',
                     )}
                   >
                     <input
@@ -1771,17 +1777,15 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         ev.target.value = '';
                       }}
                     />
-                    <Upload className="h-4 w-4 text-inkSecondary" />
+                    <UploadSimple size={18} weight="duotone" className="text-inkSecondary" />
                     <div className="text-xs font-medium text-ink">
-                      {isFa
-                        ? 'فایل .html را اینجا بکشید یا کلیک کنید (حداکثر ۵۱۲ کیلوبایت)'
-                        : 'Drop an .html file here or click to upload (max 512 KB)'}
+                      {t.settings.dropHtmlHint}
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-inkMuted">
-                      <span>{isFa ? 'متغیرهای قالب (کپی با کلیک):' : 'Template variables (click to copy):'}</span>
+                      <span>{t.settings.templateVarsHint}</span>
                       <span dir="ltr" className="font-mono">
                         {(new Blob([customHtmlDraft]).size / 1024).toFixed(1)} KB / 512 KB
                       </span>
@@ -1792,7 +1796,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                           key={v}
                           type="button"
                           onClick={() => handleCopy(`tplvar-${v}`, v)}
-                          className="rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-inkSecondary hover:border-accent hover:text-ink"
+                          className="mg-sharp bg-subtle px-2 py-0.5 font-mono text-[10px] text-inkSecondary hover:border-accent hover:text-ink"
                         >
                           {copiedId === `tplvar-${v}` ? '✓ ' + v : v}
                         </button>
@@ -1806,7 +1810,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     value={customHtmlDraft}
                     onChange={(e) => setCustomHtmlDraft(e.target.value)}
                     placeholder="<!doctype html><html><body><h1>{{.PanelTitle}} - {{.Username}}</h1></body></html>"
-                    className="w-full rounded-lg border border-hairline bg-surface p-3 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                    className="mg-sharp w-full bg-subtle p-3 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
 
                   <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1817,8 +1821,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       disabled={subTemplateBusy || !customHtmlDraft.trim()}
                       onClick={handleSaveCustomHtml}
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {isFa ? 'اعتبارسنجی و ذخیره قالب' : 'Validate & Save HTML'}
+                      <Sparkle size={14} weight="duotone" />
+                      {t.settings.validateSaveHtml}
                     </Button>
                   </div>
                 </div>
@@ -1831,9 +1835,9 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       href={previewSubUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-xs font-medium text-ink hover:border-hairlineHover hover:bg-subtle"
+                      className="mg-sharp inline-flex h-8 items-center gap-1.5 bg-subtle px-3 text-xs font-medium text-ink hover:border-hairlineHover"
                     >
-                      <ExternalLink className="h-3.5 w-3.5 text-inkSecondary" />
+                      <ArrowSquareOut size={14} weight="duotone" className="text-inkSecondary" />
                       {t.settings.livePreview}
                     </a>
                   )}
@@ -1851,7 +1855,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
         <div className="space-y-6">
           <SettingsSection
             title={t.settings.tabSSL}
-            hint={isFa ? 'حالت TLS، گواهی سفارشی یا ACME خودکار.' : 'TLS termination mode, PEM upload, or ACME.'}
+            hint={t.settings.sslSectionHint}
           >
             <Card className="p-4 sm:p-5 space-y-4">
             <div className="grid gap-3.5 md:grid-cols-2">
@@ -1916,7 +1920,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             )}
 
             {distinctSubDomain && sslMode !== 'acme' && sslMode !== 'none' && (
-              <div className="rounded-lg border border-hairline bg-subtle p-3.5 space-y-3">
+              <div className="mg-sharp bg-inset p-3.5 space-y-3">
                 <div className="text-xs font-semibold text-ink">
                   {t.settings.subSeparateCert} ({subDomain})
                 </div>
@@ -1950,7 +1954,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             )}
 
             {sslMode === 'upload' && (
-              <div className="rounded-lg border border-hairline bg-subtle p-4 space-y-3">
+              <div className="mg-sharp bg-inset p-4 space-y-3">
                 <div className="max-w-sm">
                   <label className="mb-1 block text-xs font-medium text-inkSecondary">
                     {t.settings.uploadTarget}
@@ -1975,7 +1979,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       value={uploadCertPem}
                       onChange={(e) => setUploadCertPem(e.target.value)}
                       placeholder="-----BEGIN CERTIFICATE-----"
-                      className="w-full rounded-md border border-hairline bg-panel p-2.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                      className="mg-sharp w-full bg-subtle p-2.5 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                   <div>
@@ -1988,7 +1992,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       value={uploadKeyPem}
                       onChange={(e) => setUploadKeyPem(e.target.value)}
                       placeholder="-----BEGIN PRIVATE KEY-----"
-                      className="w-full rounded-md border border-hairline bg-panel p-2.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                      className="mg-sharp w-full bg-subtle p-2.5 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                 </div>
@@ -2008,7 +2012,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       !uploadKeyPem.trim()
                     }
                   >
-                    <Upload className="h-3.5 w-3.5" />
+                    <UploadSimple size={14} weight="bold" />
                     {t.settings.uploadPemBtn}
                   </Button>
                 </div>
@@ -2023,12 +2027,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   disabled={issueSslMutation.isPending}
                 >
                   {issueSslMutation.isPending
-                    ? lang === 'fa'
-                      ? 'در حال صدور گواهی SSL...'
-                      : 'Issuing SSL...'
-                    : lang === 'fa'
-                      ? 'صدور / تمدید فوری SSL'
-                      : 'Issue / Renew SSL Now'}
+                    ? t.settings.issuingSsl
+                    : t.settings.issueRenewSsl}
                 </Button>
               )}
               <Button
@@ -2052,7 +2052,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
           <SettingsSection
             title={t.settings.certStatusTitle}
-            hint={isFa ? 'وضعیت اعتبار و روزهای باقی‌مانده گواهی‌ها.' : 'Live validity and expiry countdown.'}
+            hint={t.settings.certStatusHint}
           >
             <Card className="p-4 sm:p-5 space-y-3">
               {renderLiveSslBadge()}
@@ -2063,18 +2063,18 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 {(sslQuery.data?.certificates ?? []).map((cert) => (
                   <div
                     key={`${cert.role}-${cert.domain}`}
-                    className="rounded-lg border border-hairline bg-subtle p-3.5 text-xs space-y-2"
+                    className="mg-sharp bg-inset p-3.5 text-xs space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span dir="ltr" className="font-mono font-semibold text-ink">
                         {cert.role.toUpperCase()} · {cert.domain || cert.subject || '-'}
                       </span>
                       {cert.error ? (
-                        <Badge tone="rose">Error</Badge>
+                        <Badge tone="rose">{t.settings.certErrorBadge}</Badge>
                       ) : (
                         <div className="flex items-center gap-1.5">
                           <Badge tone={cert.active === false ? 'amber' : 'emerald'}>
-                            {cert.active === false ? 'Inactive' : 'Active'}
+                            {cert.active === false ? t.settings.certInactiveBadge : t.active}
                           </Badge>
                           <Badge tone={cert.days_left > 14 ? 'emerald' : 'amber'}>
                             {cert.days_left} {t.settings.daysLeft}
@@ -2083,7 +2083,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       )}
                     </div>
                     {cert.error ? (
-                      <div className="text-rose-600 dark:text-rose-400">{cert.error}</div>
+                      <div className="text-bad">{cert.error}</div>
                     ) : (
                       <>
                         <div className="text-inkSecondary">
@@ -2117,13 +2117,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
       {activeTab === 'api' && isSuper && (
         <div className="space-y-5">
           {revealedApiKey && (
-            <Card className="border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2">
+            <div className="mg-sharp border-ok/40 bg-ok/10 p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                <span className="text-xs font-semibold text-ok">
                   {t.settings.oneTimeKeyTitle}
                 </span>
-                <Button size="sm" variant="ghost" onClick={() => setRevealedApiKey('')}>
-                  ×
+                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setRevealedApiKey('')}>
+                  <X size={14} weight="bold" />
                 </Button>
               </div>
               <div className="flex gap-2">
@@ -2132,11 +2132,11 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   size="sm"
                   onClick={() => handleCopy('new-api-key', revealedApiKey)}
                 >
-                  {copiedId === 'new-api-key' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedId === 'new-api-key' ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
                   {copiedId === 'new-api-key' ? t.copied : t.copy}
                 </Button>
               </div>
-            </Card>
+            </div>
           )}
 
           <Card className="p-5 space-y-4">
@@ -2156,27 +2156,27 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   setKeyModalOpen(true);
                 }}
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 {t.settings.newApiKey}
               </Button>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="mg-sharp overflow-x-auto">
               <table className="w-full text-start text-xs">
-                <thead className="border-b border-hairline bg-panel text-inkMuted">
+                <thead className="border-b border-[var(--border-sharp)] bg-subtle/60 text-inkMuted">
                   <tr>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.keyName}</th>
-                    <th className="px-3 py-2 text-start font-medium">Prefix</th>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.boundAdmin}</th>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.scopes}</th>
-                    <th className="px-3 py-2 text-start font-medium">RPM</th>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.lastUsed}</th>
-                    <th className="px-3 py-2 text-end font-medium"></th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.keyName}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.apiColPrefix}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.boundAdmin}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.scopes}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.apiColRpm}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.lastUsed}</th>
+                    <th className="px-3 py-2.5 text-end font-medium"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
                   {(apiKeysQuery.data?.keys ?? []).map((k) => (
-                    <tr key={k.id} className="hover:bg-subtle">
+                    <tr key={k.id} className="hover:bg-subtle/60">
                       <td className="px-3 py-2.5 font-medium text-ink">{k.name}</td>
                       <td dir="ltr" className={cn('px-3 py-2.5 font-mono text-accent', privacyClass)}>
                         {k.key_prefix}...
@@ -2206,26 +2206,33 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             variant="danger"
                             onClick={() => deleteKeyMutation.mutate(k.id)}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="duotone" />
                             {t.settings.revoke}
                           </Button>
                         </div>
                       </td>
                     </tr>
                   ))}
+                  {(apiKeysQuery.data?.keys ?? []).length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-6 text-center text-inkMuted">
+                        {t.noData}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
           </Card>
 
           {revealedWhSecret && (
-            <Card className="border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2">
+            <div className="mg-sharp border-ok/40 bg-ok/10 p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                <span className="text-xs font-semibold text-ok">
                   {t.settings.oneTimeKeyTitle}
                 </span>
-                <Button size="sm" variant="ghost" onClick={() => setRevealedWhSecret('')}>
-                  ×
+                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setRevealedWhSecret('')}>
+                  <X size={14} weight="bold" />
                 </Button>
               </div>
               <div className="flex gap-2">
@@ -2234,11 +2241,11 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   size="sm"
                   onClick={() => handleCopy('new-wh-secret', revealedWhSecret)}
                 >
-                  {copiedId === 'new-wh-secret' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedId === 'new-wh-secret' ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
                   {copiedId === 'new-wh-secret' ? t.copied : t.copy}
                 </Button>
               </div>
-            </Card>
+            </div>
           )}
 
           <Card className="p-5 space-y-4">
@@ -2257,25 +2264,25 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   setWhModalOpen(true);
                 }}
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 {t.settings.newWebhook}
               </Button>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="mg-sharp overflow-x-auto">
               <table className="w-full text-start text-xs">
-                <thead className="border-b border-hairline bg-panel text-inkMuted">
+                <thead className="border-b border-[var(--border-sharp)] bg-subtle/60 text-inkMuted">
                   <tr>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.webhookName}</th>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.webhookUrl}</th>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.webhookEvents}</th>
-                    <th className="px-3 py-2 text-start font-medium">{t.settings.lastDelivery}</th>
-                    <th className="px-3 py-2 text-end font-medium"></th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.webhookName}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.webhookUrl}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.webhookEvents}</th>
+                    <th className="px-3 py-2.5 text-start font-medium">{t.settings.lastDelivery}</th>
+                    <th className="px-3 py-2.5 text-end font-medium"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
                   {(webhooksQuery.data?.webhooks ?? []).map((wh) => (
-                    <tr key={wh.id} className="hover:bg-subtle">
+                    <tr key={wh.id} className="hover:bg-subtle/60">
                       <td className="px-3 py-2.5 font-medium text-ink">{wh.name}</td>
                       <td dir="ltr" className="max-w-xs truncate px-3 py-2.5 font-mono text-inkSecondary">
                         {wh.url}
@@ -2312,7 +2319,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             onClick={() => testWebhookMutation.mutate(wh.id)}
                             disabled={testWebhookMutation.isPending}
                           >
-                            <Send className="h-3.5 w-3.5" />
+                            <PaperPlaneTilt size={14} weight="duotone" />
                             {t.settings.testDelivery}
                           </Button>
                           <Button
@@ -2320,12 +2327,19 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             variant="danger"
                             onClick={() => deleteWebhookMutation.mutate(wh.id)}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="duotone" />
                           </Button>
                         </div>
                       </td>
                     </tr>
                   ))}
+                  {(webhooksQuery.data?.webhooks ?? []).length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-inkMuted">
+                        {t.noData}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2337,7 +2351,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
         <div className="space-y-6">
           <SettingsSection
             title={t.settings.tabTelegram}
-            hint={isFa ? 'ربات گزارش‌دهی، هشدارها و بکاپ شبانه.' : 'Bot token, admin chat IDs, alerts, and nightly backup.'}
+            hint={t.settings.telegramHint}
           >
           <Card className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2360,7 +2374,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   }}
                   disabled={testTgReportMutation.isPending || saveTgMutation.isPending}
                 >
-                  <Send className="h-3.5 w-3.5" />
+                  <PaperPlaneTilt size={14} weight="duotone" />
                   {t.settings.tgSendTestReport}
                 </Button>
                 <Button
@@ -2378,7 +2392,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   }}
                   disabled={sendTgBackupMutation.isPending || saveTgMutation.isPending}
                 >
-                  <DatabaseBackup className="h-3.5 w-3.5" />
+                  <Database size={14} weight="duotone" />
                   {t.settings.tgSendBackupNow}
                 </Button>
               </div>
@@ -2390,7 +2404,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   <label className="text-xs font-medium text-inkSecondary">
                     {t.settings.tgBotToken}
                   </label>
-                  {tgForm.has_bot_token && <Badge tone="emerald">Encrypted</Badge>}
+                  {tgForm.has_bot_token && <Badge tone="emerald">{t.settings.encryptedBadge}</Badge>}
                 </div>
                 <Input
                   dir="ltr"
@@ -2429,7 +2443,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               />
             </div>
 
-            <div className="grid gap-3.5 rounded-lg border border-hairline bg-subtle p-3.5 md:grid-cols-3">
+            <div className="mg-sharp grid gap-3.5 bg-inset p-3.5 md:grid-cols-3">
               <div className="flex items-center">
                 <Switch
                   checked={tgForm.tg_daily_report_enabled}
@@ -2461,7 +2475,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               </div>
             </div>
 
-            <div className="space-y-3 rounded-lg border border-hairline bg-subtle p-3.5">
+            <div className="mg-sharp space-y-3 bg-inset p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Switch
                   checked={tgForm.tg_auto_backup_enabled ?? true}
@@ -2472,11 +2486,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       tg_backup_enabled: v,
                     }))
                   }
-                  label={
-                    isFa
-                      ? 'بکاپ خودکار شبانه در تلگرام (روزانه ساعت 01:00)'
-                      : 'Automated Nightly Telegram Backup (.mgbak)'
-                  }
+                  label={t.settings.nightlyBackupLabel}
                 />
                 <Button
                   size="sm"
@@ -2493,14 +2503,14 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     }
                   }}
                 >
-                  <DatabaseBackup className="h-3.5 w-3.5" />
-                  {isFa ? 'ارسال بکاپ به تلگرام همین حالا' : 'Send Backup to Telegram Now'}
+                  <Database size={14} weight="duotone" />
+                  {t.settings.tgSendBackupNow}
                 </Button>
               </div>
               <div className="grid gap-3.5 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                    {isFa ? 'ساعت اجرای شبانه (HH:MM)' : 'Nightly Backup Time (HH:MM)'}
+                    {t.settings.nightlyBackupTime}
                   </label>
                   <Input
                     dir="ltr"
@@ -2512,7 +2522,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                    {isFa ? 'منطقه زمانی بکاپ' : 'Backup Timezone'}
+                    {t.settings.backupTimezone}
                   </label>
                   <Select
                     value={tgForm.tg_backup_timezone || 'Asia/Tehran'}
@@ -2523,7 +2533,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               </div>
             </div>
 
-            <div className="rounded-lg border border-hairline bg-subtle p-3.5 space-y-2.5">
+            <div className="mg-sharp bg-inset p-3.5 space-y-2.5">
               <div className="text-xs font-semibold text-ink">{t.settings.tgAlertsTitle}</div>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <Switch
@@ -2562,37 +2572,37 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
           <SettingsSection
             title={t.settings.notifLogsTitle}
-            hint={isFa ? 'تاریخچه ارسال پیام‌ها و خطاها.' : 'Recent delivery status and errors.'}
+            hint={t.settings.notifLogsHint}
           >
-          <Card className="overflow-hidden">
-            <div className="border-b border-hairline bg-panel px-4 py-3 text-xs font-semibold text-ink">
+          <div className="mg-sharp overflow-hidden">
+            <div className="border-b border-[var(--border-sharp)] bg-subtle/60 px-4 py-3 text-xs font-semibold text-ink">
               {t.settings.notifLogsTitle}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-start text-xs">
-                <thead className="border-b border-hairline bg-panel text-inkMuted">
+                <thead className="border-b border-[var(--border-sharp)] bg-subtle/40 text-inkMuted">
                   <tr>
-                    <th className="px-4 py-2 text-start font-medium">{t.settings.auditTime}</th>
-                    <th className="px-4 py-2 text-start font-medium">Channel</th>
-                    <th className="px-4 py-2 text-start font-medium">Event</th>
-                    <th className="px-4 py-2 text-start font-medium">Status</th>
-                    <th className="px-4 py-2 text-start font-medium">{t.settings.auditDetails}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{t.settings.auditTime}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{t.settings.notifColChannel}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{t.settings.notifColEvent}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{t.status}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{t.settings.auditDetails}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
                   {(tgQuery.data?.logs ?? []).map((log) => (
-                    <tr key={log.id} className="hover:bg-subtle">
-                      <td dir="ltr" className="whitespace-nowrap px-4 py-2 font-mono text-inkMuted">
+                    <tr key={log.id} className="hover:bg-subtle/60">
+                      <td dir="ltr" className="whitespace-nowrap px-4 py-2.5 font-mono text-inkMuted">
                         {new Date(log.created_at).toLocaleString()}
                       </td>
-                      <td className="px-4 py-2 uppercase text-inkSecondary">{log.channel}</td>
-                      <td dir="ltr" className="px-4 py-2 font-mono text-ink">{log.event_type}</td>
-                      <td className="px-4 py-2">
+                      <td className="px-4 py-2.5 uppercase text-inkSecondary">{log.channel}</td>
+                      <td dir="ltr" className="px-4 py-2.5 font-mono text-ink">{log.event_type}</td>
+                      <td className="px-4 py-2.5">
                         <Badge tone={log.status === 'sent' ? 'emerald' : 'rose'}>
                           {log.status}
                         </Badge>
                       </td>
-                      <td className="max-w-md truncate px-4 py-2 text-inkMuted">
+                      <td className="max-w-md truncate px-4 py-2.5 text-inkMuted">
                         {log.error_message || log.summary}
                       </td>
                     </tr>
@@ -2607,7 +2617,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 </tbody>
               </table>
             </div>
-          </Card>
+          </div>
           </SettingsSection>
         </div>
       )}
@@ -2617,7 +2627,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           <SettingsSection title={t.settings.backupTitle} hint={t.settings.backupSubtitle}>
             <Card className="p-4 sm:p-5 space-y-4">
               <Button onClick={handleDownloadBackup} disabled={backupBusy}>
-                <Download className="h-4 w-4" />
+                <DownloadSimple size={15} weight="bold" />
                 {t.settings.downloadBackupBtn}
               </Button>
 
@@ -2680,7 +2690,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 disabled={!restoreFile || backupBusy}
                 onClick={() => setRestoreConfirmOpen(true)}
               >
-                <ArchiveRestore className="h-4 w-4" />
+                <Archive size={16} weight="duotone" />
                 {t.settings.restoreBtn}
               </Button>
             </Card>
@@ -2692,7 +2702,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
         <div className="space-y-6">
           <SettingsSection
             title={t.settings.changePassword}
-            hint={isFa ? 'به‌روزرسانی رمز عبور حساب مدیریت فعلی.' : 'Update your administrator account password.'}
+            hint={t.settings.changePasswordHint}
           >
             <Card className="p-4 sm:p-5">
               <form
@@ -2741,11 +2751,11 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
           <SettingsSection
             title={t.settings.totpTitle}
-            hint={isFa ? 'احراز هویت دومرحله‌ای با برنامه‌های استاندارد TOTP.' : 'Protect sign-in with a 6-digit TOTP authenticator.'}
+            hint={t.settings.totpHint}
           >
             <Card className="p-4 sm:p-5">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-medium text-inkSecondary">2FA Status</span>
+                <span className="text-xs font-medium text-inkSecondary">{t.settings.totpStatusLabel}</span>
                 <Badge tone={currentAdmin.totp_enabled ? 'emerald' : 'neutral'} dot>
                   {currentAdmin.totp_enabled ? t.active : t.disabled}
                 </Badge>
@@ -2757,11 +2767,11 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     <Button onClick={startTotpSetup}>{t.settings.generate2FA}</Button>
                   ) : (
                     <form onSubmit={enableTotp} className="space-y-4">
-                      <div className="flex flex-col items-center gap-3 rounded-lg border border-hairline bg-subtle p-4">
-                        <img src={totpQrDataUrl} alt="TOTP QR Code" className="h-44 w-44 rounded-md bg-white p-2" />
+                      <div className="mg-sharp flex flex-col items-center gap-3 bg-inset p-4">
+                        <img src={totpQrDataUrl} alt="TOTP QR Code" className="h-44 w-44 rounded-[4px] bg-white p-2" />
                         <div className="text-center">
                           <div className="text-[11px] text-inkMuted">{t.settings.manualKey}</div>
-                          <code dir="ltr" className="font-mono text-xs text-emerald-600 dark:text-emerald-400">
+                          <code dir="ltr" className="font-mono text-xs text-accent">
                             {totpSecret}
                           </code>
                         </div>
@@ -2808,10 +2818,10 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           {isSuper && (
             <SettingsSection
               title={t.settings.tabAudit}
-              hint={isFa ? 'گزارش فعالیت‌های مدیریتی و امنیتی.' : 'Recent administrative and security events.'}
+              hint={t.settings.auditHint}
             >
-            <Card className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-panel px-4 py-3">
+            <div className="mg-sharp overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-sharp)] bg-subtle/60 px-4 py-3">
                 <span className="text-xs font-semibold text-ink">{t.settings.tabAudit}</span>
                 <div className="w-64">
                   <Input
@@ -2824,7 +2834,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-start text-xs">
-                  <thead className="border-b border-hairline bg-panel text-inkMuted">
+                  <thead className="border-b border-[var(--border-sharp)] bg-subtle/40 text-inkMuted">
                     <tr>
                       <th className="px-4 py-2.5 text-start font-medium">{t.settings.auditTime}</th>
                       <th className="px-4 py-2.5 text-start font-medium">{t.settings.auditActor}</th>
@@ -2835,15 +2845,15 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </thead>
                   <tbody className="divide-y divide-hairline">
                     {(auditQuery.data?.logs ?? []).map((log) => (
-                      <tr key={log.id} className="hover:bg-subtle">
+                      <tr key={log.id} className="hover:bg-subtle/60">
                         <td dir="ltr" className="whitespace-nowrap px-4 py-2.5 font-mono text-inkMuted">
                           {new Date(log.created_at).toLocaleString()}
                         </td>
                         <td className="px-4 py-2.5 font-medium text-ink">{log.admin_username || 'system'}</td>
-                        <td dir="ltr" className="px-4 py-2.5 font-mono text-emerald-600 dark:text-emerald-400">
+                        <td dir="ltr" className="px-4 py-2.5 font-mono text-accent">
                           {log.action}
                         </td>
-                        <td dir="ltr" className="px-4 py-2.5 font-mono text-inkMuted">
+                        <td dir="ltr" className={cn('px-4 py-2.5 font-mono text-inkMuted', privacyClass)}>
                           {log.ip_address}
                         </td>
                         <td dir="ltr" className="max-w-xs truncate px-4 py-2.5 font-mono text-inkMuted">
@@ -2861,7 +2871,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </div>
             </SettingsSection>
           )}
         </div>
@@ -3033,11 +3043,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
 
       <Modal
         open={subPreviewOpen}
-        title={
-          isFa
-            ? `پیش‌نمایش زنده صفحه اشتراک (${subPreviewTheme})`
-            : `Live Subscription Page Preview (${subPreviewTheme})`
-        }
+        title={t.settings.liveSubPreviewModal.replace('{theme}', subPreviewTheme)}
         onClose={() => setSubPreviewOpen(false)}
         size="lg"
       >
@@ -3056,7 +3062,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     setSubPreviewNonce((n) => n + 1);
                   }}
                 >
-                  {isFa ? th.nameFa.split(' ')[0] : th.nameEn}
+                  {t.settings.subThemes[th.id].short}
                 </Button>
               ))}
               {(hasCustomSaved || customHtmlDraft.trim()) && (
@@ -3066,7 +3072,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   variant={subPreviewTheme === 'custom' ? 'primary' : 'secondary'}
                   onClick={() => openSubPreview('custom', Boolean(customHtmlDraft.trim()))}
                 >
-                  {isFa ? 'سفارشی' : 'Custom'}
+                  {t.settings.customShort}
                 </Button>
               )}
             </div>
@@ -3077,7 +3083,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 variant={subPreviewViewport === 'desktop' ? 'primary' : 'secondary'}
                 onClick={() => setSubPreviewViewport('desktop')}
               >
-                <Monitor className="h-3.5 w-3.5" />
+                <Desktop size={14} weight="duotone" />
               </Button>
               <Button
                 type="button"
@@ -3085,7 +3091,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 variant={subPreviewViewport === 'mobile' ? 'primary' : 'secondary'}
                 onClick={() => setSubPreviewViewport('mobile')}
               >
-                <Smartphone className="h-3.5 w-3.5" />
+                <DeviceMobile size={14} weight="duotone" />
               </Button>
               <Button
                 type="button"
@@ -3102,7 +3108,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             </div>
           </div>
 
-          <div className="flex justify-center rounded-xl border border-hairline bg-subtle p-2">
+          <div className="mg-sharp flex justify-center bg-inset p-2">
             <iframe
               key={`${subPreviewTheme}-${subPreviewLang}-${subPreviewNonce}`}
               title="Subscription Page Preview"
@@ -3113,7 +3119,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               }
               srcDoc={subPreviewSrcDoc ?? undefined}
               className={cn(
-                'h-[540px] rounded-lg border border-hairline bg-black transition-all',
+                'h-[540px] rounded-[4px] border border-[var(--border-sharp)] bg-black transition-all',
                 subPreviewViewport === 'mobile' ? 'w-[390px]' : 'w-full',
               )}
             />
@@ -3131,18 +3137,18 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               {t.cancel}
             </Button>
             <Button variant="danger" onClick={handleConfirmRestore} disabled={backupBusy}>
-              <ArchiveRestore className="h-3.5 w-3.5" />
+              <Archive size={14} weight="duotone" />
               {t.settings.restoreBtn}
             </Button>
           </>
         }
       >
         <div className="flex items-start gap-3 text-xs text-inkSecondary">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+          <Warning size={20} weight="duotone" className="mt-0.5 shrink-0 text-warn" />
           <div className="space-y-2">
             <p>{t.settings.restoreConfirmWarn}</p>
             {restoreFile && (
-              <div dir="ltr" className="rounded border border-hairline bg-subtle px-2.5 py-1.5 font-mono text-ink">
+              <div dir="ltr" className="mg-sharp bg-inset px-2.5 py-1.5 font-mono text-ink">
                 {restoreFile.name} ({Math.round(restoreFile.size / 1024)} KB)
               </div>
             )}

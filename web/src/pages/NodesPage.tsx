@@ -1,23 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle,
+  ArrowsClockwise,
+  CaretDown,
+  CaretUp,
   Check,
-  ChevronDown,
-  ChevronUp,
+  CircleNotch,
   Clock,
+  CloudArrowDown,
   Copy,
-  DownloadCloud,
   Eye,
-  EyeOff,
-  Loader2,
+  EyeSlash,
+  HardDrives,
   Lock,
   Plus,
-  RotateCw,
-  Server,
-  Terminal,
-  Trash2,
-} from 'lucide-react';
+  TerminalWindow,
+  Trash,
+  Warning,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -197,8 +197,8 @@ export function NodesPage() {
       <Card key={node.id} className="p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-subtle text-inkSecondary">
-              <Server className="h-4 w-4" />
+            <div className="mg-sharp flex h-9 w-9 items-center justify-center bg-subtle text-inkSecondary">
+              <HardDrives size={18} weight="duotone" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -239,12 +239,12 @@ export function NodesPage() {
                 }
               }}
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash size={15} weight="duotone" />
             </Button>
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-hairline bg-subtle p-3 text-xs">
+        <div className="mg-sharp mt-4 grid grid-cols-3 gap-2 bg-inset p-3 text-xs">
           <div>
             <div className="text-[11px] text-inkMuted">{t.info.cpu}</div>
             <div dir="ltr" className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
@@ -289,9 +289,9 @@ export function NodesPage() {
               onClick={() => updateNodeMutation.mutate(node.id)}
             >
               {isUpdating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <CircleNotch size={14} className="animate-spin" />
               ) : (
-                <DownloadCloud className="h-3.5 w-3.5" />
+                <CloudArrowDown size={14} weight="duotone" />
               )}
               {t.nodes.updateNow}
             </Button>
@@ -301,7 +301,7 @@ export function NodesPage() {
               disabled={restartEngineMutation.isPending}
               onClick={() => restartEngineMutation.mutate(node.id)}
             >
-              <RotateCw className="h-3.5 w-3.5" />
+              <ArrowsClockwise size={14} />
               {t.nodes.restartEngine}
             </Button>
           </div>
@@ -311,20 +311,20 @@ export function NodesPage() {
           <button
             type="button"
             onClick={() => setExpandedMtlsNode(mtlsOpen ? null : node.id)}
-            className="flex w-full items-center justify-between rounded-xl border border-hairline bg-subtle px-3.5 py-2 text-xs text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
+            className="mg-sharp flex w-full items-center justify-between bg-subtle px-3.5 py-2 text-xs text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
           >
             <span className="flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 text-accent" />
+              <Lock size={14} weight="duotone" className="text-accent" />
               {t.nodes.mtlsDetails}
             </span>
             {mtlsOpen ? (
-              <ChevronUp className="h-3.5 w-3.5" />
+              <CaretUp size={14} />
             ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
+              <CaretDown size={14} />
             )}
           </button>
           {mtlsOpen && (
-            <div className="space-y-2 rounded-xl border border-hairline bg-panel p-3 text-[11px]">
+            <div className="mg-sharp space-y-2 bg-inset p-3 text-[11px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-inkMuted">{t.nodes.fingerprint}</span>
                 <div className="flex items-center gap-1.5">
@@ -336,9 +336,9 @@ export function NodesPage() {
                     }
                   >
                     {fpVisible ? (
-                      <EyeOff className="h-3.5 w-3.5" />
+                      <EyeSlash size={14} weight="duotone" />
                     ) : (
-                      <Eye className="h-3.5 w-3.5" />
+                      <Eye size={14} weight="duotone" />
                     )}
                     {fpVisible ? t.nodes.hide : t.nodes.reveal}
                   </Button>
@@ -348,7 +348,7 @@ export function NodesPage() {
                       variant="ghost"
                       onClick={() => handleCopy(node.cert_fingerprint)}
                     >
-                      <Copy className="h-3.5 w-3.5" />
+                      <Copy size={14} weight="duotone" />
                     </Button>
                   )}
                 </div>
@@ -364,22 +364,22 @@ export function NodesPage() {
               <button
                 type="button"
                 onClick={() => setExpandedNodeErr(expanded ? null : node.id)}
-                className="flex w-full items-center justify-between rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-[#b45309] transition-colors dark:text-[#fbbf24]"
+                className="mg-sharp flex w-full items-center justify-between border-warn/35 bg-warn/10 px-3 py-2 text-xs text-warn transition-colors"
               >
                 <span className="flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <Warning size={14} weight="duotone" />
                   {t.info.errorLogs} ({node.error_logs.length})
                 </span>
                 {expanded ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                  <CaretUp size={14} />
                 ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <CaretDown size={14} />
                 )}
               </button>
               {expanded && (
                 <div
                   dir="ltr"
-                  className="max-h-28 overflow-y-auto rounded-lg border border-hairline bg-inset p-2.5 font-mono text-[11px] text-inkSecondary"
+                  className="mg-sharp max-h-28 overflow-y-auto bg-inset p-2.5 font-mono text-[11px] text-inkSecondary"
                 >
                   {node.error_logs.map((line, idx) => (
                     <div
@@ -411,16 +411,16 @@ export function NodesPage() {
               onClick={() => updateAllMutation.mutate()}
             >
               {updateAllMutation.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <CircleNotch size={14} className="animate-spin" />
               ) : (
-                <DownloadCloud className="h-3.5 w-3.5" />
+                <CloudArrowDown size={14} weight="duotone" />
               )}
               {t.nodes.updateAllNodes} ({outdatedOnlineCount})
             </Button>
           )}
           {tab === 'servers' && (
             <Button size="sm" onClick={openEnrollModal}>
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={14} weight="bold" />
               {t.nodes.addNode}
             </Button>
           )}
@@ -431,8 +431,8 @@ export function NodesPage() {
         <div
           className={
             nodeActionFeedback.type === 'ok'
-              ? 'rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300'
-              : 'rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-400'
+              ? 'mg-sharp border-ok/35 bg-ok/10 px-4 py-2.5 text-xs text-ok'
+              : 'mg-sharp border-bad/35 bg-bad/10 px-4 py-2.5 text-xs text-bad'
           }
         >
           {nodeActionFeedback.text}
@@ -495,7 +495,7 @@ export function NodesPage() {
                 />
               </div>
               {enrollError && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400">
+                <div className="mg-sharp border-bad/35 bg-bad/10 px-3.5 py-2 text-xs text-bad">
                   {enrollError}
                 </div>
               )}
@@ -508,17 +508,17 @@ export function NodesPage() {
                   {t.cancel}
                 </Button>
                 <Button type="submit" disabled={createTokenMutation.isPending}>
-                  <Terminal className="h-3.5 w-3.5" />
+                  <TerminalWindow size={15} weight="duotone" />
                   {createTokenMutation.isPending ? t.nodes.generating : t.nodes.generateCmd}
                 </Button>
               </div>
             </form>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl border border-hairline bg-subtle px-3.5 py-2.5 text-xs">
+              <div className="mg-sharp flex items-center justify-between bg-subtle px-3.5 py-2.5 text-xs">
                 <span className="font-semibold text-ink">{enrollData.node_name}</span>
                 <Badge tone={remainingSec > 0 ? 'amber' : 'rose'}>
-                  <Clock className="h-3 w-3" />
+                  <Clock size={12} weight="duotone" />
                   {remainingSec > 0
                     ? `${t.nodes.expiresIn} ${formatMMSS(remainingSec)}`
                     : t.nodes.expired}
@@ -531,7 +531,7 @@ export function NodesPage() {
                 </label>
                 <div
                   dir="ltr"
-                  className="rounded-xl border border-hairline bg-panel p-3.5 font-mono text-xs text-accent break-all"
+                  className="mg-sharp bg-inset p-3.5 font-mono text-xs text-accent break-all"
                 >
                   {enrollData.command}
                 </div>
@@ -542,7 +542,7 @@ export function NodesPage() {
                   variant={copied ? 'primary' : 'secondary'}
                   onClick={() => handleCopy(enrollData.command)}
                 >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
                   {copied ? t.copied : t.copy}
                 </Button>
                 <Button onClick={() => setEnrollModalOpen(false)}>{t.close}</Button>

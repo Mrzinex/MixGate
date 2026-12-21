@@ -3,15 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import {
   BookOpen,
   Check,
-  Code2,
+  Code,
   Copy,
-  Download,
-  KeyRound,
+  DownloadSimple,
+  Key,
+  MagnifyingGlass,
   Play,
-  Search,
   ShieldCheck,
-  Webhook,
-} from 'lucide-react';
+  WebhooksLogo,
+} from '@phosphor-icons/react';
 import { api } from '../lib/api';
 import { getBasePath } from '../lib/basePath';
 import { copyToClipboard } from '../lib/clipboard';
@@ -33,11 +33,11 @@ interface EndpointEntry {
 }
 
 const METHOD_STYLES: Record<MethodKey, string> = {
-  get: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-  post: 'border-accent/35 bg-accent/12 text-accent',
-  put: 'border-indigo-500/30 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
-  patch: 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300',
-  delete: 'border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-300',
+  get: 'border-ok/35 bg-ok/10 text-ok',
+  post: 'border-accent/35 bg-accent/12 text-ink',
+  put: 'border-[var(--border-sharp)] bg-subtle text-ink',
+  patch: 'border-warn/35 bg-warn/10 text-warn',
+  delete: 'border-bad/35 bg-bad/10 text-bad',
 };
 
 const RESOURCE_ORDER = [
@@ -571,10 +571,12 @@ export function ApiDocsPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-xl font-semibold tracking-tight text-ink">{t.apiDocs.title}</h1>
           <Badge tone="blue">OpenAPI {spec?.openapi ?? '3.1.0'}</Badge>
-          <Badge tone="neutral">{endpoints.length} endpoints</Badge>
+          <Badge tone="neutral">
+            {endpoints.length} {t.apiDocs.endpointsCount}
+          </Badge>
         </div>
         <Button size="sm" variant="secondary" onClick={handleDownloadSpec} disabled={!spec}>
-          <Download className="h-3.5 w-3.5" />
+          <DownloadSimple size={14} weight="bold" />
           {t.apiDocs.downloadSpec}
         </Button>
       </div>
@@ -589,7 +591,7 @@ export function ApiDocsPage() {
                 value: 'endpoints',
                 label: (
                   <span className="inline-flex items-center gap-1.5">
-                    <BookOpen className="h-3.5 w-3.5" />
+                    <BookOpen size={14} weight="duotone" />
                     {t.apiDocs.endpointsTab}
                   </span>
                 ),
@@ -598,7 +600,7 @@ export function ApiDocsPage() {
                 value: 'webhooks',
                 label: (
                   <span className="inline-flex items-center gap-1.5">
-                    <Webhook className="h-3.5 w-3.5" />
+                    <WebhooksLogo size={14} weight="duotone" />
                     {t.apiDocs.webhooksTab}
                   </span>
                 ),
@@ -608,7 +610,7 @@ export function ApiDocsPage() {
 
           <div className="flex min-w-[260px] flex-1 max-w-md items-center gap-2">
             <div className="relative flex-1">
-              <KeyRound className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-inkMuted" />
+              <Key size={15} weight="duotone" className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
               <Input
                 type="password"
                 dir="ltr"
@@ -626,11 +628,11 @@ export function ApiDocsPage() {
       <div className="grid gap-4 lg:grid-cols-12">
         <Card className="flex max-h-[78vh] flex-col p-3.5 lg:col-span-4 xl:col-span-3">
           <div className="relative mb-3">
-            <Search className="pointer-events-none absolute start-3 top-2.5 h-3.5 w-3.5 text-inkMuted" />
+            <MagnifyingGlass size={14} className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter routes..."
+              placeholder={t.apiDocs.filterRoutes}
               className="ps-8 text-xs"
             />
           </div>
@@ -653,16 +655,16 @@ export function ApiDocsPage() {
                           setSelectedId(ep.id);
                         }}
                         className={cn(
-                          'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors',
+                          'flex w-full items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-start text-xs transition-colors',
                           active
-                            ? 'border-accent/35 bg-accent/10 text-ink'
+                            ? 'border-accent bg-accent/12 text-ink'
                             : 'border-transparent text-inkSecondary hover:bg-subtle hover:text-ink',
                         )}
                       >
                         <span
                           dir="ltr"
                           className={cn(
-                            'inline-flex w-12 shrink-0 justify-center rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
+                            'inline-flex w-12 shrink-0 justify-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
                             METHOD_STYLES[ep.method],
                           )}
                         >
@@ -680,21 +682,21 @@ export function ApiDocsPage() {
 
             <div>
               <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-inkMuted">
-                Webhooks
+                {t.apiDocs.webhooksGroup}
               </div>
               <button
                 type="button"
                 onClick={() => setViewMode('webhooks')}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors',
+                  'flex w-full items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-start text-xs transition-colors',
                   viewMode === 'webhooks'
-                    ? 'border-accent/35 bg-accent/10 text-ink'
+                    ? 'border-accent bg-accent/12 text-ink'
                     : 'border-transparent text-inkSecondary hover:bg-subtle hover:text-ink',
                 )}
               >
                 <span
                   dir="ltr"
-                  className="inline-flex w-12 shrink-0 justify-center rounded-md border border-hairline bg-subtle px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-inkSecondary"
+                  className="mg-sharp inline-flex w-12 shrink-0 justify-center bg-subtle px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-inkSecondary"
                 >
                   HMAC
                 </span>
@@ -713,7 +715,7 @@ export function ApiDocsPage() {
                     <span
                       dir="ltr"
                       className={cn(
-                        'rounded-md border px-3 py-1 font-mono text-xs font-bold uppercase',
+                        'rounded-[4px] border px-3 py-1 font-mono text-xs font-bold uppercase',
                         METHOD_STYLES[currentEndpoint.method],
                       )}
                     >
@@ -729,7 +731,7 @@ export function ApiDocsPage() {
                     </Badge>
                     {currentEndpoint.op['x-scope'] && (
                       <Badge tone="emerald">
-                        <ShieldCheck className="h-3 w-3" />
+                        <ShieldCheck size={12} weight="duotone" />
                         <span dir="ltr" className="font-mono">
                           {currentEndpoint.op['x-scope']}
                         </span>
@@ -749,9 +751,9 @@ export function ApiDocsPage() {
                   {(currentEndpoint.op.parameters ?? []).length === 0 ? (
                     <p className="text-xs text-inkMuted">{t.apiDocs.noParams}</p>
                   ) : (
-                    <div className="overflow-x-auto rounded-xl border border-hairline">
+                    <div className="mg-sharp overflow-x-auto">
                       <table className="w-full text-start text-xs">
-                        <thead className="border-b border-hairline bg-subtle text-inkMuted">
+                        <thead className="border-b border-[var(--border-sharp)] bg-subtle/60 text-inkMuted">
                           <tr>
                             <th className="px-3.5 py-2.5 text-start font-medium">
                               {t.apiDocs.paramName}
@@ -799,9 +801,9 @@ export function ApiDocsPage() {
                     <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
                       {t.apiDocs.requestBody}
                     </h3>
-                    <div className="overflow-x-auto rounded-xl border border-hairline">
+                    <div className="mg-sharp overflow-x-auto">
                       <table className="w-full text-start text-xs">
-                        <thead className="border-b border-hairline bg-subtle text-inkMuted">
+                        <thead className="border-b border-[var(--border-sharp)] bg-subtle/60 text-inkMuted">
                           <tr>
                             <th className="px-3.5 py-2.5 text-start font-medium">
                               {t.apiDocs.paramName}
@@ -849,16 +851,16 @@ export function ApiDocsPage() {
                       onClick={() => handleCopy('example-resp', exampleResponseText)}
                     >
                       {copiedId === 'example-resp' ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check size={14} weight="bold" className="text-ok" />
                       ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy size={14} weight="duotone" />
                       )}
                       {copiedId === 'example-resp' ? t.copied : t.copy}
                     </Button>
                   </div>
                   <pre
                     dir="ltr"
-                    className="max-h-56 overflow-auto rounded-xl border border-hairline bg-panel p-3.5 font-mono text-[11px] text-accent"
+                    className="mg-sharp max-h-56 overflow-auto bg-inset p-3.5 font-mono text-[11px] text-accent"
                   >
                     {exampleResponseText}
                   </pre>
@@ -868,7 +870,7 @@ export function ApiDocsPage() {
               <Card className="space-y-4 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <Play className="h-4 w-4 text-accent" />
+                    <Play size={15} weight="fill" className="text-accent" />
                     {t.apiDocs.tryItOut}
                   </h3>
                   <code dir="ltr" className="font-mono text-xs text-inkMuted">
@@ -910,14 +912,14 @@ export function ApiDocsPage() {
                       rows={7}
                       value={bodyDraft}
                       onChange={(e) => setBodyDraft(e.target.value)}
-                      className="w-full rounded-xl border border-hairline bg-subtle p-3.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
+                      className="mg-sharp w-full bg-inset p-3.5 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <Button size="sm" onClick={handleRunLive} disabled={runnerPending}>
-                    <Play className="h-3.5 w-3.5" />
+                    <Play size={14} weight="fill" />
                     {runnerPending ? t.apiDocs.sending : t.apiDocs.sendRequest}
                   </Button>
 
@@ -944,7 +946,7 @@ export function ApiDocsPage() {
                 {runnerResult && (
                   <pre
                     dir="ltr"
-                    className="max-h-72 overflow-auto rounded-xl border border-hairline bg-panel p-3.5 font-mono text-[11px] text-ink"
+                    className="mg-sharp max-h-72 overflow-auto bg-inset p-3.5 font-mono text-[11px] text-ink"
                   >
                     {runnerResult.body}
                   </pre>
@@ -954,7 +956,7 @@ export function ApiDocsPage() {
               <Card className="space-y-3 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <Code2 className="h-4 w-4 text-accent" />
+                    <Code size={16} weight="bold" className="text-accent" />
                     {t.apiDocs.codeExamples}
                   </h3>
                   <div className="flex flex-wrap items-center gap-2">
@@ -974,9 +976,9 @@ export function ApiDocsPage() {
                       onClick={() => handleCopy('code-snippet', snippetText)}
                     >
                       {copiedId === 'code-snippet' ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check size={14} weight="bold" className="text-ok" />
                       ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy size={14} weight="duotone" />
                       )}
                       {copiedId === 'code-snippet' ? t.copied : t.copy}
                     </Button>
@@ -984,7 +986,7 @@ export function ApiDocsPage() {
                 </div>
                 <pre
                   dir="ltr"
-                  className="overflow-x-auto rounded-xl border border-hairline bg-panel p-4 font-mono text-xs text-ink"
+                  className="mg-sharp overflow-x-auto bg-inset p-4 font-mono text-xs text-ink"
                 >
                   {snippetText}
                 </pre>
@@ -996,7 +998,7 @@ export function ApiDocsPage() {
             <div className="space-y-4">
               <Card className="space-y-3.5 p-5">
                 <div className="flex items-center gap-2">
-                  <Webhook className="h-4 w-4 text-accent" />
+                  <WebhooksLogo size={16} weight="duotone" className="text-accent" />
                   <h2 className="text-sm font-semibold text-ink">{t.apiDocs.webhookGuideTitle}</h2>
                 </div>
                 <p className="text-xs text-inkSecondary">{t.apiDocs.webhookGuideDesc}</p>
@@ -1021,9 +1023,9 @@ export function ApiDocsPage() {
                     }
                   >
                     {copiedId === 'wh-snippet' ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <Check size={14} weight="bold" className="text-ok" />
                     ) : (
-                      <Copy className="h-3.5 w-3.5" />
+                      <Copy size={14} weight="duotone" />
                     )}
                     {copiedId === 'wh-snippet' ? t.copied : t.copy}
                   </Button>
@@ -1031,7 +1033,7 @@ export function ApiDocsPage() {
 
                 <pre
                   dir="ltr"
-                  className="overflow-x-auto rounded-xl border border-hairline bg-panel p-4 font-mono text-xs text-ink"
+                  className="mg-sharp overflow-x-auto bg-inset p-4 font-mono text-xs text-ink"
                 >
                   {webhookLang === 'python' ? PYTHON_WEBHOOK_VERIFY : NODE_WEBHOOK_VERIFY}
                 </pre>
@@ -1050,7 +1052,7 @@ export function ApiDocsPage() {
                 </div>
                 <pre
                   dir="ltr"
-                  className="overflow-x-auto rounded-xl border border-hairline bg-panel p-4 font-mono text-xs text-accent"
+                  className="mg-sharp overflow-x-auto bg-inset p-4 font-mono text-xs text-accent"
                 >
                   {webhookSamplePayload}
                 </pre>

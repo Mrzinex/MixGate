@@ -1,18 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle,
   ArrowRight,
-  ArrowRightLeft,
-  CheckCircle2,
+  ArrowsLeftRight,
+  CheckCircle,
   CheckSquare,
+  CircleNotch,
   Database,
   Globe,
-  Loader2,
-  Server,
+  HardDrives,
   Square,
-  Upload,
-} from 'lucide-react';
+  UploadSimple,
+  Warning,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { cn, formatBytes } from '../lib/utils';
@@ -29,7 +29,8 @@ import { Select } from '../components/ui/Select';
 import { Switch } from '../components/ui/Controls';
 
 export function MigrationPage() {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
+  const isRTL = dir === 'rtl';
   const queryClient = useQueryClient();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -185,18 +186,18 @@ export function MigrationPage() {
           <div
             key={s.num}
             className={cn(
-              'flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium',
+              'mg-sharp flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium',
               step === s.num
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                ? 'border-accent bg-accent/12 text-ink'
                 : step > s.num
-                  ? 'border-hairline bg-subtle text-ink'
-                  : 'border-hairline bg-surface text-inkMuted',
+                  ? 'border-ok/35 bg-ok/10 text-ok'
+                  : 'bg-subtle text-inkMuted',
             )}
           >
             {step > s.num ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              <CheckCircle size={16} weight="duotone" className="text-ok" />
             ) : (
-              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <ArrowsLeftRight size={14} weight="duotone" />
             )}
             <span>{s.label}</span>
           </div>
@@ -204,8 +205,8 @@ export function MigrationPage() {
       </div>
 
       {errorMsg && (
-        <div className="flex items-start gap-2 rounded-md border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-400">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="mg-sharp flex items-start gap-2 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs text-bad">
+          <Warning size={16} weight="duotone" className="mt-0.5 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -229,14 +230,14 @@ export function MigrationPage() {
                       }
                     }}
                     className={cn(
-                      'flex flex-col items-start gap-1.5 rounded-lg border p-3 text-start transition-colors',
+                      'mg-sharp flex flex-col items-start gap-1.5 p-3 text-start transition-colors',
                       sourcePanel === sc.id
-                        ? 'border-emerald-500/50 bg-emerald-500/10 text-ink'
-                        : 'border-hairline bg-subtle text-inkSecondary hover:border-hairlineHover hover:text-ink',
+                        ? 'border-accent bg-accent/12 text-ink'
+                        : 'bg-subtle text-inkSecondary hover:border-hairlineHover hover:text-ink',
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
-                      <Database className="h-4 w-4 text-emerald-500" />
+                      <Database size={16} weight="duotone" className="text-accent" />
                       <Badge tone={sourcePanel === sc.id ? 'emerald' : 'neutral'}>{sc.badge}</Badge>
                     </div>
                     <span className="text-xs font-semibold">{sc.label}</span>
@@ -254,31 +255,31 @@ export function MigrationPage() {
                   value={sourceMode}
                   onChange={setSourceMode}
                   tabs={[
-                    { id: 'file', label: t.migration.modeFile, icon: <Upload className="h-3.5 w-3.5" /> },
-                    { id: 'api', label: t.migration.modeLiveApi, icon: <Globe className="h-3.5 w-3.5" /> },
+                    { id: 'file', label: t.migration.modeFile, icon: <UploadSimple size={14} weight="bold" /> },
+                    { id: 'api', label: t.migration.modeLiveApi, icon: <Globe size={14} weight="duotone" /> },
                   ]}
                 />
               </div>
             )}
 
             {sourceMode === 'file' || !supportsLiveApi ? (
-              <div className="rounded-lg border border-dashed border-hairlineHover bg-subtle p-5 text-center space-y-2">
-                <Upload className="mx-auto h-6 w-6 text-emerald-500" />
+              <div className="mg-sharp border-dashed bg-inset p-5 text-center space-y-2">
+                <UploadSimple size={24} weight="duotone" className="mx-auto text-accent" />
                 <div className="text-xs font-medium text-ink">{t.migration.uploadFile}</div>
                 <input
                   type="file"
                   accept=".db,.sqlite,.sqlite3,.json,.csv"
                   onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                  className="mx-auto block text-xs text-inkSecondary file:me-3 file:rounded-md file:border file:border-hairline file:bg-surface file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink hover:file:border-hairlineHover"
+                  className="mx-auto block text-xs text-inkSecondary file:me-3 file:rounded-[4px] file:border file:border-[var(--border-sharp)] file:bg-subtle file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink hover:file:border-hairlineHover"
                 />
                 {uploadFile && (
-                  <div dir="ltr" className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                  <div dir="ltr" className="font-mono text-[11px] text-ok">
                     {uploadFile.name} ({formatBytes(uploadFile.size)})
                   </div>
                 )}
               </div>
             ) : (
-              <div className="space-y-4 rounded-lg border border-hairline bg-subtle p-4">
+              <div className="mg-sharp space-y-4 bg-inset p-4">
                 {sourcePanel === '3xui' && connected3xuiPanels.length > 0 && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-inkSecondary">
@@ -378,7 +379,7 @@ export function MigrationPage() {
 
             <div className="flex justify-end">
               <Button type="submit" disabled={busy}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4 rtl:rotate-180" />}
+                {busy ? <CircleNotch size={15} className="animate-spin" /> : <ArrowRight size={15} weight="bold" mirrored={isRTL} />}
                 {busy ? t.migration.scanning : t.migration.previewBtn}
               </Button>
             </div>
@@ -397,13 +398,13 @@ export function MigrationPage() {
             </Card>
             <Card className="p-3.5">
               <div className="text-[11px] text-inkMuted">{t.migration.detectedClients}</div>
-              <div dir="ltr" className="mt-1 font-mono text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+              <div dir="ltr" className="mt-1 font-mono text-2xl font-semibold text-ok">
                 {preview.stats.client_count}
               </div>
             </Card>
             <Card className="p-3.5">
               <div className="text-[11px] text-inkMuted">{t.migration.existingConflicts}</div>
-              <div dir="ltr" className="mt-1 font-mono text-2xl font-semibold text-amber-600 dark:text-amber-400">
+              <div dir="ltr" className="mt-1 font-mono text-2xl font-semibold text-warn">
                 {preview.existing_conflicts}
               </div>
             </Card>
@@ -416,10 +417,10 @@ export function MigrationPage() {
           </div>
 
           {preview.warnings.length > 0 && (
-            <Card className="border-amber-500/35 bg-amber-500/5 p-3.5 text-xs text-amber-700 dark:text-amber-300 space-y-1">
+            <Card className="border-warn/35 bg-warn/10 p-3.5 text-xs text-warn space-y-1">
               {preview.warnings.map((w, i) => (
                 <div key={i} className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <Warning size={14} weight="duotone" className="mt-0.5 shrink-0" />
                   <span>{w}</span>
                 </div>
               ))}
@@ -471,19 +472,19 @@ export function MigrationPage() {
                         type="button"
                         onClick={() => toggleTargetNode(n.id)}
                         className={cn(
-                          'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs transition-colors',
+                          'mg-sharp flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors',
                           checked
-                            ? 'border-emerald-500/45 bg-emerald-500/10 text-ink'
-                            : 'border-hairline bg-subtle text-inkSecondary hover:border-hairlineHover',
+                            ? 'border-accent bg-accent/12 text-ink'
+                            : 'bg-subtle text-inkSecondary hover:border-hairlineHover',
                         )}
                       >
                         <span className="flex items-center gap-2 truncate">
                           {checked ? (
-                            <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
+                            <CheckSquare size={14} weight="fill" className="text-accent" />
                           ) : (
-                            <Square className="h-3.5 w-3.5 text-inkMuted" />
+                            <Square size={14} className="text-inkMuted" />
                           )}
-                          <Server className="h-3.5 w-3.5 text-emerald-500" />
+                          <HardDrives size={14} weight="duotone" className="text-accent" />
                           <span className="truncate font-medium">{n.name}</span>
                         </span>
                         <Badge tone={n.status === 'online' ? 'emerald' : 'rose'}>
@@ -508,17 +509,17 @@ export function MigrationPage() {
                         type="button"
                         onClick={() => toggleTargetInbound(inb.id)}
                         className={cn(
-                          'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs transition-colors',
+                          'mg-sharp flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors',
                           checked
-                            ? 'border-emerald-500/45 bg-emerald-500/10 text-ink'
-                            : 'border-hairline bg-subtle text-inkSecondary hover:border-hairlineHover',
+                            ? 'border-accent bg-accent/12 text-ink'
+                            : 'bg-subtle text-inkSecondary hover:border-hairlineHover',
                         )}
                       >
                         <span className="flex items-center gap-2 truncate">
                           {checked ? (
-                            <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
+                            <CheckSquare size={14} weight="fill" className="text-accent" />
                           ) : (
-                            <Square className="h-3.5 w-3.5 text-inkMuted" />
+                            <Square size={14} className="text-inkMuted" />
                           )}
                           <span className="truncate font-medium">{inb.tag}</span>
                         </span>
@@ -561,7 +562,7 @@ export function MigrationPage() {
             {preview.sample_clients.length > 0 && (
               <div className="space-y-2 border-t border-hairline pt-4">
                 <div className="text-xs font-semibold text-ink">{t.migration.sampleClientsTitle}</div>
-                <div className="max-h-56 overflow-auto rounded-md border border-hairline">
+                <div className="mg-sharp max-h-56 overflow-auto">
                   <table className="w-full text-start text-xs">
                     <thead className="border-b border-hairline bg-subtle text-[11px] text-inkMuted">
                       <tr>
@@ -610,7 +611,7 @@ export function MigrationPage() {
                 {t.migration.backBtn}
               </Button>
               <Button type="button" disabled={busy} onClick={handleExecute}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                {busy ? <CircleNotch size={15} className="animate-spin" /> : <CheckCircle size={16} weight="duotone" />}
                 {busy ? t.migration.executing : t.migration.executeBtn}
               </Button>
             </div>
@@ -620,43 +621,43 @@ export function MigrationPage() {
 
       {step === 3 && report && (
         <Card className="p-5 space-y-4">
-          <div className="flex items-center gap-2.5 text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="h-5 w-5" />
+          <div className="flex items-center gap-2.5 text-ok">
+            <CheckCircle size={20} weight="duotone" />
             <h2 className="text-base font-semibold">{t.migration.reportTitle}</h2>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="rounded-md border border-hairline bg-subtle p-3">
+            <div className="mg-sharp bg-inset p-3">
               <div className="text-[11px] text-inkMuted">{t.migration.inboundsCreated}</div>
               <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-ink">
                 {report.inbounds_created}
               </div>
             </div>
-            <div className="rounded-md border border-hairline bg-subtle p-3">
+            <div className="mg-sharp bg-inset p-3">
               <div className="text-[11px] text-inkMuted">{t.migration.inboundsSkipped}</div>
               <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-inkSecondary">
                 {report.inbounds_skipped}
               </div>
             </div>
-            <div className="rounded-md border border-hairline bg-subtle p-3">
+            <div className="mg-sharp bg-inset p-3">
               <div className="text-[11px] text-inkMuted">{t.migration.clientsImported}</div>
-              <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-emerald-600 dark:text-emerald-400">
+              <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-ok">
                 {report.clients_imported}
               </div>
             </div>
-            <div className="rounded-md border border-hairline bg-subtle p-3">
+            <div className="mg-sharp bg-inset p-3">
               <div className="text-[11px] text-inkMuted">{t.migration.clientsMerged}</div>
-              <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-sky-600 dark:text-sky-400">
+              <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-accent">
                 {report.clients_merged}
               </div>
             </div>
-            <div className="rounded-md border border-hairline bg-subtle p-3">
+            <div className="mg-sharp bg-inset p-3">
               <div className="text-[11px] text-inkMuted">{t.migration.clientsOverwritten}</div>
-              <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-amber-600 dark:text-amber-400">
+              <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-warn">
                 {report.clients_overwritten}
               </div>
             </div>
-            <div className="rounded-md border border-hairline bg-subtle p-3">
+            <div className="mg-sharp bg-inset p-3">
               <div className="text-[11px] text-inkMuted">{t.migration.clientsSkipped}</div>
               <div dir="ltr" className="mt-1 font-mono text-xl font-semibold text-inkSecondary">
                 {report.clients_skipped}
@@ -665,7 +666,7 @@ export function MigrationPage() {
           </div>
 
           {report.errors.length > 0 && (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400 space-y-1">
+            <div className="mg-sharp border-bad/35 bg-bad/10 p-3 text-xs text-bad space-y-1">
               <div className="font-semibold">{t.migration.errorsTitle} ({report.errors.length})</div>
               {report.errors.map((e, i) => (
                 <div key={i} dir="ltr" className="font-mono text-[11px]">

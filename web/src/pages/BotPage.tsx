@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowUpCircle,
-  Bot,
+  ArrowCircleUp,
+  ArrowsClockwise,
   Check,
   Copy,
-  KeyRound,
+  FloppyDisk,
+  GearSix,
+  Key,
   Play,
-  RefreshCw,
-  RotateCw,
-  Save,
-  Settings,
-  Square,
-  Terminal,
-  Trash2,
-} from 'lucide-react';
+  Robot,
+  Stop,
+  TerminalWindow,
+  Trash,
+  Warning,
+  WarningCircle,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import type { BotLauncherStatus } from '../types';
@@ -22,24 +22,25 @@ import { Badge, Button, Card, Input, Modal, StatusDot } from '../components/ui/P
 import { Select } from '../components/ui/Select';
 import { cn } from '../lib/utils';
 
-function formatUptime(sec: number, isFA: boolean): string {
+function formatUptime(
+  sec: number,
+  tpl: { daysHoursUptime: string; hoursMinsUptime: string; minsUptime: string },
+): string {
   if (!sec || sec <= 0) return '--';
   const days = Math.floor(sec / 86400);
   const hours = Math.floor((sec % 86400) / 3600);
   const mins = Math.floor((sec % 3600) / 60);
-  if (isFA) {
-    if (days > 0) return `${days} روز ${hours} ساعت`;
-    if (hours > 0) return `${hours} ساعت ${mins} دقیقه`;
-    return `${Math.max(1, mins)} دقیقه`;
+  if (days > 0) {
+    return tpl.daysHoursUptime.replace('{days}', String(days)).replace('{hours}', String(hours));
   }
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${Math.max(1, mins)}m`;
+  if (hours > 0) {
+    return tpl.hoursMinsUptime.replace('{hours}', String(hours)).replace('{mins}', String(mins));
+  }
+  return tpl.minsUptime.replace('{mins}', String(Math.max(1, mins)));
 }
 
 export function BotPage() {
-  const { lang } = useI18n();
-  const isFA = lang === 'fa';
+  const { t } = useI18n();
 
   const [status, setStatus] = useState<BotLauncherStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +64,7 @@ export function BotPage() {
 
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [keepData, setKeepData] = useState(true);
+  const [retryInstallMode, setRetryInstallMode] = useState(false);
 
   const hydratedRef = useRef(false);
 
@@ -71,20 +73,23 @@ export function BotPage() {
     try {
       const data = await api.getBotStatus();
       setStatus(data);
-      if (!hydratedRef.current && data.installed) {
+      if (!hydratedRef.current && (data.installed || data.config.admin_ids)) {
         setAdminIds(data.config.admin_ids || '');
         setLogChannelId(data.config.log_channel_id || '');
         setBotLang(data.config.bot_lang === 'en' ? 'en' : 'fa');
         hydratedRef.current = true;
       }
+      if (data.installed && data.state === 'active') {
+        setRetryInstallMode(false);
+      }
       setError('');
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : isFA ? 'خطا در دریافت وضعیت ربات' : 'Failed to load bot status';
+      const msg = err instanceof ApiError ? err.message : t.bot.loadError;
       setError(msg);
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [isFA]);
+  }, [t.bot.loadError]);
 
   const fetchLogs = useCallback(async (silent = false) => {
     if (!silent) setLogsLoading(true);
@@ -136,9 +141,9 @@ export function BotPage() {
       setBotToken('');
       setGeminiApiKey('');
       hydratedRef.current = true;
-      setNotice(isFA ? 'نصب ربات آغاز شد.' : 'Bot installation started.');
+      setNotice(t.bot.installStarted);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : isFA ? 'نصب ناموفق بود' : 'Installation failed');
+      setError(err instanceof ApiError ? err.message : t.bot.installFailed);
     } finally {
       setSubmitting(false);
     }
@@ -160,17 +165,9 @@ export function BotPage() {
       setStatus(res.bot);
       setBotToken('');
       setGeminiApiKey('');
-      setNotice(
-        rotateKey
-          ? isFA
-            ? 'کلید API جدید ساخته شد و سرویس ربات ری‌استارت شد.'
-            : 'API key rotated and bot service restarted.'
-          : isFA
-            ? 'تنظیمات ذخیره شد و سرویس ربات ری‌استارت شد.'
-            : 'Configuration saved and bot service restarted.',
-      );
+      setNotice(rotateKey ? t.bot.keyRotatedOk : t.bot.configSavedOk);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : isFA ? 'ذخیره تنظیمات ناموفق بود' : 'Failed to save configuration');
+      setError(err instanceof ApiError ? err.message : t.bot.saveConfigFailed);
     } finally {
       setBusyAction('');
     }
@@ -186,14 +183,14 @@ export function BotPage() {
       if (action === 'uninstall') {
         setUninstallOpen(false);
         hydratedRef.current = false;
-        setNotice(isFA ? 'ربات با موفقیت حذف شد.' : 'Bot uninstalled successfully.');
+        setNotice(t.bot.uninstalledOk);
       } else if (action === 'update') {
-        setNotice(isFA ? 'بروزرسانی نسخه داخلی ربات آغاز شد.' : 'Bundled bot update started.');
+        setNotice(t.bot.updateStartedOk);
       } else {
-        setNotice(isFA ? 'دستور سرویس با موفقیت اجرا شد.' : `Service ${action} completed.`);
+        setNotice(t.bot.serviceActionOk);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : isFA ? 'عملیات ناموفق بود' : 'Action failed');
+      setError(err instanceof ApiError ? err.message : t.bot.actionFailed);
     } finally {
       setBusyAction('');
     }
@@ -214,27 +211,41 @@ export function BotPage() {
     if (st === 'active') {
       return (
         <Badge tone="emerald" dot>
-          {isFA ? 'در حال اجرا' : 'Running'}
+          {t.bot.stateRunning}
         </Badge>
       );
     }
     if (st === 'installing') {
       return (
         <Badge tone="amber" dot>
-          {isFA ? 'در حال نصب / بروزرسانی' : 'Installing'}
+          {t.bot.stateInstalling}
+        </Badge>
+      );
+    }
+    if (st === 'incomplete') {
+      return (
+        <Badge tone="amber" dot>
+          {t.bot.stateIncomplete}
         </Badge>
       );
     }
     if (st === 'failed') {
       return (
         <Badge tone="rose" dot>
-          {isFA ? 'خطا' : 'Failed'}
+          {t.bot.stateFailed}
+        </Badge>
+      );
+    }
+    if (st === 'not_installed') {
+      return (
+        <Badge tone="neutral" dot>
+          {t.bot.stateNotInstalled}
         </Badge>
       );
     }
     return (
       <Badge tone="neutral" dot>
-        {isFA ? 'متوقف' : 'Stopped'}
+        {t.bot.stateStopped}
       </Badge>
     );
   };
@@ -242,92 +253,96 @@ export function BotPage() {
   if (loading && !status) {
     return (
       <div className="flex min-h-[45vh] items-center justify-center text-[13px] text-inkMuted">
-        {isFA ? 'در حال بارگذاری وضعیت ربات...' : 'Loading bot status...'}
+        {t.bot.loadingStatus}
       </div>
     );
   }
 
-  const isInstalled = Boolean(status?.installed);
+  const isInstalled = Boolean(status?.installed) && !status?.needs_install;
   const isInstalling = Boolean(status?.job_running);
+  const unitMissing = status?.unit_installed === false || Boolean(status?.needs_install);
+  const isFailedOrIncomplete =
+    status?.state === 'failed' ||
+    status?.state === 'incomplete' ||
+    Boolean(status?.job_error) ||
+    unitMissing;
+  const showInstallCard = !isInstalled || retryInstallMode;
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 py-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-hairline bg-subtle text-ink">
-            <Bot className="h-5 w-5" />
+          <div className="mg-sharp flex h-10 w-10 items-center justify-center bg-subtle text-ink">
+            <Robot size={22} weight="duotone" />
           </div>
           <div>
             <h1 className="text-base font-semibold text-ink">
-              {isFA ? 'ربات فروش تلگرام MixGate' : 'MixGate Telegram Sales Bot'}
+              {t.bot.title}
             </h1>
             <p className="text-xs text-inkMuted">
-              {isFA
-                ? 'بسته داخلی داخل MixGate — اجرا به صورت سرویس مستقل mixgate-bot.service'
-                : 'Shipped bundled inside MixGate — runs decoupled as mixgate-bot.service'}
+              {t.bot.subtitle}
             </p>
           </div>
         </div>
         <Button variant="secondary" size="sm" onClick={() => void fetchStatus(false)} disabled={loading}>
-          <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-          {isFA ? 'بروزرسانی' : 'Refresh'}
+          <ArrowsClockwise size={14} className={cn(loading && 'animate-spin')} />
+          {t.refresh}
         </Button>
       </div>
 
       {status && !status.systemd_available && (
-        <Card className="border-warn/30 bg-warn/5 p-3.5 text-xs text-inkSecondary">
+        <div className="mg-sharp border-warn/35 bg-warn/10 p-3.5 text-xs text-inkSecondary">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+            <Warning size={16} weight="duotone" className="mt-0.5 shrink-0 text-warn" />
             <div>
               <div className="font-medium text-ink">
-                {isFA ? 'سرویس systemd در دسترس نیست' : 'systemd is not available'}
+                {t.bot.systemdUnavailable}
               </div>
               <p className="mt-0.5 text-inkMuted">
-                {status.systemd_notice ||
-                  (isFA
-                    ? 'محیط فعلی (مثلاً داکر) از systemd پشتیبانی نمی‌کند.'
-                    : 'Current environment does not support systemd.')}
+                {status.systemd_notice || t.bot.systemdFallbackDesc}
               </p>
             </div>
           </div>
-        </Card>
+        </div>
       )}
 
       {error && (
-        <div className="rounded-lg border border-bad/30 bg-bad/10 px-3.5 py-2.5 text-xs text-[#b91c1c] dark:text-[#f87171]">
-          {error}
+        <div className="mg-sharp flex items-start gap-2 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs text-bad">
+          <WarningCircle size={15} weight="duotone" className="mt-0.5 shrink-0" />
+          <span className="min-w-0 flex-1 break-words">{error}</span>
         </div>
       )}
 
       {notice && (
-        <div className="rounded-lg border border-ok/30 bg-ok/10 px-3.5 py-2.5 text-xs text-[#15803d] dark:text-[#4ade80]">
+        <div className="mg-sharp border-ok/35 bg-ok/10 px-3.5 py-2.5 text-xs text-ok">
           {notice}
         </div>
       )}
 
-      {!isInstalled ? (
+      {showInstallCard ? (
         <Card className="p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
             <div>
               <h2 className="text-sm font-semibold text-ink">
-                {isFA ? 'نصب و راه‌اندازی سریع ربات فروش' : 'Install & Launch Sales Bot'}
+                {isFailedOrIncomplete ? t.bot.retryInstallTitle : t.bot.installTitle}
               </h2>
               <p className="mt-1 text-xs text-inkMuted">
-                {isFA
-                  ? 'ربات فروش به صورت داخلی همراه MixGate ارائه می‌شود و بدون نیاز به مخزن خارجی، به‌صورت سرویس مستقل mixgate-bot.service نصب و به API محلی MixGate متصل می‌گردد.'
-                  : 'The sales bot ships bundled directly inside MixGate with no external repository dependency. It installs into /opt/mixgate-bot as a standalone mixgate-bot.service and auto-provisions a scoped MixGate Bot API key.'}
+                {t.bot.installDesc}
               </p>
             </div>
-            <Badge tone="neutral">
-              {isFA ? 'بر پایه VeloraBot' : 'Powered by VeloraBot'}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              {status && status.state !== 'not_installed' && stateBadge()}
+              <Badge tone="neutral">
+                {t.bot.poweredBy}
+              </Badge>
+            </div>
           </div>
 
           <form onSubmit={handleInstall} className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-ink">
-                  {isFA ? 'توکن ربات تلگرام (BotFather)' : 'Telegram Bot Token'}
+                  {t.bot.botTokenLabel}
                 </label>
                 <Input
                   dir="ltr"
@@ -342,7 +357,7 @@ export function BotPage() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-ink">
-                  {isFA ? 'آیدی عددی ادمین(ها)' : 'Admin Telegram ID(s)'}
+                  {t.bot.adminIdsLabel}
                 </label>
                 <Input
                   dir="ltr"
@@ -358,35 +373,35 @@ export function BotPage() {
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-ink">
-                  {isFA ? 'زبان پیش‌فرض ربات' : 'Bot Language'}
+                  {t.bot.botLangLabel}
                 </label>
-                <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-hairline bg-inset p-1">
+                <div className="mg-sharp grid grid-cols-2 gap-1 bg-inset p-1">
                   <button
                     type="button"
                     onClick={() => setBotLang('fa')}
                     className={cn(
-                      'h-7 rounded-md text-xs font-medium transition-colors',
+                      'h-7 rounded-[2px] text-xs font-medium transition-colors',
                       botLang === 'fa' ? 'bg-accent text-accentFg' : 'text-inkSecondary hover:text-ink',
                     )}
                   >
-                    فارسی (FA)
+                    {t.bot.langFaOption}
                   </button>
                   <button
                     type="button"
                     onClick={() => setBotLang('en')}
                     className={cn(
-                      'h-7 rounded-md text-xs font-medium transition-colors',
+                      'h-7 rounded-[2px] text-xs font-medium transition-colors',
                       botLang === 'en' ? 'bg-accent text-accentFg' : 'text-inkSecondary hover:text-ink',
                     )}
                   >
-                    English (EN)
+                    {t.bot.langEnOption}
                   </button>
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-ink">
-                  {isFA ? 'آیدی کانال لاگ (اختیاری)' : 'Log Channel ID (Optional)'}
+                  {t.bot.logChannelLabel}
                 </label>
                 <Input
                   dir="ltr"
@@ -399,7 +414,7 @@ export function BotPage() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-ink">
-                  {isFA ? 'کلید Gemini AI (اختیاری)' : 'Gemini API Key (Optional)'}
+                  {t.bot.geminiKeyLabel}
                 </label>
                 <Input
                   dir="ltr"
@@ -414,38 +429,69 @@ export function BotPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <span className="text-[11px] text-inkMuted">
-                {isFA
-                  ? `نسخه داخلی آماده نصب: ${status?.latest_bundle_hash || '--'}`
-                  : `Bundled build: ${status?.latest_bundle_hash || '--'}`}
+                {t.bot.bundledBuild}{' '}
+                <code dir="ltr" className="font-mono text-inkSecondary">
+                  {status?.latest_bundle_hash || '--'}
+                </code>
               </span>
-              <Button type="submit" disabled={submitting || isInstalling}>
-                <Play className="h-3.5 w-3.5" />
-                {isInstalling
-                  ? isFA
-                    ? 'در حال نصب...'
-                    : 'Installing...'
-                  : isFA
-                    ? 'نصب و اجرای ربات'
-                    : 'Install & Launch Bot'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {retryInstallMode && isInstalled && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setRetryInstallMode(false)}
+                    disabled={submitting || isInstalling}
+                  >
+                    {t.back}
+                  </Button>
+                )}
+                <Button type="submit" disabled={submitting || isInstalling}>
+                  {isFailedOrIncomplete ? (
+                    <ArrowsClockwise size={14} />
+                  ) : (
+                    <Play size={14} weight="fill" />
+                  )}
+                  {isInstalling
+                    ? t.bot.installingBtn
+                    : isFailedOrIncomplete
+                      ? t.bot.retryInstallBtn
+                      : t.bot.installLaunchBtn}
+                </Button>
+              </div>
             </div>
           </form>
 
-          {(isInstalling || (status?.install_logs && status.install_logs.length > 0)) && (
-            <div className="mt-5 space-y-2 border-t border-hairline pt-4">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-ink">
-                  {isFA ? 'پیشرفت نصب:' : 'Installation Progress:'}{' '}
-                  <span className="text-inkSecondary">{status?.job_step || '--'}</span>
+          {(isInstalling || Boolean(status?.job_error) || (status?.install_logs && status.install_logs.length > 0)) && (
+            <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-hairline pt-4">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
+                <span dir="ltr" className="inline-flex items-center gap-2 font-mono font-semibold text-ink">
+                  <span className="uppercase tracking-wider text-inkMuted">
+                    {status?.job_action || t.bot.installJob}:
+                  </span>
+                  <Badge tone={status?.job_error ? 'rose' : 'amber'}>
+                    {status?.job_step || '--'}
+                  </Badge>
                 </span>
-                {status?.job_error && <Badge tone="rose">{status.job_error}</Badge>}
               </div>
-              <pre
-                dir="ltr"
-                className="max-h-56 overflow-y-auto rounded-lg border border-hairline bg-inset p-3 font-mono text-[11px] leading-5 text-inkSecondary"
-              >
-                {(status?.install_logs || []).join('\n')}
-              </pre>
+              {status?.job_error && (
+                <div
+                  dir="ltr"
+                  className="mg-sharp flex w-full items-start gap-2.5 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs leading-relaxed text-bad"
+                >
+                  <WarningCircle size={16} weight="duotone" className="mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1 break-words whitespace-pre-wrap font-mono">
+                    {status.job_error}
+                  </div>
+                </div>
+              )}
+              {status?.install_logs && status.install_logs.length > 0 && (
+                <pre
+                  dir="ltr"
+                  className="mg-sharp max-h-56 w-full overflow-y-auto bg-inset p-3 font-mono text-[11px] leading-5 text-inkSecondary"
+                >
+                  {status.install_logs.join('\n')}
+                </pre>
+              )}
             </div>
           )}
         </Card>
@@ -463,13 +509,7 @@ export function BotPage() {
                   )}
                   <Badge tone={status?.mixgate_connected ? 'emerald' : 'amber'}>
                     <StatusDot tone={status?.mixgate_connected ? 'ok' : 'warn'} />
-                    {status?.mixgate_connected
-                      ? isFA
-                        ? 'متصل به MixGate API'
-                        : 'MixGate API Connected'
-                      : isFA
-                        ? 'در انتظار اتصال API'
-                        : 'API Pending'}
+                    {status?.mixgate_connected ? t.bot.apiConnected : t.bot.apiPending}
                   </Badge>
                   <Badge tone={status?.update_available ? 'amber' : 'neutral'}>
                     <span dir="ltr">
@@ -479,16 +519,16 @@ export function BotPage() {
                   </Badge>
                   {status?.update_available && (
                     <Badge tone="amber" dot>
-                      {isFA ? 'بروزرسانی موجود است' : 'Update Available'}
+                      {t.bot.updateAvailable}
                     </Badge>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-inkMuted">
                   <span>
-                    {isFA ? 'آپتایم:' : 'Uptime:'}{' '}
+                    {t.bot.uptimeLabel}{' '}
                     <strong className="font-medium text-ink">
-                      {formatUptime(status?.uptime_sec || 0, isFA)}
+                      {formatUptime(status?.uptime_sec || 0, t.bot)}
                     </strong>
                   </span>
                   {status?.pid ? (
@@ -509,7 +549,7 @@ export function BotPage() {
                 </div>
 
                 {status?.last_error && (
-                  <p className="text-xs text-[#b91c1c] dark:text-[#f87171]">
+                  <p className="text-xs text-bad">
                     {status.last_error}
                   </p>
                 )}
@@ -523,18 +563,28 @@ export function BotPage() {
                     onClick={() => void handleServiceAction('stop')}
                     disabled={Boolean(busyAction) || isInstalling}
                   >
-                    <Square className="h-3.5 w-3.5" />
-                    {isFA ? 'توقف' : 'Stop'}
+                    <Stop size={14} weight="fill" />
+                    {t.stop}
+                  </Button>
+                ) : isFailedOrIncomplete ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setRetryInstallMode(true)}
+                    disabled={Boolean(busyAction) || isInstalling}
+                  >
+                    <ArrowsClockwise size={14} />
+                    {t.bot.retryInstallBtn}
                   </Button>
                 ) : (
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => void handleServiceAction('start')}
-                    disabled={Boolean(busyAction) || isInstalling}
+                    disabled={Boolean(busyAction) || isInstalling || unitMissing}
                   >
-                    <Play className="h-3.5 w-3.5" />
-                    {isFA ? 'شروع' : 'Start'}
+                    <Play size={14} weight="fill" />
+                    {t.start}
                   </Button>
                 )}
 
@@ -542,10 +592,10 @@ export function BotPage() {
                   variant="secondary"
                   size="sm"
                   onClick={() => void handleServiceAction('restart')}
-                  disabled={Boolean(busyAction) || isInstalling}
+                  disabled={Boolean(busyAction) || isInstalling || unitMissing}
                 >
-                  <RotateCw className="h-3.5 w-3.5" />
-                  {isFA ? 'ری‌استارت' : 'Restart'}
+                  <ArrowsClockwise size={14} />
+                  {t.restart}
                 </Button>
 
                 <Button
@@ -554,8 +604,8 @@ export function BotPage() {
                   onClick={() => void handleServiceAction('update')}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <ArrowUpCircle className="h-3.5 w-3.5" />
-                  {isFA ? 'بروزرسانی ربات (داخلی)' : 'Update Bot (Bundled)'}
+                  <ArrowCircleUp size={15} weight="duotone" />
+                  {t.bot.updateBundledBtn}
                 </Button>
 
                 <Button
@@ -564,8 +614,8 @@ export function BotPage() {
                   onClick={() => void handleSaveConfig(true)}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  {isFA ? 'چرخش کلید API' : 'Rotate API Key'}
+                  <Key size={14} weight="duotone" />
+                  {t.bot.rotateKeyBtn}
                 </Button>
 
                 <Button
@@ -574,26 +624,43 @@ export function BotPage() {
                   onClick={() => setUninstallOpen(true)}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {isFA ? 'حذف' : 'Uninstall'}
+                  <Trash size={14} weight="duotone" />
+                  {t.bot.uninstallBtn}
                 </Button>
               </div>
             </div>
 
-            {(isInstalling || (status?.install_logs && status.install_logs.length > 0)) && (
-              <div className="mt-4 space-y-2 border-t border-hairline pt-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-ink">
-                    {status?.job_action || 'job'}: <span className="text-inkSecondary">{status?.job_step}</span>
+            {(isInstalling || Boolean(status?.job_error) || (status?.install_logs && status.install_logs.length > 0)) && (
+              <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-hairline pt-3.5">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
+                  <span dir="ltr" className="inline-flex items-center gap-2 font-mono font-semibold text-ink">
+                    <span className="uppercase tracking-wider text-inkMuted">
+                      {status?.job_action || t.bot.installJob}:
+                    </span>
+                    <Badge tone={status?.job_error ? 'rose' : 'amber'}>
+                      {status?.job_step || '--'}
+                    </Badge>
                   </span>
-                  {status?.job_error && <Badge tone="rose">{status.job_error}</Badge>}
                 </div>
-                <pre
-                  dir="ltr"
-                  className="max-h-40 overflow-y-auto rounded-lg border border-hairline bg-inset p-3 font-mono text-[11px] leading-5 text-inkSecondary"
-                >
-                  {(status?.install_logs || []).join('\n')}
-                </pre>
+                {status?.job_error && (
+                  <div
+                    dir="ltr"
+                    className="mg-sharp flex w-full items-start gap-2.5 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs leading-relaxed text-bad"
+                  >
+                    <WarningCircle size={16} weight="duotone" className="mt-0.5 shrink-0" />
+                    <div className="min-w-0 flex-1 break-words whitespace-pre-wrap font-mono">
+                      {status.job_error}
+                    </div>
+                  </div>
+                )}
+                {status?.install_logs && status.install_logs.length > 0 && (
+                  <pre
+                    dir="ltr"
+                    className="mg-sharp max-h-40 w-full overflow-y-auto bg-inset p-3 font-mono text-[11px] leading-5 text-inkSecondary"
+                  >
+                    {status.install_logs.join('\n')}
+                  </pre>
+                )}
               </div>
             )}
           </Card>
@@ -610,8 +677,8 @@ export function BotPage() {
                     : 'border-transparent text-inkMuted hover:text-ink',
                 )}
               >
-                <Settings className="h-3.5 w-3.5" />
-                {isFA ? 'تنظیمات' : 'Configuration'}
+                <GearSix size={15} weight="duotone" />
+                {t.bot.tabConfig}
               </button>
               <button
                 type="button"
@@ -623,8 +690,8 @@ export function BotPage() {
                     : 'border-transparent text-inkMuted hover:text-ink',
                 )}
               >
-                <Terminal className="h-3.5 w-3.5" />
-                {isFA ? 'لاگ زنده' : 'Live Logs'}
+                <TerminalWindow size={15} weight="duotone" />
+                {t.bot.tabLogs}
               </button>
             </div>
           </div>
@@ -634,7 +701,7 @@ export function BotPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-ink">
-                    {isFA ? 'توکن جدید ربات (در صورت خالی ماندن تغییر نمی‌کند)' : 'New Bot Token (leave blank to keep existing)'}
+                    {t.bot.newBotTokenLabel}
                   </label>
                   <Input
                     dir="ltr"
@@ -647,7 +714,7 @@ export function BotPage() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-ink">
-                    {isFA ? 'آیدی عددی ادمین(ها)' : 'Admin Telegram ID(s)'}
+                    {t.bot.adminIdsLabel}
                   </label>
                   <Input
                     dir="ltr"
@@ -659,35 +726,35 @@ export function BotPage() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-ink">
-                    {isFA ? 'زبان پیش‌فرض ربات' : 'Bot Language'}
+                    {t.bot.botLangLabel}
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-hairline bg-inset p-1">
+                  <div className="mg-sharp grid grid-cols-2 gap-1 bg-inset p-1">
                     <button
                       type="button"
                       onClick={() => setBotLang('fa')}
                       className={cn(
-                        'h-7 rounded-md text-xs font-medium transition-colors',
+                        'h-7 rounded-[2px] text-xs font-medium transition-colors',
                         botLang === 'fa' ? 'bg-accent text-accentFg' : 'text-inkSecondary hover:text-ink',
                       )}
                     >
-                      فارسی (FA)
+                      {t.bot.langFaOption}
                     </button>
                     <button
                       type="button"
                       onClick={() => setBotLang('en')}
                       className={cn(
-                        'h-7 rounded-md text-xs font-medium transition-colors',
+                        'h-7 rounded-[2px] text-xs font-medium transition-colors',
                         botLang === 'en' ? 'bg-accent text-accentFg' : 'text-inkSecondary hover:text-ink',
                       )}
                     >
-                      English (EN)
+                      {t.bot.langEnOption}
                     </button>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-ink">
-                    {isFA ? 'آیدی کانال لاگ (اختیاری)' : 'Log Channel ID (Optional)'}
+                    {t.bot.logChannelLabel}
                   </label>
                   <Input
                     dir="ltr"
@@ -699,7 +766,7 @@ export function BotPage() {
 
                 <div className="space-y-1.5 sm:col-span-2">
                   <label className="text-xs font-medium text-ink">
-                    {isFA ? 'کلید جدید Gemini AI (در صورت خالی ماندن تغییر نمی‌کند)' : 'New Gemini API Key (leave blank to keep existing)'}
+                    {t.bot.newGeminiKeyLabel}
                   </label>
                   <Input
                     dir="ltr"
@@ -713,17 +780,15 @@ export function BotPage() {
 
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
                 <p className="text-xs text-inkMuted">
-                  {isFA
-                    ? 'برای تنظیم پلن‌ها، کارت بانکی، کد تخفیف، رفرال و تیکت‌ها از منوی مدیریت داخل خود ربات تلگرام استفاده کنید.'
-                    : 'Configure plans, bank cards, referrals, coupons, and support tickets directly inside the Telegram bot admin menu.'}
+                  {t.bot.inBotMenuHint}
                 </p>
                 <Button
                   size="sm"
                   onClick={() => void handleSaveConfig(false)}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <Save className="h-3.5 w-3.5" />
-                  {isFA ? 'ذخیره و ری‌استارت' : 'Save & Restart'}
+                  <FloppyDisk size={14} weight="duotone" />
+                  {t.bot.saveRestartBtn}
                 </Button>
               </div>
             </Card>
@@ -732,7 +797,7 @@ export function BotPage() {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-medium text-inkSecondary">
-                    {isFA ? 'تعداد خطوط:' : 'Lines:'}
+                    {t.bot.linesLabel}
                   </span>
                   <div className="w-28">
                     <Select
@@ -749,24 +814,20 @@ export function BotPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" size="sm" onClick={() => void fetchLogs(false)} disabled={logsLoading}>
-                    <RefreshCw className={cn('h-3.5 w-3.5', logsLoading && 'animate-spin')} />
-                    {isFA ? 'بروزرسانی' : 'Refresh'}
+                    <ArrowsClockwise size={14} className={cn(logsLoading && 'animate-spin')} />
+                    {t.refresh}
                   </Button>
                   <Button variant="secondary" size="sm" onClick={() => void handleCopyLogs()} disabled={logLines.length === 0}>
-                    {copiedLogs ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedLogs ? (isFA ? 'کپی شد' : 'Copied') : isFA ? 'کپی' : 'Copy'}
+                    {copiedLogs ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
+                    {copiedLogs ? t.copied : t.copy}
                   </Button>
                 </div>
               </div>
               <pre
                 dir="ltr"
-                className="h-[420px] overflow-auto rounded-lg border border-hairline bg-inset p-3 font-mono text-[11px] leading-5 text-inkSecondary"
+                className="mg-sharp h-[420px] overflow-auto bg-inset p-3 font-mono text-[11px] leading-5 text-inkSecondary"
               >
-                {logLines.length > 0
-                  ? logLines.join('\n')
-                  : isFA
-                    ? 'لاگی ثبت نشده است.'
-                    : 'No journalctl logs available.'}
+                {logLines.length > 0 ? logLines.join('\n') : t.bot.noLogs}
               </pre>
             </Card>
           )}
@@ -775,12 +836,12 @@ export function BotPage() {
 
       <Modal
         open={uninstallOpen}
-        title={isFA ? 'حذف ربات فروش MixGate' : 'Uninstall MixGate Sales Bot'}
+        title={t.bot.uninstallTitle}
         onClose={() => setUninstallOpen(false)}
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={() => setUninstallOpen(false)}>
-              {isFA ? 'انصراف' : 'Cancel'}
+              {t.cancel}
             </Button>
             <Button
               variant="danger"
@@ -788,36 +849,30 @@ export function BotPage() {
               onClick={() => void handleServiceAction('uninstall')}
               disabled={busyAction === 'uninstall'}
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              {isFA ? 'تأیید حذف' : 'Confirm Uninstall'}
+              <Trash size={14} weight="duotone" />
+              {t.bot.confirmUninstall}
             </Button>
           </div>
         }
       >
         <div className="space-y-4 text-xs text-inkSecondary">
-          <p>
-            {isFA
-              ? 'سرویس mixgate-bot.service متوقف و حذف شده و فایل‌های ربات از /opt/mixgate-bot پاک می‌شوند.'
-              : 'This stops and removes mixgate-bot.service and deletes the bot runtime files from /opt/mixgate-bot.'}
-          </p>
+          <p>{t.bot.uninstallDesc}</p>
           <button
             type="button"
             onClick={() => setKeepData((prev) => !prev)}
-            className="flex w-full items-center gap-2.5 rounded-lg border border-hairline bg-inset px-3 py-2.5 text-start transition-colors hover:border-hairlineHover"
+            className="mg-sharp flex w-full items-center gap-2.5 bg-inset px-3 py-2.5 text-start transition-colors hover:border-hairlineHover"
           >
             <span
               className={cn(
-                'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+                'mg-sharp flex h-4 w-4 shrink-0 items-center justify-center transition-colors',
                 keepData
                   ? 'border-accent bg-accent text-accentFg'
-                  : 'border-hairline bg-surface',
+                  : 'bg-subtle',
               )}
             >
-              {keepData && <Check className="h-3 w-3" />}
+              {keepData && <Check size={11} weight="bold" />}
             </span>
-            <span className="text-ink">
-              {isFA ? 'حفظ دیتابیس ربات و اطلاعات کاربران (/opt/mixgate-bot/data)' : 'Keep bot database & user data (/opt/mixgate-bot/data)'}
-            </span>
+            <span className="text-ink">{t.bot.keepDataLabel}</span>
           </button>
         </div>
       </Modal>

@@ -63,6 +63,7 @@ type Manager struct {
 	lookPath    func(string) (string, error)
 	extractFn   func(string) error
 	hashFn      func() string
+	isNonRoot   func() bool
 
 	mu          sync.Mutex
 	jobRunning  bool
@@ -80,6 +81,11 @@ type Options struct {
 	LookPath    func(string) (string, error)
 	ExtractFn   func(string) error
 	HashFn      func() string
+	IsNonRoot   func() bool
+}
+
+func defaultIsNonRoot() bool {
+	return runtime.GOOS == "linux" && os.Geteuid() != 0
 }
 
 func NewManager(opts Options) *Manager {
@@ -111,6 +117,10 @@ func NewManager(opts Options) *Manager {
 	if hf == nil {
 		hf = botbundle.BundleHash
 	}
+	nonRoot := opts.IsNonRoot
+	if nonRoot == nil {
+		nonRoot = defaultIsNonRoot
+	}
 	return &Manager{
 		installDir:  filepath.Clean(dir),
 		serviceName: svc,
@@ -119,6 +129,7 @@ func NewManager(opts Options) *Manager {
 		lookPath:    lp,
 		extractFn:   ext,
 		hashFn:      hf,
+		isNonRoot:   nonRoot,
 	}
 }
 
@@ -156,6 +167,8 @@ type RuntimeStatusFile struct {
 type StatusReport struct {
 	State               string        `json:"state"`
 	Installed           bool          `json:"installed"`
+	NeedsInstall        bool          `json:"needs_install"`
+	UnitInstalled       bool          `json:"unit_installed"`
 	SystemdAvailable    bool          `json:"systemd_available"`
 	SystemdNotice       string        `json:"systemd_notice,omitempty"`
 	PID                 int           `json:"pid"`
@@ -433,9 +446,23 @@ func (m *Manager) SystemdAvailable(ctx context.Context) bool {
 	return txt == "running" || txt == "degraded" || txt == "starting"
 }
 
-func (m *Manager) Installed() bool {
+func (m *Manager) hasMainPy() bool {
 	_, err := os.Stat(filepath.Join(m.installDir, "main.py"))
 	return err == nil
+}
+
+func (m *Manager) hasVenvPython() bool {
+	_, err := os.Stat(filepath.Join(m.installDir, ".venv", "bin", "python"))
+	return err == nil
+}
+
+func (m *Manager) hasServiceUnit() bool {
+	_, err := os.Stat(m.serviceFile)
+	return err == nil
+}
+
+func (m *Manager) Installed() bool {
+	return m.hasMainPy() && m.hasVenvPython() && m.hasServiceUnit()
 }
 
 func (m *Manager) InstalledBundleHash() string {
@@ -502,7 +529,10 @@ func (m *Manager) systemdServiceInfo(ctx context.Context) (state string, pid int
 
 func (m *Manager) Status(ctx context.Context) StatusReport {
 	latestHash := m.hashFn()
-	installed := m.Installed()
+	hasMain := m.hasMainPy()
+	hasVenv := m.hasVenvPython()
+	hasUnit := m.hasServiceUnit()
+	installed := hasMain && hasVenv && hasUnit
 	installedHash := m.InstalledBundleHash()
 	systemdOK := m.SystemdAvailable(ctx)
 
@@ -556,6 +586,10 @@ func (m *Manager) Status(ctx context.Context) StatusReport {
 		} else {
 			state = "inactive"
 		}
+	} else if jobError != "" {
+		state = "failed"
+	} else if hasMain || hasVenv {
+		state = "incomplete"
 	}
 
 	notice := ""
@@ -566,6 +600,8 @@ func (m *Manager) Status(ctx context.Context) StatusReport {
 	return StatusReport{
 		State:               state,
 		Installed:           installed,
+		NeedsInstall:        !installed,
+		UnitInstalled:       hasUnit,
 		SystemdAvailable:    systemdOK,
 		SystemdNotice:       notice,
 		PID:                 pid,
@@ -596,7 +632,7 @@ func (m *Manager) Status(ctx context.Context) StatusReport {
 }
 
 func (m *Manager) runSystemctlPrivileged(ctx context.Context, args ...string) ([]byte, error) {
-	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
+	if m.isNonRoot() {
 		bin := "systemctl"
 		if resolved, err := m.lookPath("systemctl"); err == nil {
 			bin = resolved
@@ -607,24 +643,56 @@ func (m *Manager) runSystemctlPrivileged(ctx context.Context, args ...string) ([
 	return m.runner(ctx, "", "systemctl", args...)
 }
 
+var pyMinorVersionPattern = regexp.MustCompile(`^3\.[0-9]+$`)
+
+func (m *Manager) detectPythonMinorVersion(ctx context.Context) string {
+	out, err := m.runner(ctx, "", "python3", "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
+	if err != nil {
+		return ""
+	}
+	ver := strings.TrimSpace(string(out))
+	if pyMinorVersionPattern.MatchString(ver) {
+		return ver
+	}
+	return ""
+}
+
 func (m *Manager) ensurePythonToolchain(ctx context.Context) error {
-	m.setStep("Checking Python 3 toolchain")
+	m.setStep("Checking Python 3 toolchain (venv & ensurepip)")
 	_, pyErr := m.lookPath("python3")
-	venvCheckOut, venvErr := m.runner(ctx, "", "python3", "-m", "venv", "--help")
-	_ = venvCheckOut
-	if pyErr == nil && venvErr == nil {
-		m.appendLog("Python 3 and venv module are ready")
+	var ensureErr error
+	if pyErr == nil {
+		_, ensureErr = m.runner(ctx, "", "python3", "-c", "import venv, ensurepip")
+	}
+	if pyErr == nil && ensureErr == nil {
+		m.appendLog("Python 3, venv, and ensurepip modules are ready")
 		return nil
 	}
-	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
-		return errors.New("python3 / python3-venv is missing and mixgate is running as non-root; run 'mix' as root to install python3 and python3-venv prerequisites")
+	if m.isNonRoot() {
+		pyMinor := ""
+		if pyErr == nil {
+			pyMinor = m.detectPythonMinorVersion(ctx)
+		}
+		if pyMinor != "" {
+			return fmt.Errorf("python3-venv / ensurepip is missing (Python %s) and mixgate is running as non-root; run as root: apt-get update && apt-get install -y python3-venv python%s-venv python3-pip", pyMinor, pyMinor)
+		}
+		return errors.New("python3-venv / ensurepip is missing and mixgate is running as non-root; run as root: apt-get update && apt-get install -y python3-venv python3-pip")
 	}
 
 	m.setStep("Installing python3, python3-venv, and python3-pip")
 	if _, err := m.lookPath("apt-get"); err == nil {
 		_, _ = m.runner(ctx, "", "apt-get", "update", "-y")
-		if out, err := m.runner(ctx, "", "apt-get", "install", "-y", "python3", "python3-venv", "python3-pip"); err != nil {
-			return fmt.Errorf("apt-get install python3 failed: %w (%s)", err, RedactLogs(string(out)))
+		aptArgs := []string{"install", "-y", "python3", "python3-venv", "python3-pip"}
+		if pyErr == nil {
+			if pyMinor := m.detectPythonMinorVersion(ctx); pyMinor != "" {
+				aptArgs = []string{"install", "-y", "python3", "python3-venv", "python" + pyMinor + "-venv", "python3-pip"}
+			}
+		}
+		if out, err := m.runner(ctx, "", "apt-get", aptArgs...); err != nil {
+			return fmt.Errorf("apt-get install python3-venv failed: %w (%s)", err, RedactLogs(string(out)))
+		}
+		if out, err := m.runner(ctx, "", "python3", "-c", "import venv, ensurepip"); err != nil {
+			return fmt.Errorf("python3 ensurepip still unavailable after install: %w (%s)", err, RedactLogs(string(out)))
 		}
 		return nil
 	}
@@ -649,14 +717,17 @@ func (m *Manager) ensurePythonToolchain(ctx context.Context) error {
 	return errors.New("python3 / python3-venv is missing and no supported package manager (apt-get/dnf/yum/apk) was found")
 }
 
-func (m *Manager) writeUnitFile() error {
-	unit := fmt.Sprintf(`[Unit]
+func (m *Manager) renderUnitFile() string {
+	return fmt.Sprintf(`[Unit]
 Description=MixGate Sales Bot
 After=network-online.target
 Wants=network-online.target
+ConditionPathExists=%s
 
 [Service]
 Type=simple
+User=mixgate
+Group=mixgate
 WorkingDirectory=%s
 EnvironmentFile=%s
 ExecStart=%s %s
@@ -667,15 +738,38 @@ Environment=PYTHONUNBUFFERED=1
 [Install]
 WantedBy=multi-user.target
 `,
+		filepath.Join(m.installDir, "main.py"),
 		m.installDir,
 		filepath.Join(m.installDir, EnvFilename),
 		filepath.Join(m.installDir, ".venv", "bin", "python"),
 		filepath.Join(m.installDir, "main.py"),
 	)
-	if err := os.MkdirAll(filepath.Dir(m.serviceFile), 0o755); err != nil {
-		return err
+}
+
+func (m *Manager) ensureUnitFile() (bool, error) {
+	desired := m.renderUnitFile()
+	if existing, err := os.ReadFile(m.serviceFile); err == nil {
+		normExisting := strings.TrimSpace(strings.ReplaceAll(string(existing), "\r\n", "\n"))
+		normDesired := strings.TrimSpace(strings.ReplaceAll(desired, "\r\n", "\n"))
+		if normExisting == normDesired {
+			return false, nil
+		}
+		if m.isNonRoot() {
+			return false, fmt.Errorf("systemd unit %s exists with outdated configuration and mixgate is running as non-root; run 'mix' as root to refresh %s.service", m.serviceFile, m.serviceName)
+		}
+	} else if !os.IsNotExist(err) {
+		return false, err
+	} else if m.isNonRoot() {
+		return false, fmt.Errorf("systemd unit %s is missing and mixgate is running as non-root; run 'mix' as root to initialize %s.service", m.serviceFile, m.serviceName)
 	}
-	return os.WriteFile(m.serviceFile, []byte(unit), 0o644)
+
+	if err := os.MkdirAll(filepath.Dir(m.serviceFile), 0o755); err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(m.serviceFile, []byte(desired), 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (m *Manager) writeVersionMarker() error {
@@ -709,6 +803,14 @@ func (m *Manager) runInstallJob(cfg InstallConfig) {
 		return
 	}
 
+	if m.SystemdAvailable(ctx) && m.isNonRoot() {
+		if _, err := m.ensureUnitFile(); err != nil {
+			jobErr = err
+			m.appendLog("ERROR: " + err.Error())
+			return
+		}
+	}
+
 	m.setStep("Extracting bundled bot files into " + m.installDir)
 	if err := m.extractFn(m.installDir); err != nil {
 		jobErr = fmt.Errorf("extract bot bundle: %w", err)
@@ -718,13 +820,25 @@ func (m *Manager) runInstallJob(cfg InstallConfig) {
 
 	m.setStep("Creating Python virtual environment")
 	venvDir := filepath.Join(m.installDir, ".venv")
+	if err := os.RemoveAll(venvDir); err != nil {
+		jobErr = fmt.Errorf("clean stale venv failed: %w", err)
+		m.appendLog("ERROR: " + jobErr.Error())
+		return
+	}
 	if out, err := m.runner(ctx, m.installDir, "python3", "-m", "venv", venvDir); err != nil {
+		_ = os.RemoveAll(venvDir)
 		jobErr = fmt.Errorf("create venv failed: %w (%s)", err, RedactLogs(string(out)))
 		m.appendLog("ERROR: " + jobErr.Error())
 		return
 	}
 
 	pipBin := filepath.Join(venvDir, "bin", "pip")
+	if _, err := os.Stat(pipBin); err != nil {
+		_ = os.RemoveAll(venvDir)
+		jobErr = fmt.Errorf("python virtual environment is missing pip (%s); install python3-venv as root: apt-get update && apt-get install -y python3-venv python3-pip", pipBin)
+		m.appendLog("ERROR: " + jobErr.Error())
+		return
+	}
 	m.setStep("Upgrading pip and installing Python requirements")
 	_, _ = m.runner(ctx, m.installDir, pipBin, "install", "--upgrade", "pip")
 	reqFile := filepath.Join(m.installDir, "requirements.txt")
@@ -748,15 +862,20 @@ func (m *Manager) runInstallJob(cfg InstallConfig) {
 
 	if m.SystemdAvailable(ctx) {
 		m.setStep("Configuring and starting " + m.serviceName + ".service")
-		if err := m.writeUnitFile(); err != nil {
-			jobErr = fmt.Errorf("write systemd unit failed: %w", err)
+		unitChanged, err := m.ensureUnitFile()
+		if err != nil {
+			jobErr = fmt.Errorf("systemd unit check failed: %w", err)
 			m.appendLog("ERROR: " + jobErr.Error())
 			return
 		}
-		if out, err := m.runSystemctlPrivileged(ctx, "daemon-reload"); err != nil {
-			jobErr = fmt.Errorf("systemctl daemon-reload failed: %w (%s)", err, RedactLogs(string(out)))
-			m.appendLog("ERROR: " + jobErr.Error())
-			return
+		if unitChanged {
+			if out, err := m.runSystemctlPrivileged(ctx, "daemon-reload"); err != nil {
+				jobErr = fmt.Errorf("systemctl daemon-reload failed: %w (%s)", err, RedactLogs(string(out)))
+				m.appendLog("ERROR: " + jobErr.Error())
+				return
+			}
+		} else {
+			m.appendLog("Pre-installed " + m.serviceName + ".service verified")
 		}
 		if out, err := m.runSystemctlPrivileged(ctx, "enable", m.serviceName); err != nil {
 			jobErr = fmt.Errorf("systemctl enable failed: %w (%s)", err, RedactLogs(string(out)))
@@ -873,6 +992,9 @@ func (m *Manager) ServiceAction(ctx context.Context, action string) error {
 		if !m.SystemdAvailable(ctx) {
 			return ErrNoSystemd
 		}
+		if (action == "start" || action == "restart") && !m.hasServiceUnit() {
+			return fmt.Errorf("systemd unit %s is missing; run bot installation first", m.serviceFile)
+		}
 		if out, err := m.runSystemctlPrivileged(ctx, action, m.serviceName); err != nil {
 			return fmt.Errorf("systemctl %s failed: %w (%s)", action, err, RedactLogs(string(out)))
 		}
@@ -903,7 +1025,22 @@ func (m *Manager) Uninstall(ctx context.Context, keepData bool) error {
 	}
 
 	if !keepData {
-		return os.RemoveAll(m.installDir)
+		if err := os.RemoveAll(m.installDir); err == nil {
+			return nil
+		}
+		entries, readErr := os.ReadDir(m.installDir)
+		if readErr != nil {
+			if os.IsNotExist(readErr) {
+				return nil
+			}
+			return readErr
+		}
+		for _, entry := range entries {
+			if err := os.RemoveAll(filepath.Join(m.installDir, entry.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
 	entries, err := os.ReadDir(m.installDir)

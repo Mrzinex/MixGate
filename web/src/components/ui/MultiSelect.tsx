@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Plus, X } from '@phosphor-icons/react';
 import { cn } from '../../lib/utils';
 
 interface MultiSelectProps {
@@ -28,13 +28,13 @@ export function MultiSelect({ values, onChange, options, className }: MultiSelec
             type="button"
             onClick={() => toggle(opt.value)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+              'inline-flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors',
               active
-                ? 'border-accent/40 bg-accent/10 text-ink'
-                : 'border-hairline bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
+                ? 'border-accent/45 bg-accent/12 text-ink'
+                : 'border-[var(--border-sharp)] bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
             )}
           >
-            {active && <Check className="h-3 w-3 text-accent" />}
+            {active && <Check size={12} weight="bold" className="text-accent" />}
             <span>{opt.label}</span>
           </button>
         );
@@ -94,7 +94,7 @@ export function TagChips({
   return (
     <div
       className={cn(
-        'rounded-lg border border-hairline bg-inset p-1.5 transition-colors hover:border-hairlineHover focus-within:border-accent focus-within:ring-1 focus-within:ring-accent',
+        'mg-sharp rounded-[4px] bg-inset p-1.5 transition-colors hover:border-hairlineHover focus-within:border-accent focus-within:ring-1 focus-within:ring-accent',
         className,
       )}
     >
@@ -103,7 +103,7 @@ export function TagChips({
           <span
             key={tag}
             dir={dir}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-xs text-ink"
+            className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--border-sharp)] bg-subtle px-2 py-0.5 font-mono text-xs text-ink"
           >
             <span>{tag}</span>
             <button
@@ -111,7 +111,7 @@ export function TagChips({
               onClick={() => onChange(values.filter((v) => v !== tag))}
               className="text-inkMuted hover:text-ink"
             >
-              <X className="h-3 w-3" />
+              <X size={12} weight="bold" />
             </button>
           </span>
         ))}
@@ -130,9 +130,9 @@ export function TagChips({
             type="button"
             disabled={!draft.trim()}
             onClick={commitDraft}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-hairline bg-surface px-1.5 py-0.5 text-[11px] font-medium text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+            className="mg-sharp inline-flex shrink-0 items-center gap-1 rounded-[3px] bg-surface px-1.5 py-0.5 text-[11px] font-medium text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Plus className="h-3 w-3" />
+            <Plus size={12} weight="bold" />
           </button>
         </div>
       </div>

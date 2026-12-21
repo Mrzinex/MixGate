@@ -2,24 +2,24 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
-  AlertTriangle,
+  ArrowCounterClockwise,
+  ArrowsClockwise,
   Check,
   Copy,
   Globe,
-  KeyRound,
-  Layers,
-  Pencil,
-  PlugZap,
+  HardDrives,
+  Key,
+  PencilSimple,
+  PlugsConnected,
   Plus,
   Power,
   QrCode,
-  RefreshCw,
-  RotateCcw,
-  Server,
-  Shield,
-  Trash2,
+  ShieldCheck,
+  Stack,
+  Trash,
   Users,
-} from 'lucide-react';
+  Warning,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -433,7 +433,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-ink">{t.nodes.connectedPanels}</h2>
           <Button size="sm" onClick={openCreatePanelModal}>
-            <Plus className="h-3.5 w-3.5" />
+            <Plus size={14} weight="bold" />
             {t.nodes.addNodePanel}
           </Button>
         </div>
@@ -449,13 +449,11 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${
-                          is3xui
-                            ? 'border-teal-500/30 bg-teal-500/10 text-teal-600 dark:text-teal-400'
-                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] ${
+                          is3xui ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok'
                         }`}
                       >
-                        {is3xui ? <Globe className="h-4 w-4" /> : <Server className="h-4 w-4" />}
+                        {is3xui ? <Globe size={18} weight="duotone" /> : <HardDrives size={18} weight="duotone" />}
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -476,7 +474,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                     {panelStatusBadge(panel.status)}
                   </div>
 
-                  <div className="mt-3.5 grid grid-cols-4 gap-2 rounded-md border border-hairline bg-subtle p-2.5 text-xs">
+                  <div className="mg-sharp mt-3.5 grid grid-cols-4 gap-2 p-2.5 text-xs">
                     <div>
                       <div className="text-inkMuted">{t.info.cpu}</div>
                       <div dir="ltr" className="font-mono font-semibold text-ink">
@@ -491,7 +489,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                     </div>
                     <div>
                       <div className="text-inkMuted">{t.nodes.onlineClients}</div>
-                      <div dir="ltr" className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                      <div dir="ltr" className="font-mono font-semibold text-ok">
                         {panel.online_clients}
                       </div>
                     </div>
@@ -504,8 +502,8 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                   </div>
 
                   {panel.last_error && (
-                    <div className="mt-2.5 flex items-start gap-2 rounded-md border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-400">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <div className="mg-sharp mt-2.5 flex items-start gap-2 border-bad/30 bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad">
+                      <Warning size={14} weight="fill" className="mt-0.5 shrink-0" />
                       <span dir="ltr" className="break-all font-mono">
                         {panel.last_error}
                       </span>
@@ -534,7 +532,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                       disabled={testPanelMutation.isPending}
                       onClick={() => testPanelMutation.mutate(panel.id)}
                     >
-                      <PlugZap className="h-3.5 w-3.5" />
+                      <PlugsConnected size={14} weight="bold" />
                       {t.nodes.testConnection}
                     </Button>
                     <Button
@@ -546,11 +544,11 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                         setAddRemoteClientOpen(false);
                       }}
                     >
-                      <Layers className="h-3.5 w-3.5" />
+                      <Stack size={14} weight="bold" />
                       {t.nodes.exploreManage}
                     </Button>
                     <Button size="sm" variant="secondary" onClick={() => openEditPanelModal(panel)}>
-                      <Pencil className="h-3.5 w-3.5" />
+                      <PencilSimple size={14} weight="bold" />
                     </Button>
                     <Button
                       size="sm"
@@ -561,7 +559,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                         }
                       }}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash size={14} weight="bold" />
                     </Button>
                   </div>
                 </Card>
@@ -575,7 +573,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
         <div className="space-y-3 border-t border-hairline pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-emerald-500" />
+              <Key size={16} weight="duotone" className="text-accent" />
               <h2 className="text-sm font-semibold text-ink">{t.nodes.incomingFedKeys}</h2>
             </div>
             <Button
@@ -591,7 +589,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                 setFedModalOpen(true);
               }}
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={14} weight="bold" />
               {t.nodes.generateFedKey}
             </Button>
           </div>
@@ -599,10 +597,10 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
           {fedKeys.length === 0 ? (
             <Card className="p-6 text-center text-xs text-inkMuted">{t.nodes.noFedKeys}</Card>
           ) : (
-            <Card className="overflow-x-auto">
+            <div className="mg-sharp overflow-x-auto">
               <table className="w-full text-start text-xs">
                 <thead>
-                  <tr className="border-b border-hairline bg-subtle text-inkMuted">
+                  <tr className="border-b border-[var(--border-sharp)] bg-inset text-inkMuted">
                     <th className="px-3.5 py-2.5 text-start font-medium">{t.nodes.fedKeyName}</th>
                     <th className="px-3.5 py-2.5 text-start font-medium">{t.nodes.fedKeyPrefix}</th>
                     <th className="px-3.5 py-2.5 text-start font-medium">{t.nodes.permissionLevel}</th>
@@ -616,7 +614,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                   {fedKeys.map((fk) => (
                     <tr key={fk.id} className="hover:bg-subtle/50">
                       <td className="px-3.5 py-2.5 font-medium text-ink">{fk.name}</td>
-                      <td dir="ltr" className="px-3.5 py-2.5 font-mono text-emerald-600 dark:text-emerald-400">
+                      <td dir="ltr" className="px-3.5 py-2.5 font-mono text-accent">
                         {fk.key_prefix}...
                       </td>
                       <td className="px-3.5 py-2.5">{permBadge(fk.permission_level)}</td>
@@ -646,7 +644,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                               }
                             }}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="bold" />
                           </Button>
                         </div>
                       </td>
@@ -654,7 +652,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                   ))}
                 </tbody>
               </table>
-            </Card>
+            </div>
           )}
         </div>
       )}
@@ -673,7 +671,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
               disabled={!pBaseUrl.trim() || testDraftMutation.isPending}
               onClick={() => testDraftMutation.mutate()}
             >
-              <PlugZap className="h-3.5 w-3.5" />
+              <PlugsConnected size={14} weight="bold" />
               {testDraftMutation.isPending ? t.nodes.testing : t.nodes.testConnection}
             </Button>
             <div className="flex items-center gap-2">
@@ -938,9 +936,9 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
       >
         {fkRawToken ? (
           <div className="space-y-3">
-            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+            <div className="mg-sharp border-warn/30 bg-warn/10 p-3 text-xs text-warn">
               <div className="flex items-center gap-1.5 font-semibold">
-                <Shield className="h-4 w-4" />
+                <ShieldCheck size={16} weight="duotone" />
                 {t.nodes.fedKeyCreatedNotice}
               </div>
             </div>
@@ -948,9 +946,9 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
               <Input dir="ltr" readOnly value={fkRawToken} className="font-mono text-xs" />
               <Button size="sm" variant="secondary" onClick={() => handleCopy('fedkey', fkRawToken)}>
                 {copiedKey === 'fedkey' ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <Check size={14} weight="bold" className="text-ok" />
                 ) : (
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy size={14} weight="bold" />
                 )}
               </Button>
             </div>
@@ -1044,12 +1042,12 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                   {
                     id: 'inbounds',
                     label: `${t.nodes.remoteInbounds} (${remoteInbounds.length})`,
-                    icon: <Layers className="h-3.5 w-3.5" />,
+                    icon: <Stack size={14} weight="duotone" />,
                   },
                   {
                     id: 'clients',
                     label: `${t.nodes.remoteClients} (${remoteClients.length})`,
-                    icon: <Users className="h-3.5 w-3.5" />,
+                    icon: <Users size={14} weight="duotone" />,
                   },
                 ]}
               />
@@ -1062,7 +1060,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                     remoteClientsQuery.refetch();
                   }}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <ArrowsClockwise size={14} weight="bold" />
                 </Button>
                 {explorerPanel.permission_level !== 'read_only' && (
                   <Button
@@ -1079,7 +1077,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                       setAddRemoteClientOpen((v) => !v);
                     }}
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus size={14} weight="bold" />
                     {t.nodes.addRemoteClient}
                   </Button>
                 )}
@@ -1164,10 +1162,10 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                 ) : remoteInbounds.length === 0 ? (
                   <div className="py-8 text-center text-xs text-inkMuted">{t.noData}</div>
                 ) : (
-                  <div className="overflow-x-auto rounded-md border border-hairline">
+                  <div className="mg-sharp overflow-x-auto">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-hairline bg-subtle text-inkMuted">
+                        <tr className="border-b border-[var(--border-sharp)] bg-inset text-inkMuted">
                           <th className="px-3 py-2 text-start font-medium">ID</th>
                           <th className="px-3 py-2 text-start font-medium">{t.inbounds.tag}</th>
                           <th className="px-3 py-2 text-start font-medium">{t.nodes.protocol}</th>
@@ -1211,10 +1209,10 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                 ) : remoteClients.length === 0 ? (
                   <div className="py-8 text-center text-xs text-inkMuted">{t.noData}</div>
                 ) : (
-                  <div className="overflow-x-auto rounded-md border border-hairline">
+                  <div className="mg-sharp overflow-x-auto">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-hairline bg-subtle text-inkMuted">
+                        <tr className="border-b border-[var(--border-sharp)] bg-inset text-inkMuted">
                           <th className="px-3 py-2 text-start font-medium">{t.clients.emailOrName}</th>
                           <th className="px-3 py-2 text-start font-medium">{t.inbounds.tag}</th>
                           <th className="px-3 py-2 text-start font-medium">{t.clients.traffic}</th>
@@ -1251,7 +1249,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                                   title={t.nodes.shareLinks}
                                   onClick={() => handleExportRemoteClient(c)}
                                 >
-                                  <QrCode className="h-3.5 w-3.5" />
+                                  <QrCode size={14} weight="bold" />
                                 </Button>
                                 {explorerPanel.permission_level !== 'read_only' && (
                                   <>
@@ -1260,7 +1258,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                                       variant="secondary"
                                       onClick={() => toggleRemoteClientMutation.mutate(c)}
                                     >
-                                      <Power className="h-3.5 w-3.5" />
+                                      <Power size={14} weight="bold" />
                                     </Button>
                                     <Button
                                       size="sm"
@@ -1268,7 +1266,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                                       title={t.nodes.resetTraffic}
                                       onClick={() => resetRemoteTrafficMutation.mutate(c)}
                                     >
-                                      <RotateCcw className="h-3.5 w-3.5" />
+                                      <ArrowCounterClockwise size={14} weight="bold" />
                                     </Button>
                                     <Button
                                       size="sm"
@@ -1279,7 +1277,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                                         }
                                       }}
                                     >
-                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <Trash size={14} weight="bold" />
                                     </Button>
                                   </>
                                 )}
@@ -1332,9 +1330,9 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                       onClick={() => handleCopy(`uri-${idx}`, uri)}
                     >
                       {copiedKey === `uri-${idx}` ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check size={14} weight="bold" className="text-ok" />
                       ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy size={14} weight="bold" />
                       )}
                       {copiedKey === `uri-${idx}` ? t.copied : t.copy}
                     </Button>

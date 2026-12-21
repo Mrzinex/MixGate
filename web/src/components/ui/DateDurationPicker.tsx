@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarBlank, CaretLeft, CaretRight, X } from '@phosphor-icons/react';
 import { cn } from '../../lib/utils';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -58,8 +58,7 @@ export function DateDurationPicker({
   showPresets = true,
   className,
 }: DateDurationPickerProps) {
-  const { lang } = useI18n();
-  const isFa = lang === 'fa';
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -123,8 +122,6 @@ export function DateDurationPicker({
     }
   };
 
-  const unlimitedLabel = isFa ? 'نامحدود' : 'Unlimited';
-
   return (
     <div ref={rootRef} className={cn('relative space-y-1.5', className)}>
       {showPresets && (
@@ -134,13 +131,13 @@ export function DateDurationPicker({
             disabled={disabled}
             onClick={() => onChange('')}
             className={cn(
-              'rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors',
+              'rounded-[3px] border px-2 py-0.5 text-[11px] font-medium transition-colors',
               !value
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                : 'border-hairline bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
+                ? 'border-accent bg-accent/15 text-accent'
+                : 'border-[var(--border-sharp)] bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
             )}
           >
-            {unlimitedLabel}
+            {t.unlimited}
           </button>
           {PRESET_DAYS.map((d) => {
             const isActive = activeDiff === d;
@@ -152,10 +149,10 @@ export function DateDurationPicker({
                 onClick={() => onChange(addDaysFromToday(d))}
                 dir="ltr"
                 className={cn(
-                  'rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors',
+                  'rounded-[3px] border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors',
                   isActive
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'border-hairline bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
+                    ? 'border-accent bg-accent/15 text-accent'
+                    : 'border-[var(--border-sharp)] bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
                 )}
               >
                 +{d}d
@@ -171,11 +168,11 @@ export function DateDurationPicker({
           disabled={disabled}
           onClick={() => !disabled && setOpen((o) => !o)}
           className={cn(
-            'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-hairline bg-inset px-3 text-[13px] transition-colors hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-50',
+            'mg-sharp flex h-9 w-full items-center justify-between gap-2 rounded-[4px] bg-inset px-3 text-[13px] transition-colors hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           <span className="flex items-center gap-2 truncate">
-            <Calendar className="h-3.5 w-3.5 shrink-0 text-inkMuted" />
+            <CalendarBlank size={14} weight="duotone" className="shrink-0 text-inkMuted" />
             {value ? (
               <span dir="ltr" className="font-mono text-xs text-ink">
                 {value}
@@ -186,7 +183,7 @@ export function DateDurationPicker({
                 )}
               </span>
             ) : (
-              <span className="text-xs text-inkMuted">{placeholder ?? unlimitedLabel}</span>
+              <span className="text-xs text-inkMuted">{placeholder ?? t.unlimited}</span>
             )}
           </span>
           {value && !disabled && (
@@ -199,7 +196,7 @@ export function DateDurationPicker({
               }}
               className="rounded p-0.5 text-inkMuted hover:bg-panel hover:text-ink"
             >
-              <X className="h-3 w-3" />
+              <X size={12} weight="bold" />
             </span>
           )}
         </button>
@@ -208,15 +205,15 @@ export function DateDurationPicker({
       {open && !disabled && (
         <div
           dir="ltr"
-          className="glass-modal absolute start-0 z-50 mt-1 w-64 rounded-xl p-3"
+          className="mg-glass absolute start-0 z-50 mt-1.5 w-64 rounded-[18px] p-3"
         >
           <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
               onClick={prevMonth}
-              className="rounded p-1 text-inkMuted hover:bg-subtle hover:text-ink"
+              className="rounded-[6px] p-1 text-inkMuted hover:bg-subtle hover:text-ink"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <CaretLeft size={14} weight="bold" />
             </button>
             <div className="text-xs font-semibold text-ink">
               {MONTHS_EN[viewMonth]} {viewYear}
@@ -224,9 +221,9 @@ export function DateDurationPicker({
             <button
               type="button"
               onClick={nextMonth}
-              className="rounded p-1 text-inkMuted hover:bg-subtle hover:text-ink"
+              className="rounded-[6px] p-1 text-inkMuted hover:bg-subtle hover:text-ink"
             >
-              <ChevronRight className="h-4 w-4" />
+              <CaretRight size={14} weight="bold" />
             </button>
           </div>
 
@@ -255,7 +252,7 @@ export function DateDurationPicker({
                     setOpen(false);
                   }}
                   className={cn(
-                    'flex h-7 w-7 items-center justify-center rounded-md font-mono text-xs transition-colors',
+                    'flex h-7 w-7 items-center justify-center rounded-[5px] font-mono text-xs transition-colors',
                     isSelected
                       ? 'bg-accent font-semibold text-accentFg'
                       : isToday
@@ -278,7 +275,7 @@ export function DateDurationPicker({
               }}
               className="text-[11px] font-medium text-inkMuted hover:text-ink"
             >
-              {unlimitedLabel}
+              {t.unlimited}
             </button>
             <button
               type="button"
@@ -286,9 +283,9 @@ export function DateDurationPicker({
                 onChange(todayISO);
                 setOpen(false);
               }}
-              className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+              className="text-[11px] font-medium text-accent hover:underline"
             >
-              {isFa ? 'امروز' : 'Today'}
+              {t.today}
             </button>
           </div>
         </div>

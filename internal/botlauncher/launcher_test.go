@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -97,8 +99,15 @@ func TestRedactLogs(t *testing.T) {
 
 func TestConcurrencyLockAndUpdatePreservesEnvAndData(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "mixgate-bot")
+	unitFile := filepath.Join(t.TempDir(), "mixgate-bot.service")
 	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
 		t.Fatalf("mkdir data: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".venv", "bin"), 0o755); err != nil {
+		t.Fatalf("mkdir .venv/bin: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".venv", "bin", "python"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write .venv/bin/python: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.py"), []byte("v1"), 0o644); err != nil {
 		t.Fatalf("write main.py: %v", err)
@@ -109,11 +118,15 @@ func TestConcurrencyLockAndUpdatePreservesEnvAndData(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "data", "users.json"), []byte(`{"u1":1}`), 0o644); err != nil {
 		t.Fatalf("write users.json: %v", err)
 	}
+	if err := os.WriteFile(unitFile, []byte("[Unit]\nDescription=MixGate Sales Bot\n"), 0o644); err != nil {
+		t.Fatalf("write unit file: %v", err)
+	}
 
 	gate := make(chan struct{})
 	mgr := NewManager(Options{
 		InstallDir:  dir,
-		ServiceFile: filepath.Join(t.TempDir(), "mixgate-bot.service"),
+		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return false },
 		LookPath: func(name string) (string, error) {
 			return "/usr/bin/" + name, nil
 		},
@@ -177,5 +190,254 @@ func TestConcurrencyLockAndUpdatePreservesEnvAndData(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("expected install dir removed when keepData=false")
+	}
+}
+
+func waitJobDone(t *testing.T, mgr *Manager) StatusReport {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		st := mgr.Status(context.Background())
+		if !st.JobRunning {
+			return st
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for botlauncher job to finish")
+	return StatusReport{}
+}
+
+func TestMissingEnsurepipFailsFastNonRootAndNotInstalled(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mixgate-bot")
+	unitFile := filepath.Join(t.TempDir(), "mixgate-bot.service")
+	var extracted atomic.Bool
+
+	mgr := NewManager(Options{
+		InstallDir:  dir,
+		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return true },
+		LookPath:    func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		Runner: func(ctx context.Context, workdir string, name string, args ...string) ([]byte, error) {
+			if name == "systemctl" && len(args) > 0 && args[0] == "is-system-running" {
+				return []byte("running"), nil
+			}
+			if name == "python3" && len(args) >= 2 && args[0] == "-c" && strings.Contains(args[1], "ensurepip") {
+				return []byte("ModuleNotFoundError: No module named 'ensurepip'"), errors.New("exit status 1")
+			}
+			if name == "python3" && len(args) >= 2 && args[0] == "-c" && strings.Contains(args[1], "version_info") {
+				return []byte("3.10\n"), nil
+			}
+			return []byte("ok"), nil
+		},
+		ExtractFn: func(dest string) error {
+			extracted.Store(true)
+			return os.WriteFile(filepath.Join(dest, "main.py"), []byte("print('ok')"), 0o644)
+		},
+		HashFn: func() string { return "hash1" },
+	})
+
+	err := mgr.StartInstall(InstallConfig{
+		BotToken:      "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456",
+		AdminIDs:      "987654321",
+		MixGateURL:    "http://127.0.0.1:8080",
+		MixGateAPIKey: "mgapi_test1234567890",
+		BotLang:       "en",
+	})
+	if err != nil {
+		t.Fatalf("StartInstall returned unexpected sync error: %v", err)
+	}
+
+	st := waitJobDone(t, mgr)
+	if extracted.Load() {
+		t.Fatalf("expected non-root missing ensurepip to fail fast before extracting files")
+	}
+	if st.Installed {
+		t.Fatalf("expected installed=false after ensurepip failure")
+	}
+	if !st.NeedsInstall {
+		t.Fatalf("expected needs_install=true after ensurepip failure")
+	}
+	if st.State != "failed" {
+		t.Fatalf("expected state=failed, got %q", st.State)
+	}
+	if !strings.Contains(st.JobError, "apt-get update && apt-get install -y python3-venv python3.10-venv python3-pip") {
+		t.Fatalf("expected actionable root apt-get command in job_error, got %q", st.JobError)
+	}
+	if err := mgr.ServiceAction(context.Background(), "start"); err == nil {
+		t.Fatalf("expected ServiceAction(start) to fail when unit is missing")
+	}
+}
+
+func TestPreExistingUnitAllowsNonRootInstallWithoutRewrite(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mixgate-bot")
+	unitDir := t.TempDir()
+	unitFile := filepath.Join(unitDir, "mixgate-bot.service")
+
+	var cmdMu sync.Mutex
+	var recordedCmds []string
+	mgr := NewManager(Options{
+		InstallDir:  dir,
+		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return true },
+		LookPath:    func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		Runner: func(ctx context.Context, workdir string, name string, args ...string) ([]byte, error) {
+			cmdMu.Lock()
+			recordedCmds = append(recordedCmds, name+" "+strings.Join(args, " "))
+			cmdMu.Unlock()
+			if name == "systemctl" && len(args) > 0 && args[0] == "is-system-running" {
+				return []byte("running"), nil
+			}
+			if name == "systemctl" && len(args) > 0 && args[0] == "show" {
+				return []byte("ActiveState=active\nMainPID=4321\n"), nil
+			}
+			if name == "python3" && len(args) >= 3 && args[0] == "-m" && args[1] == "venv" {
+				venvBin := filepath.Join(args[2], "bin")
+				if err := os.MkdirAll(venvBin, 0o755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(venvBin, "python"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(venvBin, "pip"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					return nil, err
+				}
+				return []byte("ok"), nil
+			}
+			return []byte("ok"), nil
+		},
+		ExtractFn: func(dest string) error {
+			if err := os.MkdirAll(dest, 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dest, "main.py"), []byte("print('ok')\n"), 0o644)
+		},
+		HashFn: func() string { return "hash2" },
+	})
+
+	desiredUnit := mgr.renderUnitFile()
+	if err := os.WriteFile(unitFile, []byte(desiredUnit), 0o444); err != nil {
+		t.Fatalf("write read-only pre-installed unit: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unitFile, 0o644) })
+
+	err := mgr.StartInstall(InstallConfig{
+		BotToken:      "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456",
+		AdminIDs:      "987654321",
+		MixGateURL:    "http://127.0.0.1:8080",
+		MixGateAPIKey: "mgapi_test1234567890",
+		BotLang:       "en",
+	})
+	if err != nil {
+		t.Fatalf("StartInstall failed: %v", err)
+	}
+
+	st := waitJobDone(t, mgr)
+	if st.JobError != "" {
+		t.Fatalf("expected non-root install with pre-existing unit to succeed, got job_error: %q", st.JobError)
+	}
+	if !st.Installed || st.NeedsInstall || !st.UnitInstalled {
+		t.Fatalf("expected installed=true, needs_install=false, unit_installed=true, got %+v", st)
+	}
+	if st.State != "active" {
+		t.Fatalf("expected state=active, got %q", st.State)
+	}
+
+	cmdMu.Lock()
+	cmdsSnapshot := append([]string(nil), recordedCmds...)
+	cmdMu.Unlock()
+
+	sawEnable := false
+	sawRestart := false
+	sawDaemonReload := false
+	for _, cmd := range cmdsSnapshot {
+		if strings.Contains(cmd, "sudo -n /usr/bin/systemctl enable mixgate-bot") {
+			sawEnable = true
+		}
+		if strings.Contains(cmd, "sudo -n /usr/bin/systemctl restart mixgate-bot") {
+			sawRestart = true
+		}
+		if strings.Contains(cmd, "daemon-reload") {
+			sawDaemonReload = true
+		}
+	}
+	if !sawEnable || !sawRestart {
+		t.Fatalf("expected sudo -n systemctl enable and restart calls, got: %v", cmdsSnapshot)
+	}
+	if sawDaemonReload {
+		t.Fatalf("expected daemon-reload to be skipped when pre-existing unit matched, got: %v", cmdsSnapshot)
+	}
+}
+
+func TestStaleBrokenVenvCleanedBeforeRetryAndPartialStateDetected(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mixgate-bot")
+	unitFile := filepath.Join(t.TempDir(), "mixgate-bot.service")
+
+	staleMarker := filepath.Join(dir, ".venv", "stale.marker")
+	if err := os.MkdirAll(filepath.Dir(staleMarker), 0o755); err != nil {
+		t.Fatalf("mkdir stale .venv: %v", err)
+	}
+	if err := os.WriteFile(staleMarker, []byte("broken"), 0o644); err != nil {
+		t.Fatalf("write stale marker: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.py"), []byte("print('partial')\n"), 0o644); err != nil {
+		t.Fatalf("write partial main.py: %v", err)
+	}
+
+	var stalePresentDuringVenvCreate atomic.Bool
+	mgr := NewManager(Options{
+		InstallDir:  dir,
+		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return false },
+		LookPath:    func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		Runner: func(ctx context.Context, workdir string, name string, args ...string) ([]byte, error) {
+			if name == "systemctl" && len(args) > 0 && args[0] == "is-system-running" {
+				return []byte("running"), nil
+			}
+			if name == "python3" && len(args) >= 3 && args[0] == "-m" && args[1] == "venv" {
+				if _, err := os.Stat(staleMarker); err == nil {
+					stalePresentDuringVenvCreate.Store(true)
+				}
+				venvBin := filepath.Join(args[2], "bin")
+				if err := os.MkdirAll(venvBin, 0o755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(venvBin, "python"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(venvBin, "pip"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					return nil, err
+				}
+				return []byte("ok"), nil
+			}
+			return []byte("ok"), nil
+		},
+		ExtractFn: func(dest string) error {
+			return os.WriteFile(filepath.Join(dest, "main.py"), []byte("print('fresh')\n"), 0o644)
+		},
+		HashFn: func() string { return "hash3" },
+	})
+
+	before := mgr.Status(context.Background())
+	if before.Installed || !before.NeedsInstall || before.State != "incomplete" {
+		t.Fatalf("expected partial install to report installed=false, needs_install=true, state=incomplete, got %+v", before)
+	}
+
+	err := mgr.StartInstall(InstallConfig{
+		BotToken:      "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456",
+		AdminIDs:      "987654321",
+		MixGateURL:    "http://127.0.0.1:8080",
+		MixGateAPIKey: "mgapi_test1234567890",
+		BotLang:       "en",
+	})
+	if err != nil {
+		t.Fatalf("StartInstall retry failed: %v", err)
+	}
+
+	after := waitJobDone(t, mgr)
+	if stalePresentDuringVenvCreate.Load() {
+		t.Fatalf("expected stale .venv directory to be removed before running python3 -m venv")
+	}
+	if after.JobError != "" || !after.Installed || after.NeedsInstall {
+		t.Fatalf("expected retry install to succeed cleanly, got %+v", after)
 	}
 }

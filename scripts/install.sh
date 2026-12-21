@@ -14,6 +14,8 @@ CONFIG_ENV_FILE="/etc/mixgate/config.env"
 NODE_CRED_DIR="/etc/mixgate/node_mix"
 SERVICE_FILE="/etc/systemd/system/mixgate.service"
 NODE_SERVICE_FILE="/etc/systemd/system/node_mix.service"
+BOT_DIR="/opt/mixgate-bot"
+BOT_SERVICE_FILE="/etc/systemd/system/mixgate-bot.service"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -344,10 +346,66 @@ EOF
   fi
 }
 
+install_bot_prerequisites() {
+  if command -v python3 >/dev/null 2>&1 && python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
+    return 0
+  fi
+  log_info "Installing Python 3 prerequisites for Telegram Sales Bot..."
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq || true
+    local py_minor=""
+    if command -v python3 >/dev/null 2>&1; then
+      py_minor="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
+    fi
+    if [[ -n "${py_minor}" && "${py_minor}" =~ ^3\.[0-9]+$ ]]; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv "python${py_minor}-venv" python3-pip || \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip || true
+    else
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip || true
+    fi
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q python3 python3-pip || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q python3 python3-pip || true
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache python3 py3-pip || true
+  else
+    log_warn "No supported package manager found to pre-install python3-venv."
+  fi
+}
+
+write_bot_systemd_unit() {
+  mkdir -p "${BOT_DIR}"
+  chown -R mixgate:mixgate "${BOT_DIR}"
+  cat > "${BOT_SERVICE_FILE}" <<EOF
+[Unit]
+Description=MixGate Sales Bot
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=${BOT_DIR}/main.py
+
+[Service]
+Type=simple
+User=mixgate
+Group=mixgate
+WorkingDirectory=${BOT_DIR}
+EnvironmentFile=${BOT_DIR}/.env
+ExecStart=${BOT_DIR}/.venv/bin/python ${BOT_DIR}/main.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chown root:root "${BOT_SERVICE_FILE}"
+  chmod 0644 "${BOT_SERVICE_FILE}"
+}
+
 write_systemd_unit() {
   ensure_mixgate_user
-  mkdir -p /etc/mixgate "${DATA_DIR}" /var/www/mixgate-acme /opt/mixgate-bot
-  chown -R mixgate:mixgate /etc/mixgate "${DATA_DIR}" /var/www/mixgate-acme /opt/mixgate-bot
+  mkdir -p /etc/mixgate "${DATA_DIR}" /var/www/mixgate-acme "${BOT_DIR}"
+  chown -R mixgate:mixgate /etc/mixgate "${DATA_DIR}" /var/www/mixgate-acme "${BOT_DIR}"
   chmod 0750 /etc/mixgate
   chmod 0700 "${DATA_DIR}"
 
@@ -359,6 +417,8 @@ write_systemd_unit() {
   fi
 
   configure_mixgate_sudoers
+  install_bot_prerequisites
+  write_bot_systemd_unit
 
   local public_ip
   public_ip="$(curl -4 -fsSL --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"

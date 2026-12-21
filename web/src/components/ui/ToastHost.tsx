@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '@phosphor-icons/react';
 import { subscribeCopyToast } from '../../lib/clipboard';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -29,9 +29,9 @@ export function ToastHost() {
     <div
       role="status"
       aria-live="polite"
-      className="glass-modal pointer-events-none fixed bottom-4 end-4 z-[100] flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-ink"
+      className="mg-glass pointer-events-none fixed bottom-4 end-4 z-[100] flex items-center gap-2 rounded-[14px] px-3.5 py-2 text-xs font-medium text-ink"
     >
-      <Check className="h-3.5 w-3.5 text-accent" />
+      <Check size={14} weight="bold" className="text-accent" />
       <span>{message}</span>
     </div>
   );

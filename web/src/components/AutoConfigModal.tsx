@@ -2,15 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  CheckCircle2,
+  CheckCircle,
+  CircleNotch,
   Globe,
-  Loader2,
+  Lightning,
+  MagicWand,
   Network,
-  Shield,
-  Sparkles,
-  Wand2,
-  Zap,
-} from 'lucide-react';
+  ShieldCheck,
+  Sparkle,
+  type Icon,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import type {
@@ -29,7 +30,8 @@ interface AutoConfigModalProps {
 }
 
 export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const isRTL = lang === 'fa';
   const queryClient = useQueryClient();
 
   const [step, setStep] = useState<'select' | 'review' | 'done'>('select');
@@ -149,18 +151,18 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Failed to apply configuration'),
   });
 
-  const profiles: { id: AutoConfigProfile; title: string; desc: string; icon: typeof Zap }[] = [
+  const profiles: { id: AutoConfigProfile; title: string; desc: string; icon: Icon }[] = [
     {
       id: 'kernel_wireguard',
       title: t.autoconfig.profKernelWg,
       desc: t.autoconfig.profKernelWgDesc,
-      icon: Zap,
+      icon: Lightning,
     },
     {
       id: 'amneziawg',
       title: t.autoconfig.profAmneziaWg,
       desc: t.autoconfig.profAmneziaWgDesc,
-      icon: Shield,
+      icon: ShieldCheck,
     },
     {
       id: 'vless_reality',
@@ -212,7 +214,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
       <div>
         {step === 'review' && (
           <Button variant="secondary" size="sm" onClick={() => setStep('select')}>
-            <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
+            <ArrowLeft size={14} weight="bold" mirrored={isRTL} />
             {t.autoconfig.backBtn}
           </Button>
         )}
@@ -230,9 +232,9 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
             disabled={!foreignNodeId || analyzeMutation.isPending}
           >
             {analyzeMutation.isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch size={14} weight="bold" className="animate-spin" />
             ) : (
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkle size={14} weight="fill" />
             )}
             {analyzeMutation.isPending ? t.autoconfig.analyzing : t.autoconfig.analyzeBtn}
           </Button>
@@ -240,9 +242,9 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
         {step === 'review' && (
           <Button size="sm" onClick={handleApply} disabled={applyMutation.isPending}>
             {applyMutation.isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch size={14} weight="bold" className="animate-spin" />
             ) : (
-              <Wand2 className="h-3.5 w-3.5" />
+              <MagicWand size={14} weight="duotone" />
             )}
             {applyMutation.isPending ? t.autoconfig.applying : t.autoconfig.applyBtn}
           </Button>
@@ -273,7 +275,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
     >
       <div className="space-y-4">
         {error && (
-          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+          <div className="mg-sharp border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">
             {error}
           </div>
         )}
@@ -313,27 +315,27 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
               </label>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {profiles.map((item) => {
-                  const Icon = item.icon;
+                  const IconCmp = item.icon;
                   const active = profile === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => setProfile(item.id)}
-                      className={`flex items-start gap-3 rounded-xl border p-3.5 text-start transition-all ${
+                      className={`mg-sharp flex items-start gap-3 p-3.5 text-start transition-all ${
                         active
                           ? 'border-accent bg-accent/10'
-                          : 'border-hairline bg-subtle hover:border-hairlineHover'
+                          : 'bg-subtle hover:border-hairlineHover'
                       }`}
                     >
                       <div
-                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] ${
                           active
-                            ? 'border-accent/40 bg-accent/15 text-accent'
-                            : 'border-hairline bg-panel text-inkMuted'
+                            ? 'bg-accent/15 text-accent'
+                            : 'bg-inset text-inkMuted'
                         }`}
                       >
-                        <Icon className="h-4 w-4" />
+                        <IconCmp size={17} weight={active ? 'fill' : 'duotone'} />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-ink">{item.title}</div>
@@ -349,7 +351,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
 
         {step === 'review' && plan && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-xs">
+            <div className="mg-sharp flex flex-wrap items-center justify-between gap-2 border-ok/25 bg-ok/5 px-3 py-2 text-xs">
               <span className="font-medium text-ink">
                 {plan.foreign_node_name}
                 {plan.iran_node_name ? `  ←  ${plan.iran_node_name}` : ''}
@@ -421,7 +423,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
             </div>
 
             {plan.recommended_tunnel && (
-              <div className="rounded-lg border border-hairline bg-subtle p-3.5 space-y-3">
+              <div className="mg-sharp space-y-3 bg-subtle p-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-ink">
                     {t.autoconfig.recommendedTunnel}
@@ -464,10 +466,10 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
               label={t.autoconfig.autoHostSwitch}
             />
 
-            <div className="rounded-md border border-hairline bg-panel p-3 space-y-1.5 text-[11px] text-inkMuted">
+            <div className="mg-sharp space-y-1.5 bg-inset p-3 text-[11px] text-inkMuted">
               {Object.entries(plan.explanations).map(([k, msg]) => (
                 <div key={k} className="flex items-start gap-2">
-                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-ok" />
                   <span>{msg}</span>
                 </div>
               ))}
@@ -477,8 +479,8 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
 
         {step === 'done' && applied && (
           <div className="space-y-4">
-            <div className="flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-700 dark:text-emerald-300">
-              <CheckCircle2 className="h-5 w-5 shrink-0" />
+            <div className="mg-sharp flex items-center gap-3 border-ok/30 bg-ok/10 p-3.5 text-xs text-ok">
+              <CheckCircle size={18} weight="fill" className="shrink-0" />
               <span className="font-medium">{t.autoconfig.appliedSummary}</span>
             </div>
 
@@ -489,7 +491,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
                   {applied.inbounds.map((inb) => (
                     <div
                       key={inb.id}
-                      className="flex items-center justify-between rounded-md border border-hairline bg-subtle px-3 py-2"
+                      className="mg-sharp flex items-center justify-between bg-subtle px-3 py-2"
                     >
                       <span className="font-medium text-ink">{inb.tag}</span>
                       <div dir="ltr" className="flex items-center gap-2 font-mono text-[11px]">
@@ -504,7 +506,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
               {applied.tunnel && (
                 <div>
                   <div className="mb-1 font-semibold text-ink">{t.autoconfig.createdTunnel}</div>
-                  <div className="flex items-center justify-between rounded-md border border-hairline bg-subtle px-3 py-2">
+                  <div className="mg-sharp flex items-center justify-between bg-subtle px-3 py-2">
                     <span className="font-medium text-ink">{applied.tunnel.name}</span>
                     <div dir="ltr" className="flex items-center gap-2 font-mono text-[11px]">
                       <Badge tone="emerald">{applied.tunnel.mode}</Badge>
@@ -523,10 +525,10 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
                     {applied.hosts.map((h) => (
                       <div
                         key={h.id}
-                        className="flex items-center justify-between rounded-md border border-hairline bg-subtle px-3 py-2"
+                        className="mg-sharp flex items-center justify-between bg-subtle px-3 py-2"
                       >
                         <span className="text-ink">{h.remark}</span>
-                        <span dir="ltr" className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                        <span dir="ltr" className="font-mono text-[11px] text-ok">
                           {h.address}:{h.port}
                         </span>
                       </div>

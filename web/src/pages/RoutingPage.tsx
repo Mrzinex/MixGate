@@ -2,19 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  ArrowsClockwise,
   Cloud,
   Cpu,
   GitBranch,
+  HardDrives,
   Info,
-  Pencil,
+  PencilSimple,
   Plus,
-  RefreshCw,
-  Server,
-  ShieldAlert,
   ShieldCheck,
-  Trash2,
+  ShieldWarning,
+  Trash,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import type { Admin, RoutingRule, WARPMode, WhitelistMode } from '../types';
@@ -112,7 +112,8 @@ function defaultRoutingForm(nodeId: string): RoutingFormState {
 }
 
 export function RoutingPage({ currentAdmin }: RoutingPageProps) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
+  const isRTL = dir === 'rtl';
   const queryClient = useQueryClient();
 
   const [nodeFilter, setNodeFilter] = useState<string>('all');
@@ -422,20 +423,20 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
             size="sm"
             onClick={() => queryClient.invalidateQueries({ queryKey: ['routing'] })}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <ArrowsClockwise size={14} />
             {t.refresh}
           </Button>
           {canMutate && (
             <Button size="sm" onClick={openCreateModal} disabled={allInbounds.length === 0}>
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={14} weight="bold" />
               {t.routing.addRule}
             </Button>
           )}
         </div>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-300">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="mg-sharp flex items-start gap-2.5 border-ok/30 bg-ok/10 px-4 py-3 text-xs text-ok">
+        <Info size={16} weight="duotone" className="mt-0.5 shrink-0" />
         <span>{t.routing.isolationBanner}</span>
       </div>
 
@@ -454,7 +455,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
         <Card className="p-8 text-center text-xs text-inkMuted">{t.loading}</Card>
       ) : rules.length === 0 ? (
         <Card className="p-10 text-center">
-          <GitBranch className="mx-auto mb-2.5 h-8 w-8 text-inkMuted/60" />
+          <GitBranch size={32} weight="duotone" className="mx-auto mb-2.5 text-inkMuted/60" />
           <p className="text-sm text-inkSecondary">{t.routing.empty}</p>
         </Card>
       ) : (
@@ -472,9 +473,9 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
               <Card key={rule.id} className="p-4">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex flex-1 flex-wrap items-center gap-3">
-                    <div className="min-w-[180px] rounded-lg border border-hairline bg-panel px-3 py-2">
+                    <div className="mg-sharp min-w-[180px] bg-inset px-3 py-2">
                       <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-inkMuted">
-                        <Server className="h-3 w-3" />
+                        <HardDrives size={12} weight="duotone" />
                         <span>{rule.node_name || `#${rule.node_id}`}</span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -486,23 +487,23 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                         )}
                         {isKernelWG && (
                           <Badge tone="amber">
-                            <Cpu className="h-3 w-3" />
+                            <Cpu size={12} weight="duotone" />
                             {t.routing.kernelPbrBridge}
                           </Badge>
                         )}
                       </div>
                     </div>
 
-                    <ArrowRight className="h-4 w-4 shrink-0 text-inkMuted rtl:rotate-180" />
+                    <ArrowRight size={16} mirrored={isRTL} className="shrink-0 text-inkMuted" />
 
-                    <div className="min-w-[180px] rounded-lg border border-hairline bg-panel px-3 py-2">
+                    <div className="mg-sharp min-w-[180px] bg-inset px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-inkMuted">
                         {t.routing.targetDestination}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                         {rule.use_warp && rule.warp_outbound_tag ? (
                           <Badge tone="amber">
-                            <Cloud className="h-3 w-3" />
+                            <Cloud size={12} weight="duotone" />
                             {destLabel}
                           </Badge>
                         ) : rule.outbound_tag ? (
@@ -516,7 +517,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                     <div className="flex flex-wrap items-center gap-1.5">
                       {rule.block_private_ips && (
                         <Badge tone="neutral">
-                          <ShieldAlert className="h-3 w-3" />
+                          <ShieldWarning size={12} weight="duotone" />
                           {t.routing.privateBlockedBadge}
                         </Badge>
                       )}
@@ -527,7 +528,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                       )}
                       {rule.ip_whitelist.length > 0 && (
                         <Badge tone="emerald">
-                          <ShieldCheck className="h-3 w-3" />
+                          <ShieldCheck size={12} weight="duotone" />
                           {t.routing.whitelistBadge}: {rule.ip_whitelist.length}
                         </Badge>
                       )}
@@ -544,7 +545,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                           }
                         />
                         <Button variant="secondary" size="sm" onClick={() => openEditModal(rule)}>
-                          <Pencil className="h-3.5 w-3.5" />
+                          <PencilSimple size={14} weight="duotone" />
                           {t.edit}
                         </Button>
                         <Button
@@ -556,7 +557,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                             }
                           }}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash size={14} weight="duotone" />
                         </Button>
                       </>
                     )}
@@ -590,7 +591,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
       >
         <div className="space-y-4">
           {formError && (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+            <div className="mg-sharp border-bad/35 bg-bad/10 px-3 py-2 text-xs text-bad">
               {formError}
             </div>
           )}
@@ -638,10 +639,10 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
             </div>
           </div>
 
-          <div className="space-y-3 rounded-lg border border-hairline bg-panel p-3.5">
+          <div className="mg-sharp space-y-3 bg-inset p-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                <Cloud className="h-4 w-4 text-amber-500" />
+                <Cloud size={16} weight="duotone" className="text-warn" />
                 {t.routing.warpSection}
               </span>
               <Switch
@@ -712,7 +713,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                           key={d}
                           type="button"
                           onClick={() => addDomainTag(d)}
-                          className="rounded border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-inkSecondary transition-colors hover:border-accent hover:text-ink"
+                          className="mg-sharp bg-subtle px-2 py-0.5 font-mono text-[11px] text-inkSecondary transition-colors hover:border-accent hover:text-ink"
                         >
                           + {d}
                         </button>
@@ -724,7 +725,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                           <span
                             key={d}
                             dir="ltr"
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] text-amber-600 dark:text-amber-300"
+                            className="mg-sharp inline-flex items-center gap-1 border-warn/35 bg-warn/10 px-2 py-0.5 font-mono text-[11px] text-warn"
                           >
                             {d}
                             <button
@@ -736,7 +737,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                                 }))
                               }
                             >
-                              <X className="h-3 w-3" />
+                              <X size={12} />
                             </button>
                           </span>
                         ))}
@@ -748,7 +749,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
             )}
           </div>
 
-          <div className="space-y-3.5 rounded-lg border border-hairline bg-panel p-3.5">
+          <div className="mg-sharp space-y-3.5 bg-inset p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-ink">{t.routing.ipFiltersSection}</span>
               <Switch
@@ -788,7 +789,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                   {t.routing.addTag}
                 </Button>
               </div>
-              {blacklistErr && <p className="text-[11px] text-rose-500">{blacklistErr}</p>}
+              {blacklistErr && <p className="text-[11px] text-bad">{blacklistErr}</p>}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-inkMuted">{t.routing.presets}:</span>
                 {IP_BLACKLIST_PRESETS.map((cidr) => (
@@ -796,7 +797,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                     key={cidr}
                     type="button"
                     onClick={() => addBlacklistTag(cidr)}
-                    className="rounded border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-inkSecondary transition-colors hover:border-rose-500/50 hover:text-ink"
+                    className="mg-sharp bg-subtle px-2 py-0.5 font-mono text-[11px] text-inkSecondary transition-colors hover:border-bad/50 hover:text-ink"
                   >
                     + {cidr}
                   </button>
@@ -808,7 +809,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                     <span
                       key={cidr}
                       dir="ltr"
-                      className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] text-rose-600 dark:text-rose-300"
+                      className="mg-sharp inline-flex items-center gap-1 border-bad/35 bg-bad/10 px-2 py-0.5 font-mono text-[11px] text-bad"
                     >
                       {cidr}
                       <button
@@ -820,7 +821,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                           }))
                         }
                       >
-                        <X className="h-3 w-3" />
+                        <X size={12} />
                       </button>
                     </span>
                   ))}
@@ -875,7 +876,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                   {t.routing.addTag}
                 </Button>
               </div>
-              {whitelistErr && <p className="text-[11px] text-rose-500">{whitelistErr}</p>}
+              {whitelistErr && <p className="text-[11px] text-bad">{whitelistErr}</p>}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-inkMuted">{t.routing.presets}:</span>
                 {IP_WHITELIST_PRESETS.map((cidr) => (
@@ -883,7 +884,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                     key={cidr}
                     type="button"
                     onClick={() => addWhitelistTag(cidr)}
-                    className="rounded border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-inkSecondary transition-colors hover:border-emerald-500/50 hover:text-ink"
+                    className="mg-sharp bg-subtle px-2 py-0.5 font-mono text-[11px] text-inkSecondary transition-colors hover:border-ok/50 hover:text-ink"
                   >
                     + {cidr}
                   </button>
@@ -895,7 +896,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                     <span
                       key={cidr}
                       dir="ltr"
-                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-700 dark:text-emerald-300"
+                      className="mg-sharp inline-flex items-center gap-1 border-ok/35 bg-ok/10 px-2 py-0.5 font-mono text-[11px] text-ok"
                     >
                       {cidr}
                       <button
@@ -907,7 +908,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                           }))
                         }
                       >
-                        <X className="h-3 w-3" />
+                        <X size={12} />
                       </button>
                     </span>
                   ))}
@@ -916,7 +917,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
             </div>
           </div>
 
-          <div className="rounded-lg border border-hairline bg-subtle p-3">
+          <div className="mg-sharp bg-subtle p-3">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
               {t.routing.executionOrderTitle}
             </div>
@@ -925,7 +926,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                 <React.Fragment key={step.label}>
                   <Badge tone={step.active ? 'emerald' : 'neutral'}>{step.label}</Badge>
                   {idx < executionSteps.length - 1 && (
-                    <ArrowRight className="h-3 w-3 text-inkMuted rtl:rotate-180" />
+                    <ArrowRight size={12} mirrored={isRTL} className="text-inkMuted" />
                   )}
                 </React.Fragment>
               ))}

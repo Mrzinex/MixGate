@@ -1,10 +1,28 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 export type ThemeMode = 'dark' | 'light';
-export type AccentTheme = 'emerald' | 'blue' | 'violet' | 'amber' | 'mono';
+export type ThemeId = 'indigo' | 'obsidian' | 'cream' | 'arctic' | 'daylight';
+export type AccentTheme = 'theme' | 'emerald' | 'blue' | 'violet' | 'amber' | 'mono';
+
+export interface ThemePreset {
+  id: ThemeId;
+  labelEn: string;
+  labelFa: string;
+  dark: boolean;
+  canvas: string;
+  accent: string;
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  { id: 'indigo', labelEn: 'Deep Indigo', labelFa: 'نیلی عمیق', dark: true, canvas: '#060A17', accent: '#4F8BFF' },
+  { id: 'obsidian', labelEn: 'Matte Black', labelFa: 'مشکی مات', dark: true, canvas: '#070709', accent: '#F4F4F5' },
+  { id: 'cream', labelEn: 'Cream & Ink', labelFa: 'کرمی و مشکی مات', dark: false, canvas: '#F4EFE6', accent: '#141416' },
+  { id: 'arctic', labelEn: 'Arctic Blue', labelFa: 'آبی سفید', dark: false, canvas: '#F0F6FF', accent: '#0969E6' },
+  { id: 'daylight', labelEn: 'Studio White', labelFa: 'سفید شفاف', dark: false, canvas: '#F8F9FB', accent: '#059669' },
+];
 
 export interface AccentPreset {
-  id: AccentTheme;
+  id: Exclude<AccentTheme, 'theme'>;
   labelEn: string;
   labelFa: string;
   darkSwatch: string;
@@ -19,11 +37,13 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   { id: 'mono', labelEn: 'Monochrome', labelFa: 'تک‌رنگ', darkSwatch: '#E4E4E7', lightSwatch: '#18181B' },
 ];
 
-const STORAGE_KEY = 'mixgate_theme';
-const ACCENT_STORAGE_KEY = 'mixgate_accent';
+const THEME_STORAGE_KEY = 'mixgate_theme_id';
+const ACCENT_STORAGE_KEY = 'mixgate_accent_v2';
 
 interface ThemeContextValue {
   theme: ThemeMode;
+  themeId: ThemeId;
+  setThemeId: (id: ThemeId) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   accent: AccentTheme;
@@ -32,15 +52,19 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function loadInitialTheme(): ThemeMode {
+function isThemeId(value: string | null): value is ThemeId {
+  return THEME_PRESETS.some((p) => p.id === value);
+}
+
+function loadInitialThemeId(): ThemeId {
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (isThemeId(saved)) {
       return saved;
     }
   } catch {
   }
-  return 'dark';
+  return 'indigo';
 }
 
 function loadInitialAccent(): AccentTheme {
@@ -51,26 +75,26 @@ function loadInitialAccent(): AccentTheme {
     }
   } catch {
   }
-  return 'emerald';
+  return 'theme';
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>(loadInitialTheme);
+  const [themeId, setThemeIdState] = useState<ThemeId>(loadInitialThemeId);
   const [accent, setAccentState] = useState<AccentTheme>(loadInitialAccent);
+
+  const isDark = THEME_PRESETS.find((p) => p.id === themeId)?.dark ?? true;
+  const theme: ThemeMode = isDark ? 'dark' : 'light';
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    root.style.colorScheme = theme;
+    root.dataset.theme = themeId;
+    root.classList.toggle('dark', isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
     try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
+      window.localStorage.setItem(THEME_STORAGE_KEY, themeId);
     } catch {
     }
-  }, [theme]);
+  }, [themeId, isDark]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -84,12 +108,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      setTheme: (next: ThemeMode) => setThemeState(next),
-      toggleTheme: () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark')),
+      themeId,
+      setThemeId: (id: ThemeId) => setThemeIdState(id),
+      setTheme: (next: ThemeMode) => setThemeIdState(next === 'dark' ? 'indigo' : 'daylight'),
+      toggleTheme: () => setThemeIdState((prev) => (THEME_PRESETS.find((p) => p.id === prev)?.dark ? 'daylight' : 'indigo')),
       accent,
       setAccent: (next: AccentTheme) => setAccentState(next),
     }),
-    [theme, accent],
+    [theme, themeId, accent],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

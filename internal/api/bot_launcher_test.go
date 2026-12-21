@@ -206,10 +206,24 @@ func TestBotLauncherEndpointsSuperAdminAndLifecycle(t *testing.T) {
 	mgr := botlauncher.NewManager(botlauncher.Options{
 		InstallDir:  installDir,
 		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return false },
 		LookPath:    func(name string) (string, error) { return "/usr/bin/" + name, nil },
 		Runner: func(ctx context.Context, dir string, name string, args ...string) ([]byte, error) {
 			if name == "systemctl" && len(args) > 0 && args[0] == "is-system-running" {
 				return []byte("running"), nil
+			}
+			if name == "python3" && len(args) >= 3 && args[0] == "-m" && args[1] == "venv" {
+				venvBin := filepath.Join(args[2], "bin")
+				if err := os.MkdirAll(venvBin, 0o755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(venvBin, "python"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(venvBin, "pip"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					return nil, err
+				}
+				return []byte("ok"), nil
 			}
 			if name == "journalctl" {
 				return []byte("bot log line with token 123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456 and key mgapi_secretkey123456"), nil
@@ -218,7 +232,7 @@ func TestBotLauncherEndpointsSuperAdminAndLifecycle(t *testing.T) {
 		},
 		ExtractFn: func(dest string) error {
 			<-gate
-			if err := os.MkdirAll(filepath.Join(dest, ".venv", "bin"), 0o755); err != nil {
+			if err := os.MkdirAll(dest, 0o755); err != nil {
 				return err
 			}
 			return os.WriteFile(filepath.Join(dest, "main.py"), []byte("print('ok')\n"), 0o644)

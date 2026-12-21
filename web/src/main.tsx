@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nProvider } from './i18n/I18nContext';
 import { ThemeProvider } from './theme/ThemeContext';
 import { PrivacyProvider } from './theme/PrivacyContext';
+import { IconContext } from '@phosphor-icons/react';
 import App from './App';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
@@ -24,7 +25,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <PrivacyProvider>
         <I18nProvider>
           <QueryClientProvider client={queryClient}>
-            <App />
+            <IconContext.Provider value={{ size: 18, weight: 'duotone' }}>
+              <App />
+            </IconContext.Provider>
           </QueryClientProvider>
         </I18nProvider>
       </PrivacyProvider>

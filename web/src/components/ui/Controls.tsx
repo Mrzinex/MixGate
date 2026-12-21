@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { CaretDown, Check } from '@phosphor-icons/react';
 import { cn } from '../../lib/utils';
 
 interface CheckboxProps {
@@ -29,13 +29,13 @@ export function Checkbox({ checked, onChange, label, disabled = false, className
           if (!disabled) onChange(!checked);
         }}
         className={cn(
-          'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+          'flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
           checked
             ? 'border-accent bg-accent text-accentFg'
-            : 'border-hairlineHover bg-inset hover:border-inkMuted',
+            : 'border-[var(--border-sharp)] bg-inset hover:border-hairlineHover',
         )}
       >
-        {checked && <Check className="h-3 w-3 stroke-[2.75]" />}
+        {checked && <Check size={11} weight="bold" />}
       </button>
       {label && <span className="text-xs font-medium text-ink">{label}</span>}
     </label>
@@ -66,7 +66,7 @@ export function Switch({ checked, onChange, label, description, disabled = false
         onClick={() => !disabled && onChange(!checked)}
         className={cn(
           'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
-          checked ? 'border-transparent bg-accent' : 'border-hairlineHover bg-subtle',
+          checked ? 'border-transparent bg-accent' : 'border-[var(--border-sharp)] bg-subtle',
         )}
       >
         <span
@@ -109,7 +109,7 @@ export function SegmentedControl<T extends string = string>({
   return (
     <div
       className={cn(
-        'inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-hairline bg-inset p-0.5',
+        'mg-sharp inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-[4px] bg-inset p-0.5',
         className,
       )}
     >
@@ -121,9 +121,9 @@ export function SegmentedControl<T extends string = string>({
             type="button"
             onClick={() => onChange(opt.value)}
             className={cn(
-              'rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150',
+              'rounded-[3px] px-3 py-1.5 text-xs font-medium transition-colors duration-150',
               active
-                ? 'bg-elevated text-ink ring-1 ring-hairlineHover'
+                ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]'
                 : 'text-inkMuted hover:text-ink',
             )}
           >
@@ -185,7 +185,7 @@ export function Tabs<T extends string = string>({ value, onChange, tabs, classNa
 export function Accordion({ title, badge, defaultOpen = false, children }: AccordionProps) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="overflow-hidden rounded-xl border border-hairline bg-inset">
+    <div className="mg-sharp overflow-hidden rounded-[4px] bg-inset">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -194,13 +194,15 @@ export function Accordion({ title, badge, defaultOpen = false, children }: Accor
         <span className="flex items-center gap-2">
           <span>{title}</span>
           {badge && (
-            <span className="rounded-md border border-hairline bg-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-inkMuted">
+            <span className="mg-sharp rounded-[3px] bg-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-inkMuted">
               {badge}
             </span>
           )}
         </span>
-        <ChevronDown
-          className={cn('h-4 w-4 text-inkMuted transition-transform duration-200 ease-apple', open && 'rotate-180')}
+        <CaretDown
+          size={14}
+          weight="bold"
+          className={cn('text-inkMuted transition-transform duration-200 ease-apple', open && 'rotate-180')}
         />
       </button>
       {open && <div className="space-y-3 border-t border-hairline p-4">{children}</div>}

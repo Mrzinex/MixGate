@@ -949,8 +949,10 @@ export interface BotConfigSummary {
 }
 
 export interface BotLauncherStatus {
-  state: 'not_installed' | 'installing' | 'active' | 'inactive' | 'failed' | string;
+  state: 'not_installed' | 'installing' | 'incomplete' | 'active' | 'inactive' | 'failed' | string;
   installed: boolean;
+  needs_install?: boolean;
+  unit_installed?: boolean;
   systemd_available: boolean;
   systemd_notice?: string;
   pid: number;

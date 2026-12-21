@@ -2,30 +2,30 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity,
-  AlertTriangle,
+  ArrowsClockwise,
+  Broadcast,
   Check,
+  CircleNotch,
   Copy,
-  Dice5,
+  DiceFive,
   Info,
-  KeyRound,
-  LayoutGrid,
-  Loader2,
-  Pencil,
+  Key,
+  Lightning,
+  PaperPlaneTilt,
+  PencilSimple,
   Plus,
-  Radio,
-  RefreshCw,
-  Send,
-  Shield,
+  Pulse,
+  ShieldCheck,
   Shuffle,
   Sliders,
-  Sparkles,
-  Table2,
-  Trash2,
+  Sparkle,
+  SquaresFour,
+  Table,
+  Trash,
   UserPlus,
-  Wifi,
-  Zap,
-} from 'lucide-react';
+  Warning,
+  WifiHigh,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -1127,38 +1127,38 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               ]}
             />
           </div>
-          <div className="hidden rounded-lg border border-hairline bg-inset p-0.5 md:inline-flex">
+          <div className="mg-sharp hidden rounded-[4px] bg-inset p-0.5 md:inline-flex">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              title={lang === 'fa' ? 'نمای جدول' : 'Table View'}
+              title={t.tableView}
               className={cn(
-                'rounded-md px-2 py-1 text-xs transition-colors',
-                viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-hairlineHover' : 'text-inkMuted hover:text-ink',
+                'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
               )}
             >
-              <Table2 className="h-3.5 w-3.5" />
+              <Table size={15} weight="duotone" />
             </button>
             <button
               type="button"
               onClick={() => setViewMode('cards')}
-              title={lang === 'fa' ? 'نمای کارت' : 'Card View'}
+              title={t.cardView}
               className={cn(
-                'rounded-md px-2 py-1 text-xs transition-colors',
-                viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-hairlineHover' : 'text-inkMuted hover:text-ink',
+                'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
               )}
             >
-              <LayoutGrid className="h-3.5 w-3.5" />
+              <SquaresFour size={15} weight="duotone" />
             </button>
           </div>
           {canManage && (
             <>
               <Button size="sm" variant="secondary" onClick={() => setAutoConfigOpen(true)}>
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkle size={14} weight="duotone" />
                 {t.autoconfig.button}
               </Button>
               <Button size="sm" onClick={openCreate}>
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 {t.inbounds.addInbound}
               </Button>
             </>
@@ -1166,19 +1166,19 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         </div>
       </div>
 
-      <Card className={cn('overflow-hidden', viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
+      <div className={cn('mg-sharp overflow-hidden', viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">
             <thead>
-              <tr className="h-9 border-b border-hairline bg-inset text-[11px] font-medium uppercase tracking-wider text-inkMuted">
-                <th className="px-4 text-start">{lang === 'fa' ? 'نام / تگ' : 'Name / Tag'}</th>
-                <th className="px-4 text-start">{lang === 'fa' ? 'سرور' : 'Node'}</th>
-                <th className="px-4 text-start">{lang === 'fa' ? 'پروتکل' : 'Protocol'}</th>
-                <th className="px-4 text-start">{lang === 'fa' ? 'پورت' : 'Port'}</th>
-                <th className="px-4 text-start">{lang === 'fa' ? 'ترافیک' : 'Traffic'}</th>
+              <tr className="h-9 border-b border-[var(--border-sharp)] bg-inset text-[11px] font-medium uppercase tracking-wider text-inkMuted">
+                <th className="px-4 text-start">{t.inbounds.colNameTag}</th>
+                <th className="px-4 text-start">{t.node}</th>
+                <th className="px-4 text-start">{t.protocol}</th>
+                <th className="px-4 text-start">{t.port}</th>
+                <th className="px-4 text-start">{t.clients.traffic}</th>
                 <th className="px-4 text-start">{t.inbounds.clientsCount}</th>
-                <th className="px-4 text-start">{lang === 'fa' ? 'وضعیت' : 'Status'}</th>
-                <th className="px-4 text-end">{lang === 'fa' ? 'عملیات' : 'Actions'}</th>
+                <th className="px-4 text-start">{t.status}</th>
+                <th className="px-4 text-end">{t.actions}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
@@ -1231,9 +1231,9 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       {!inb.enabled
                         ? t.disabled
                         : depleted
-                          ? lang === 'fa' ? 'تمام‌شده' : 'Depleted'
+                          ? t.depleted
                           : expired
-                            ? lang === 'fa' ? 'منقضی' : 'Expired'
+                            ? t.expired
                             : t.active}
                     </Badge>
                   </td>
@@ -1247,7 +1247,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                           title={t.inbounds.quickAddClient}
                           onClick={() => navigate(`/clients?createInbound=${inb.id}`)}
                         >
-                          <UserPlus className="h-3.5 w-3.5" />
+                          <UserPlus size={14} weight="bold" />
                         </Button>
                       )}
                       {canManage && (
@@ -1256,14 +1256,14 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                             size="sm"
                             variant="ghost"
                             className="h-7 w-7 p-0"
-                            title={lang === 'fa' ? 'صفر کردن ترافیک' : 'Reset Traffic'}
+                            title={t.clients.resetTraffic}
                             onClick={() => {
-                              if (window.confirm(lang === 'fa' ? `ترافیک اینباند (${inb.remark || inb.tag}) صفر شود؟` : `Reset traffic for inbound (${inb.remark || inb.tag})?`)) {
+                              if (window.confirm(t.inbounds.resetTrafficConfirm.replace('{tag}', inb.remark || inb.tag))) {
                                 resetTrafficMutation.mutate(inb.id);
                               }
                             }}
                           >
-                            <RefreshCw className="h-3.5 w-3.5" />
+                            <ArrowsClockwise size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -1272,7 +1272,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                             title={t.edit}
                             onClick={() => openEdit(inb)}
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <PencilSimple size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -1285,7 +1285,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                               }
                             }}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="bold" />
                           </Button>
                         </>
                       )}
@@ -1296,7 +1296,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               })}
               {inbounds.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-inkMuted">
+                  <td colSpan={8} className="px-4 py-10 text-center text-xs text-inkMuted">
                     {t.inbounds.noInbounds}
                   </td>
                 </tr>
@@ -1304,7 +1304,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
             </tbody>
           </table>
         </div>
-      </Card>
+      </div>
 
       <div className={cn('grid gap-3 md:grid-cols-2 xl:grid-cols-3', viewMode === 'table' && 'md:hidden')}>
         {inbounds.map((inb) => (
@@ -1338,14 +1338,14 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   variant="secondary"
                   onClick={() => navigate(`/clients?createInbound=${inb.id}`)}
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
+                  <UserPlus size={14} weight="bold" />
                   {t.inbounds.quickAddClient}
                 </Button>
               )}
               {canManage && (
                 <>
                   <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => openEdit(inb)}>
-                    <Pencil className="h-3.5 w-3.5" />
+                    <PencilSimple size={14} weight="bold" />
                   </Button>
                   <Button
                     size="sm"
@@ -1357,7 +1357,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       }
                     }}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash size={14} weight="bold" />
                   </Button>
                 </>
               )}
@@ -1444,8 +1444,8 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
       >
         <form id="inbound-builder-form" onSubmit={handleSubmit} className="space-y-4 p-5">
           {securityNotice && (
-            <div className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-              <Info className="h-3.5 w-3.5 shrink-0" />
+            <div className="mg-sharp flex items-center gap-2 border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
+              <Info size={14} weight="bold" className="shrink-0" />
               <span>{securityNotice}</span>
             </div>
           )}
@@ -1524,12 +1524,12 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                    {lang === 'fa' ? 'نام نمایشی / ریمارک (با پشتیبانی ایموجی)' : 'Display Remark (Emoji Supported)'}
+                    {t.inbounds.displayRemark}
                   </label>
                   <Input
                     value={remark}
                     onChange={(e) => setRemark(e.target.value)}
-                    placeholder={lang === 'fa' ? '🇩🇪 آلمان ریلتی' : '🇩🇪 Germany Reality'}
+                    placeholder={t.inbounds.displayRemarkPlaceholder}
                   />
                   <div className="mt-1 flex flex-wrap gap-1">
                     {['🇩🇪', '🇳🇱', '🇺🇸', '🇫🇷', '🇫🇮', '🇹🇷', '🇬🇧', '🇸🇬', '⚡', '🚀', '🛡️', '🔥'].map((em) => (
@@ -1537,7 +1537,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         key={em}
                         type="button"
                         onClick={() => setRemark((prev) => (prev ? `${em} ${prev}` : `${em} `))}
-                        className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-xs hover:border-hairlineHover"
+                        className="mg-sharp bg-subtle px-1.5 py-0.5 text-xs hover:border-hairlineHover"
                       >
                         {em}
                       </button>
@@ -1578,7 +1578,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       onClick={() => runKeygen('random_port')}
                       title={t.inbounds.randomPort}
                     >
-                      <Dice5 className="h-3.5 w-3.5" />
+                      <DiceFive size={14} weight="duotone" />
                     </Button>
                   </div>
                 </div>
@@ -1603,16 +1603,16 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                    {lang === 'fa' ? 'زمان‌بندی ریست ترافیک' : 'Traffic Reset Schedule'}
+                    {t.inbounds.trafficResetSchedule}
                   </label>
                   <Select
                     value={trafficReset}
                     onChange={setTrafficReset}
                     options={[
-                      { value: 'never', label: lang === 'fa' ? 'هرگز' : 'Never' },
-                      { value: 'daily', label: lang === 'fa' ? 'روزانه' : 'Daily' },
-                      { value: 'weekly', label: lang === 'fa' ? 'هفتگی' : 'Weekly' },
-                      { value: 'monthly', label: lang === 'fa' ? 'ماهانه' : 'Monthly' },
+                      { value: 'never', label: t.inbounds.resetNever },
+                      { value: 'daily', label: t.inbounds.resetDaily },
+                      { value: 'weekly', label: t.inbounds.resetWeekly },
+                      { value: 'monthly', label: t.inbounds.resetMonthly },
                     ]}
                   />
                 </div>
@@ -1630,14 +1630,14 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <Wifi className="h-3.5 w-3.5 text-emerald-500" />
+                      <WifiHigh size={14} weight="bold" className="text-ok" />
                       <span>{protocol === 'amneziawg' ? 'AmneziaWG' : 'WireGuard'}</span>
                       {protocol === 'amneziawg' && (
                         <span className="font-normal text-inkMuted">— {t.inbounds.awgSubtitle}</span>
                       )}
                     </div>
                     <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('wireguard')}>
-                      <KeyRound className="h-3.5 w-3.5" />
+                      <Key size={14} weight="bold" />
                       {t.inbounds.generateWG}
                     </Button>
                   </div>
@@ -1711,7 +1711,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                               runKeygen(ssMethod.includes('256') || ssMethod.includes('chacha') ? 'ss2022_32' : 'ss2022_16')
                             }
                           >
-                            <KeyRound className="h-3.5 w-3.5" />
+                            <Key size={14} weight="bold" />
                           </Button>
                         </div>
                       </div>
@@ -1835,17 +1835,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <Switch
                         checked={acceptProxyProto}
                         onChange={setAcceptProxyProto}
-                        label={
-                          lang === 'fa'
-                            ? 'حالت Proxy Protocol (دریافت IP واقعی از تانل)'
-                            : 'Proxy Protocol Mode (Receive Real IP from Tunnel)'
-                        }
+                        label={t.inbounds.proxyProtoModeLabel}
                       />
                       {acceptProxyProto && (
-                        <p className="text-[11px] text-amber-500">
-                          {lang === 'fa'
-                            ? 'توجه: تا زمانی که این حالت فعال است، اتصال مستقیم بدون تانل به این اینباند کار نخواهد کرد.'
-                            : 'Note: Direct non-tunneled connections will not work while Proxy Protocol Mode is enabled.'}
+                        <p className="text-[11px] text-warn">
+                          {t.inbounds.proxyProtoModeWarn}
                         </p>
                       )}
                     </div>
@@ -1880,7 +1874,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <div className="flex gap-1.5">
                         <Input dir="ltr" className="font-mono text-xs" value={hy2ObfsPass} onChange={(e) => setHy2ObfsPass(e.target.value)} />
                         <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('password')}>
-                          <KeyRound className="h-3.5 w-3.5" />
+                          <Key size={14} weight="bold" />
                         </Button>
                       </div>
                     </div>
@@ -1915,11 +1909,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <Send className="h-3.5 w-3.5 text-emerald-500" />
+                      <PaperPlaneTilt size={14} weight="duotone" className="text-ok" />
                       <span>MTProto v2 Fake-TLS</span>
                     </div>
                     <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('mtproto')}>
-                      <Zap className="h-3.5 w-3.5" />
+                      <Lightning size={14} weight="bold" />
                       {t.inbounds.generateMTProto}
                     </Button>
                   </div>
@@ -1938,7 +1932,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                     <div className="flex gap-1.5">
                       <Input dir="ltr" className="font-mono text-xs" value={mtBareSecret} onChange={(e) => setMtBareSecret(e.target.value)} />
                       <Button type="button" size="sm" variant="secondary" onClick={() => handleCopy('mt_bare', mtBareSecret)}>
-                        {copiedKey === 'mt_bare' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedKey === 'mt_bare' ? <Check size={14} weight="bold" className="text-ok" /> : <Copy size={14} weight="bold" />}
                       </Button>
                     </div>
                   </div>
@@ -1962,7 +1956,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <div className="flex gap-1.5">
                         <Input dir="ltr" className="font-mono text-xs" value={l2tpPsk} onChange={(e) => setL2tpPsk(e.target.value)} />
                         <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('psk')}>
-                          <KeyRound className="h-3.5 w-3.5" />
+                          <Key size={14} weight="bold" />
                         </Button>
                       </div>
                     </div>
@@ -2013,7 +2007,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         <div className="mb-1 flex items-center justify-between">
                           <label className="text-xs font-medium text-inkSecondary">{t.inbounds.ovpnTlsCrypt}</label>
                           <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('openvpn_tlscrypt')}>
-                            <KeyRound className="h-3.5 w-3.5" />
+                            <Key size={14} weight="bold" />
                             {t.inbounds.generateTlsCrypt}
                           </Button>
                         </div>
@@ -2045,7 +2039,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-panel p-3.5">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <Shield className="h-4 w-4 text-emerald-500" />
+                    <ShieldCheck size={16} weight="duotone" className="text-ok" />
                     <span>AmneziaWG</span>
                   </div>
                   <div className="text-xs text-inkMuted">{t.inbounds.awgSubtitle}</div>
@@ -2094,7 +2088,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                     variant="secondary"
                     onClick={() => setAwgCustomize(true)}
                   >
-                    <Sliders className="h-3.5 w-3.5" />
+                    <Sliders size={14} weight="bold" />
                     {t.inbounds.awgCustomizeToggle}
                   </Button>
                 </div>
@@ -2118,7 +2112,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       variant="secondary"
                       onClick={() => applyAmneziaPreset('random')}
                     >
-                      <Shuffle className="h-3.5 w-3.5" />
+                      <Shuffle size={14} weight="bold" />
                       {t.inbounds.awgRandomizeSafe}
                     </Button>
                   </div>
@@ -2239,10 +2233,10 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               )}
 
               {awgErrors.length > 0 && (
-                <div className="space-y-1 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+                <div className="mg-sharp space-y-1 border-bad/30 bg-bad/10 p-3 text-xs text-bad">
                   {awgErrors.map((errMsg) => (
                     <div key={errMsg} className="flex items-center gap-2">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <Warning size={14} weight="fill" className="shrink-0" />
                       <span>{errMsg}</span>
                     </div>
                   ))}
@@ -2272,7 +2266,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <span className="text-xs font-semibold text-ink">REALITY (XTLS)</span>
                       {probeSource && (
                         <Badge tone={probeSource === 'node' ? 'emerald' : 'neutral'} className="text-[10px]">
-                          <Radio className="h-3 w-3" />
+                          <Broadcast size={12} weight="bold" />
                           {probeSource === 'node'
                             ? `${t.inbounds.realityProbeSourceNode}${probeSourceNodeName ? `: ${probeSourceNodeName}` : ''}`
                             : t.inbounds.realityProbeSourceMaster}
@@ -2291,9 +2285,9 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         }}
                       >
                         {probing ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <CircleNotch size={14} weight="bold" className="animate-spin" />
                         ) : (
-                          <Activity className="h-3.5 w-3.5" />
+                          <Pulse size={14} weight="bold" />
                         )}
                         {probing ? t.inbounds.realityScanning : t.inbounds.realityScanSni}
                       </Button>
@@ -2304,11 +2298,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         disabled={probing}
                         onClick={() => void handleAutoPickBestSni()}
                       >
-                        <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
+                        <Sparkle size={14} weight="fill" className="text-ok" />
                         {t.inbounds.realityAutoPickBest}
                       </Button>
                       <Button type="button" size="sm" variant="primary" onClick={() => runKeygen('reality')}>
-                        <KeyRound className="h-3.5 w-3.5" />
+                        <Key size={14} weight="bold" />
                         {t.inbounds.realityGetCert}
                       </Button>
                     </div>
@@ -2355,9 +2349,9 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         }}
                       >
                         {probing ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <CircleNotch size={14} weight="bold" className="animate-spin" />
                         ) : (
-                          <Zap className="h-3.5 w-3.5" />
+                          <Lightning size={14} weight="bold" />
                         )}
                         {t.inbounds.realityTestCustom}
                       </Button>
@@ -2439,9 +2433,9 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                               setRealityShortIds([...realityShortIds, nextId]);
                             }
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:opacity-80"
                         >
-                          <Dice5 className="h-3 w-3" />
+                          <DiceFive size={12} weight="duotone" />
                           {t.inbounds.realityRandomShortId}
                         </button>
                       </div>

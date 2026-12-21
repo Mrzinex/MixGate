@@ -1,53 +1,51 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity,
-  AlertTriangle,
-  ArchiveRestore,
-  ArrowDownCircle,
+  ArrowCircleDown,
+  ArrowCircleUp,
+  ArrowCounterClockwise,
   ArrowRight,
-  ArrowUpCircle,
+  ArrowsClockwise,
+  ArrowSquareOut,
+  Broadcast,
+  CaretDown,
+  CaretUp,
   Check,
-  ChevronDown,
-  ChevronUp,
+  CircleNotch,
   Clock,
+  CloudArrowDown,
   Cpu,
   Database,
-  Download,
-  DownloadCloud,
-  ExternalLink,
+  DownloadSimple,
   Globe,
   HardDrive,
-  Loader2,
-  MemoryStick,
+  HardDrives,
+  Memory,
   Network,
   Package,
+  Pulse,
   Power,
-  RefreshCw,
-  RotateCw,
-  Server,
-  Shield,
-  Upload,
+  ShieldCheck,
+  Trophy,
+  UploadSimple,
   Users,
-  Wifi,
-} from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  WarningCircle,
+  WifiHigh,
+} from '@phosphor-icons/react';
+import type { Icon } from '@phosphor-icons/react';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import { usePrivacy } from '../theme/PrivacyContext';
 import { cn, formatBytes } from '../lib/utils';
 import type { Admin, NodeServer, ReleaseEntry, TunnelItem } from '../types';
-import { Badge, Button, Card, Input, Modal, StatusDot } from '../components/ui/Primitives';
+import { Badge, Button, Input, Modal } from '../components/ui/Primitives';
 import { Select } from '../components/ui/Select';
+
+type Tone = 'ok' | 'warn' | 'bad' | 'muted';
+type MetricKey = 'network' | 'sockets' | 'online';
 
 function formatLocalTime(iso: string): string {
   if (!iso) return '';
@@ -73,32 +71,136 @@ function formatUptime(sec?: number): string {
   return `${Math.max(1, mins)}m`;
 }
 
-function Meter({ label, value, color }: { label: string; value: number; color: string }) {
-  const pct = Math.min(100, Math.max(0, Math.round(value)));
-  const fill = pct >= 90 ? 'bg-bad' : pct >= 75 ? 'bg-warn' : color;
+function clampPct(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function loadTone(pct: number): string {
+  if (pct >= 90) return 'rgb(var(--status-bad))';
+  if (pct >= 75) return 'rgb(var(--status-warn))';
+  return 'rgb(var(--accent))';
+}
+
+function Tile({ icon: IconCmp, tone = 'accent' }: { icon: Icon; tone?: 'accent' | 'ok' | 'warn' }) {
+  const toneCls =
+    tone === 'ok'
+      ? 'bg-ok/15 text-ok'
+      : tone === 'warn'
+        ? 'bg-warn/15 text-warn'
+        : 'bg-accent/15 text-accent';
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between text-[11px]">
-        <span className="text-inkMuted">{label}</span>
-        <span dir="ltr" className="font-mono text-ink">
-          {pct}%
-        </span>
+    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px]', toneCls)}>
+      <IconCmp size={19} weight="duotone" />
+    </span>
+  );
+}
+
+function Led({ tone, pulse = false }: { tone: Tone; pulse?: boolean }) {
+  const map = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', muted: 'bg-inkMuted' };
+  return (
+    <span className="relative inline-flex h-2 w-2 shrink-0">
+      {pulse && <span className={cn('absolute inline-flex h-full w-full animate-ping rounded-full opacity-60', map[tone])} />}
+      <span className={cn('relative inline-flex h-2 w-2 rounded-full', map[tone])} />
+    </span>
+  );
+}
+
+function Ring({ label, value, icon: IconCmp, sub }: { label: string; value: number; icon: Icon; sub: string }) {
+  const pct = clampPct(value);
+  const size = 92;
+  const stroke = 8;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="flex min-w-0 flex-col items-center gap-2">
+      <div className="relative" style={{ width: size, height: size }}>
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} style={{ stroke: 'rgb(var(--divider))' }} />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c - (c * pct) / 100}
+            style={{ stroke: loadTone(pct), transition: 'stroke-dashoffset 700ms cubic-bezier(0.22, 1, 0.36, 1), stroke 300ms' }}
+          />
+        </svg>
+        <div dir="ltr" className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-[22px] font-bold leading-none tabular-nums text-ink">
+            {pct}
+            <span className="text-[11px] font-semibold text-inkMuted">%</span>
+          </span>
+        </div>
       </div>
-      <div className="h-1 overflow-hidden rounded-full bg-hairline">
-        <div className={`h-full rounded-full transition-all ${fill}`} style={{ width: `${pct}%` }} />
+      <div className="flex flex-col items-center gap-0.5">
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
+          <IconCmp size={13} weight="bold" className="text-inkMuted" />
+          {label}
+        </span>
+        <span className="text-[10px] text-inkMuted">{sub}</span>
       </div>
     </div>
   );
 }
 
+function SharpBar({ label, value }: { label: string; value: number }) {
+  const pct = clampPct(value);
+  return (
+    <div className="min-w-0">
+      <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-inkMuted">
+        <span>{label}</span>
+        <span dir="ltr" className="font-mono tabular-nums text-ink">
+          {pct}%
+        </span>
+      </div>
+      <div className="h-[3px] w-full bg-divider">
+        <div className="h-full transition-all duration-500" style={{ width: `${pct}%`, background: loadTone(pct) }} />
+      </div>
+    </div>
+  );
+}
+
+function StripCell({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={cn('flex items-center gap-1.5 whitespace-nowrap border-s border-hairline px-3 py-2 first:border-s-0', className)}>
+      {children}
+    </div>
+  );
+}
+
+function StatusCell({ label, value, tone }: { label: string; value: string; tone: Tone }) {
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 border-s border-hairline px-2.5 py-1.5 text-[11px] first:border-s-0">
+      <Led tone={tone} />
+      <span className="text-inkMuted">{label}</span>
+      <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function SectionHead({ title, badge, tone }: { title: string; badge: string; tone: 'emerald' | 'amber' }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="text-sm font-semibold text-ink">{title}</h2>
+      <Badge tone={tone}>{badge}</Badge>
+    </div>
+  );
+}
+
 export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
-  const { lang, t } = useI18n();
-  const isFa = lang === 'fa';
+  const { t } = useI18n();
   const { theme } = useTheme();
   const { privacyClass } = usePrivacy();
   const queryClient = useQueryClient();
   const isSuper = !currentAdmin || currentAdmin.role === 'super_admin';
   const [expandedNode, setExpandedNode] = useState<number | null>(null);
+  const [metric, setMetric] = useState<MetricKey>('network');
 
   const [opsFeedback, setOpsFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -221,9 +323,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       setSelectedPanelRelease(null);
       setOpsFeedback({
         type: 'ok',
-        text: isFa
-          ? `نسخه پنل به ${selectedPanelRelease.tag_name} تغییر کرد. در حال راه‌اندازی مجدد...`
-          : `Panel switched to ${selectedPanelRelease.tag_name}. Restarting service...`,
+        text: t.info.panelSwitchedMsg.replace('{tag}', selectedPanelRelease.tag_name),
       });
       setRestartingPanel(true);
     } catch (err) {
@@ -245,17 +345,15 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
         const res = await api.setAllNodesXrayVersion(selectedXrayRelease.tag_name);
         setOpsFeedback({
           type: 'ok',
-          text: isFa
-            ? `دستور تغییر هسته Xray به ${selectedXrayRelease.tag_name} برای ${res.triggered.length} نود ارسال شد.`
-            : `Xray ${selectedXrayRelease.tag_name} dispatched to ${res.triggered.length} online node(s).`,
+          text: t.info.xrayDispatchedAll
+            .replace('{tag}', selectedXrayRelease.tag_name)
+            .replace('{count}', String(res.triggered.length)),
         });
       } else {
         await api.setNodeXrayVersion(Number(xrayTargetNodeId), selectedXrayRelease.tag_name);
         setOpsFeedback({
           type: 'ok',
-          text: isFa
-            ? `دستور تغییر هسته Xray به ${selectedXrayRelease.tag_name} برای نود انتخابی ارسال شد.`
-            : `Xray ${selectedXrayRelease.tag_name} dispatched to selected node.`,
+          text: t.info.xrayDispatchedNode.replace('{tag}', selectedXrayRelease.tag_name),
         });
       }
       setXrayVersionModalOpen(false);
@@ -313,12 +411,14 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       online: pt.online_clients ?? 0,
     }));
   }, [data?.live_metrics, data?.traffic_timeline]);
+  const lastPoint = chartData.length > 0 ? chartData[chartData.length - 1] : null;
 
   const allNodes = data?.nodes ?? [];
   const vpnNodes = useMemo(() => allNodes.filter((n) => n.node_role !== 'mixel'), [allNodes]);
   const mixelNodes = useMemo(() => allNodes.filter((n) => n.node_role === 'mixel'), [allNodes]);
   const tunnels = data?.tunnels ?? [];
   const nodePanels = data?.node_panels ?? [];
+  const topClients = data?.top_clients ?? [];
 
   const avgRttForMixel = (nodeId: number): number | null => {
     const owned = tunnels.filter((tun) => tun.iran_node_id === nodeId && tun.enabled && tun.latency_ms > 0);
@@ -328,48 +428,73 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   };
 
   const isDark = theme === 'dark';
+  const axisColor = 'rgb(var(--text-muted))';
+  const gridColor = isDark ? 'rgba(130,160,255,0.12)' : 'rgba(60,70,100,0.14)';
 
-  const onlineNodesCount = [...vpnNodes, ...mixelNodes].filter((n) => n.status === 'online').length;
-  const kpis: {
-    label: string;
-    value: string;
-    icon: typeof Users;
-    dot: 'ok' | 'warn' | 'bad' | 'muted';
-  }[] = [
+  const onlineNodes = allNodes.filter((n) => n.status === 'online');
+  const onlineNodesCount = onlineNodes.length;
+  const avgOf = (pick: (n: NodeServer) => number) =>
+    onlineNodes.length === 0 ? 0 : onlineNodes.reduce((acc, n) => acc + (pick(n) || 0), 0) / onlineNodes.length;
+  const ringSub = `${t.info.avgNodesPrefix} ${onlineNodes.length} ${onlineNodes.length === 1 ? t.info.nodeUnit : t.info.nodesUnit}`;
+
+  const kpis: { label: string; value: string; icon: Icon; tone: 'accent' | 'ok' | 'warn'; live?: boolean }[] = [
+    { label: t.info.totalUsers, value: String(data?.total_users ?? 0), icon: Users, tone: 'accent' },
     {
-      label: t.info.totalUsers,
-      value: String(data?.total_users ?? 0),
-      icon: Users,
-      dot: 'muted',
-    },
-    {
-      label: isFa ? 'آنلاین اکنون' : 'Online Now',
+      label: t.info.onlineNow,
       value: String(data?.online_users ?? 0),
-      icon: Wifi,
-      dot: (data?.online_users ?? 0) > 0 ? 'ok' : 'muted',
+      icon: WifiHigh,
+      tone: 'ok',
+      live: (data?.online_users ?? 0) > 0,
     },
     {
-      label: isFa ? 'نودهای فعال' : 'Active Nodes',
+      label: t.info.activeNodes,
       value: `${onlineNodesCount}/${allNodes.length}`,
-      icon: Server,
-      dot:
-        allNodes.length === 0
-          ? 'muted'
-          : onlineNodesCount === allNodes.length
-            ? 'ok'
-            : onlineNodesCount > 0
-              ? 'warn'
-              : 'bad',
+      icon: HardDrives,
+      tone: allNodes.length > 0 && onlineNodesCount < allNodes.length ? 'warn' : 'accent',
+    },
+    { label: t.info.totalTraffic, value: formatBytes(data?.total_traffic_bytes ?? 0), icon: Pulse, tone: 'accent' },
+  ];
+
+  const metricTabs: { key: MetricKey; label: string; value: string; sub: string; icon: Icon }[] = [
+    {
+      key: 'network',
+      label: t.info.tabNetworkThroughput,
+      value: lastPoint ? `${formatBytes(lastPoint.rxKB * 1024)}/s` : '-',
+      sub: lastPoint ? `↑ ${formatBytes(lastPoint.txKB * 1024)}/s` : 'RX / TX',
+      icon: Broadcast,
     },
     {
-      label: t.info.totalTraffic,
-      value: formatBytes(data?.total_traffic_bytes ?? 0),
-      icon: Activity,
-      dot: 'muted',
+      key: 'sockets',
+      label: t.info.tabActiveSockets,
+      value: String((data?.tcp_connections ?? 0) + (data?.udp_connections ?? 0)),
+      sub: `TCP ${data?.tcp_connections ?? 0} · UDP ${data?.udp_connections ?? 0}`,
+      icon: Network,
+    },
+    {
+      key: 'online',
+      label: t.info.onlineUsers,
+      value: String(data?.online_users ?? 0),
+      sub: t.info.rightNow,
+      icon: Users,
     },
   ];
 
-  const renderServerCard = (node: NodeServer, isMixel: boolean) => {
+  const series =
+    metric === 'network'
+      ? [
+          { key: 'rxKB', name: `${t.info.rxRate} (KB/s)`, color: 'var(--accent-primary)' },
+          { key: 'txKB', name: `${t.info.txRate} (KB/s)`, color: '#10B981' },
+        ]
+      : metric === 'sockets'
+        ? [
+            { key: 'tcp', name: 'TCP', color: 'var(--accent-primary)' },
+            { key: 'udp', name: 'UDP', color: '#10B981' },
+          ]
+        : [{ key: 'online', name: t.info.onlineUsers, color: 'var(--accent-primary)' }];
+
+  const tunnelsUp = tunnels.filter((x) => x.status === 'up').length;
+
+  const renderServerBlade = (node: NodeServer, isMixel: boolean) => {
     const expanded = expandedNode === node.id;
     const eng = node.engine_status;
     const combinedErrors = [...(node.error_logs ?? [])];
@@ -388,26 +513,18 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
     );
     const upStatus = node.update_status || '';
     const isUpdating = upStatus === 'downloading' || upStatus === 'verifying' || upStatus === 'restarting';
+    const online = node.status === 'online';
 
     return (
-      <Card key={node.id} className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-hairline bg-subtle ${
-                isMixel
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-emerald-600 dark:text-emerald-400'
-              }`}
-            >
-              {isMixel ? <Network className="h-4 w-4" /> : <Server className="h-4 w-4" />}
-            </div>
+      <div key={node.id} className="mg-glass p-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="flex min-w-0 items-center gap-3">
+            <Tile icon={isMixel ? Network : HardDrives} tone={isMixel ? 'warn' : 'ok'} />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="truncate text-sm font-semibold text-ink">{node.name}</span>
-                <Badge tone={isMixel ? 'amber' : 'emerald'}>
-                  {isMixel ? t.info.roleIranTunnel : t.info.roleNodeServer}
-                </Badge>
+                <Led tone={online ? 'ok' : 'bad'} pulse={online} />
+                <span className="text-[11px] text-inkMuted">{online ? t.online : t.offline}</span>
                 {upStatus === 'downloading' && <Badge tone="amber">{t.info.updateDownloading}</Badge>}
                 {upStatus === 'verifying' && <Badge tone="amber">{t.info.updateVerifying}</Badge>}
                 {upStatus === 'restarting' && <Badge tone="emerald">{t.info.updateRestarting}</Badge>}
@@ -418,100 +535,20 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   </Badge>
                 )}
               </div>
-              <div dir="ltr" className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-inkMuted">
+              <div dir="ltr" className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-inkMuted">
                 <span className={privacyClass}>{node.host}</span>
                 {node.agent_version && <span>· {node.agent_version}</span>}
                 {eng?.uptime_sec ? (
                   <span className="inline-flex items-center gap-1 text-inkSecondary">
-                    <Clock className="h-3 w-3" /> {formatUptime(eng.uptime_sec)}
+                    <Clock size={11} weight="bold" /> {formatUptime(eng.uptime_sec)}
                   </span>
                 ) : null}
               </div>
             </div>
           </div>
-          <Badge tone={node.status === 'online' ? 'emerald' : 'rose'} dot>
-            {node.status === 'online' ? t.online : t.offline}
-          </Badge>
-        </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {!isMixel ? (
-            <>
-              <Badge
-                tone={
-                  eng?.xray_running
-                    ? 'emerald'
-                    : eng?.xray_error
-                      ? 'rose'
-                      : 'neutral'
-                }
-              >
-                <Shield className="h-3 w-3" />
-                {t.info.xrayEngine}: {eng?.xray_running ? t.info.running : eng?.xray_error ? t.info.stopped : t.info.idle}
-              </Badge>
-              <Badge
-                tone={
-                  eng?.wg_running
-                    ? 'emerald'
-                    : eng?.wg_error
-                      ? 'rose'
-                      : 'neutral'
-                }
-              >
-                {t.info.wgEngine}:{' '}
-                {eng?.wg_running
-                  ? `${t.active} (${eng.wg_peers ?? 0})`
-                  : eng?.wg_error
-                    ? t.info.stopped
-                    : t.info.idle}
-              </Badge>
-              <Badge tone="neutral">
-                {t.info.activeInbounds}: {eng?.active_inbounds ?? 0}
-              </Badge>
-              <Badge tone="neutral">
-                {t.info.onlineUsers}: {node.active_clients}
-              </Badge>
-            </>
-          ) : (
-            <>
-              <Badge tone={node.active_tunnels > 0 ? 'emerald' : 'neutral'}>
-                {t.info.activeTunnels}: {node.active_tunnels}
-              </Badge>
-              <Badge tone={avgRtt !== null && avgRtt < 150 ? 'emerald' : avgRtt !== null ? 'amber' : 'neutral'}>
-                {t.info.avgRtt}: {avgRtt !== null ? `${avgRtt.toFixed(1)} ms` : '-'}
-              </Badge>
-            </>
-          )}
-        </div>
-
-        <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
-          <div className="rounded-md border border-hairline bg-subtle p-2.5">
-            <div className="mb-1 flex items-center gap-1 text-[11px] text-inkMuted">
-              <Cpu className="h-3 w-3" /> {t.info.cpu}
-            </div>
-            <Meter label="" value={node.cpu_usage} color="bg-accent" />
-          </div>
-          <div className="rounded-md border border-hairline bg-subtle p-2.5">
-            <div className="mb-1 flex items-center gap-1 text-[11px] text-inkMuted">
-              <MemoryStick className="h-3 w-3" /> {t.info.ram}
-            </div>
-            <Meter label="" value={node.ram_usage} color="bg-accent" />
-          </div>
-          <div className="rounded-md border border-hairline bg-subtle p-2.5">
-            <div className="mb-1 flex items-center gap-1 text-[11px] text-inkMuted">
-              <HardDrive className="h-3 w-3" /> {t.info.disk}
-            </div>
-            <Meter label="" value={node.disk_usage} color="bg-accent" />
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5 text-xs text-inkMuted">
-          <div dir="ltr" className="flex items-center gap-3 font-mono">
-            <span className="text-emerald-600 dark:text-emerald-400">↓ {formatBytes(node.net_rx_rate)}/s</span>
-            <span className="text-inkSecondary">↑ {formatBytes(node.net_tx_rate)}/s</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {isSuper && node.status === 'online' && (
+          <div className="flex flex-wrap items-center gap-1">
+            {isSuper && online && (
               <>
                 <Button
                   size="sm"
@@ -519,8 +556,8 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   disabled={restartEngineMutation.isPending}
                   onClick={() => restartEngineMutation.mutate({ id: node.id, engine: 'all' })}
                 >
-                  <RotateCw className="h-3 w-3" />
-                  {isMixel ? (isFa ? 'ریستارت تانل‌ها' : 'Restart') : t.info.restartEngine}
+                  <ArrowsClockwise size={13} weight="bold" />
+                  {isMixel ? t.info.restartTunnels : t.info.restartEngine}
                 </Button>
                 {isMixel && (
                   <Button
@@ -528,13 +565,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                     variant="ghost"
                     disabled={restartEngineMutation.isPending}
                     onClick={() => {
-                      if (window.confirm(isFa ? 'سرویس mixel روی این سرور ایران ریستارت شود؟' : 'Restart mixel agent process on this Iran relay?')) {
+                      if (window.confirm(t.info.restartAgentConfirm)) {
                         restartEngineMutation.mutate({ id: node.id, engine: 'agent' });
                       }
                     }}
                   >
-                    <Power className="h-3 w-3" />
-                    {isFa ? 'ریستارت ایجنت' : 'Restart Agent'}
+                    <Power size={13} weight="bold" />
+                    {t.info.restartAgent}
                   </Button>
                 )}
                 <Button
@@ -544,179 +581,195 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   onClick={() => updateNodeMutation.mutate(node.id)}
                 >
                   {isUpdating ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <CircleNotch size={13} weight="bold" className="animate-spin" />
                   ) : (
-                    <DownloadCloud className="h-3 w-3" />
+                    <CloudArrowDown size={13} weight="bold" />
                   )}
-                  {isOutdated ? t.info.updateNow : (isFa ? 'بروزرسانی' : 'Update')}
+                  {isOutdated ? t.info.updateNow : t.update}
                 </Button>
               </>
             )}
-            <span>
-              {t.info.lastSeen}:{' '}
-              <span dir="ltr" className="font-mono text-inkSecondary">
-                {node.last_seen ? formatLocalTime(node.last_seen) : t.info.never}
-              </span>
-            </span>
+            <Button size="sm" variant="ghost" onClick={() => setExpandedNode(expanded ? null : node.id)}>
+              <WarningCircle
+                size={13}
+                weight={combinedErrors.length > 0 ? 'fill' : 'bold'}
+                className={combinedErrors.length > 0 ? 'text-warn' : undefined}
+              />
+              {t.info.errorLogs} ({combinedErrors.length})
+              {expanded ? <CaretUp size={11} weight="bold" /> : <CaretDown size={11} weight="bold" />}
+            </Button>
           </div>
         </div>
 
-        <div className="mt-2.5">
-          <button
-            type="button"
-            onClick={() => setExpandedNode(expanded ? null : node.id)}
-            className="flex w-full items-center justify-between rounded-md border border-hairline bg-subtle px-3 py-1.5 text-xs text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
-          >
-            <span className="flex items-center gap-2">
-              <AlertTriangle
-                className={`h-3.5 w-3.5 ${combinedErrors.length > 0 ? 'text-amber-500' : 'text-inkMuted'}`}
+        <div className="mg-sharp mt-3 flex flex-wrap items-stretch">
+          {!isMixel ? (
+            <>
+              <StatusCell
+                label={`${t.info.xrayEngine}:`}
+                value={eng?.xray_running ? t.info.running : eng?.xray_error ? t.info.stopped : t.info.idle}
+                tone={eng?.xray_running ? 'ok' : eng?.xray_error ? 'bad' : 'muted'}
               />
-              {t.info.errorLogs} ({combinedErrors.length})
-            </span>
-            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-          {expanded && (
-            <div
-              dir="ltr"
-              className="mt-2 max-h-36 overflow-y-auto rounded-md border border-hairline bg-panel p-2.5 font-mono text-[11px] text-inkSecondary"
-            >
-              {combinedErrors.length === 0 ? (
-                <div className="text-inkMuted">{t.info.noErrors}</div>
-              ) : (
-                combinedErrors.map((line, i) => (
-                  <div key={i} className="border-b border-hairline py-1 last:border-0 break-all">
-                    {line}
-                  </div>
-                ))
-              )}
+              <StatusCell
+                label={`${t.info.wgEngine}:`}
+                value={eng?.wg_running ? `${t.active} (${eng.wg_peers ?? 0})` : eng?.wg_error ? t.info.stopped : t.info.idle}
+                tone={eng?.wg_running ? 'ok' : eng?.wg_error ? 'bad' : 'muted'}
+              />
+              <StatusCell label={`${t.info.activeInbounds}:`} value={String(eng?.active_inbounds ?? 0)} tone="muted" />
+              <StatusCell label={`${t.info.onlineUsers}:`} value={String(node.active_clients)} tone={node.active_clients > 0 ? 'ok' : 'muted'} />
+            </>
+          ) : (
+            <>
+              <StatusCell label={`${t.info.activeTunnels}:`} value={String(node.active_tunnels)} tone={node.active_tunnels > 0 ? 'ok' : 'muted'} />
+              <StatusCell
+                label={`${t.info.avgRtt}:`}
+                value={avgRtt !== null ? `${avgRtt.toFixed(1)} ms` : '-'}
+                tone={avgRtt !== null ? (avgRtt < 150 ? 'ok' : 'warn') : 'muted'}
+              />
+              <div dir="ltr" className="flex items-center gap-2 border-s border-hairline px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
+                <span className="text-ok">↓ {formatBytes(node.net_rx_rate)}/s</span>
+                <span className="text-inkSecondary">↑ {formatBytes(node.net_tx_rate)}/s</span>
+              </div>
+            </>
+          )}
+          {!isMixel && (
+            <div dir="ltr" className="ms-auto flex items-center gap-2 border-s border-hairline px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
+              <span className="text-ok">↓ {formatBytes(node.net_rx_rate)}/s</span>
+              <span className="text-inkSecondary">↑ {formatBytes(node.net_tx_rate)}/s</span>
             </div>
           )}
         </div>
-      </Card>
+
+        <div className="mt-3 grid grid-cols-3 gap-4">
+          <SharpBar label={t.info.cpu} value={node.cpu_usage} />
+          <SharpBar label={t.info.ram} value={node.ram_usage} />
+          <SharpBar label={t.info.disk} value={node.disk_usage} />
+        </div>
+
+        {expanded && (
+          <div dir="ltr" className="mg-sharp mt-3 max-h-36 overflow-y-auto p-2.5 font-mono text-[11px] text-inkSecondary">
+            {combinedErrors.length === 0 ? (
+              <div className="text-inkMuted">{t.info.noErrors}</div>
+            ) : (
+              combinedErrors.map((line, i) => (
+                <div key={i} className="break-all border-b border-hairline py-1 last:border-0">
+                  {line}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
     );
   };
 
+  const stripActionCls = 'mg-sharp inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-inkSecondary transition-colors hover:text-ink disabled:opacity-50';
+  const stripLinkCls = 'ms-1 text-[11px] font-semibold text-accent transition-opacity hover:opacity-75';
+
   return (
     <div className="space-y-4">
-      <Card className="px-3.5 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-inset px-2 py-1">
-              <Package className="h-3.5 w-3.5 text-inkMuted" />
-              <span className="text-inkMuted">{isFa ? 'پنل' : 'Panel'}</span>
-              <span dir="ltr" className="font-mono font-semibold text-ink">
-                {masterVersion}
-              </span>
-              {isSuper && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPanelRelease(null);
-                    setPanelVersionModalOpen(true);
-                  }}
-                  className="ms-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-inkSecondary transition-colors hover:bg-subtle hover:text-ink"
-                >
-                  {isFa ? 'تغییر' : 'Update'}
-                </button>
-              )}
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-inset px-2 py-1">
-              <Shield className="h-3.5 w-3.5 text-inkMuted" />
-              <span className="text-inkMuted">Xray</span>
-              <span dir="ltr" className="font-mono font-semibold text-ink">
-                {liveXrayVersion || '-'}
-              </span>
-              {isSuper && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedXrayRelease(null);
-                    setXrayTargetNodeId('all');
-                    setXrayVersionModalOpen(true);
-                  }}
-                  className="ms-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-inkSecondary transition-colors hover:bg-subtle hover:text-ink"
-                >
-                  {isFa ? 'تغییر' : 'Switch'}
-                </button>
-              )}
-            </div>
-
-            <Badge tone="neutral">
-              <Database className="h-3 w-3" />
-              <span>{isFa ? 'دیتابیس:' : 'DB:'}</span>
-              <span dir="ltr" className="font-mono font-semibold text-ink">
-                {dbEngineLabel}
-              </span>
-            </Badge>
-
-            <Badge tone="emerald">
-              <Clock className="h-3 w-3" />
-              <span>{isFa ? 'آپتایم پنل:' : 'Panel Uptime:'}</span>
-              <span dir="ltr" className="font-mono font-semibold">
-                {formatUptime(data?.panel_uptime_sec)}
-              </span>
-            </Badge>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => infoQuery.refetch()}
-              disabled={infoQuery.isFetching}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${infoQuery.isFetching ? 'animate-spin' : ''}`} />
-              {t.refresh}
-            </Button>
+      <div className="mg-sharp flex flex-wrap items-stretch justify-between gap-y-2">
+        <div className="flex flex-wrap items-stretch text-xs">
+          <StripCell>
+            <Package size={14} weight="duotone" className="text-inkMuted" />
+            <span className="text-inkMuted">{t.info.panelLabel}</span>
+            <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+              {masterVersion}
+            </span>
             {isSuper && (
-              <>
-                <Button size="sm" variant="ghost" disabled={backupBusy} onClick={handleQuickBackup}>
-                  <Download className="h-3.5 w-3.5" />
-                  {t.info.quickBackup}
-                </Button>
-                <input
-                  ref={restoreInputRef}
-                  type="file"
-                  accept=".mgbak,application/octet-stream"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] ?? null;
-                    if (f) {
-                      setRestoreFile(f);
-                      setRestoreOpen(true);
-                    }
-                    e.target.value = '';
-                  }}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={backupBusy}
-                  onClick={() => restoreInputRef.current?.click()}
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  {t.info.quickRestore}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-bad hover:bg-bad/10 hover:text-bad"
-                  disabled={restartingPanel}
-                  onClick={() => setRestartConfirmOpen(true)}
-                >
-                  <Power className="h-3.5 w-3.5" />
-                  {t.info.restartPanel}
-                </Button>
-              </>
+              <button
+                type="button"
+                className={stripLinkCls}
+                onClick={() => {
+                  setSelectedPanelRelease(null);
+                  setPanelVersionModalOpen(true);
+                }}
+              >
+                {t.update}
+              </button>
             )}
-          </div>
+          </StripCell>
+          <StripCell>
+            <ShieldCheck size={14} weight="duotone" className="text-inkMuted" />
+            <span className="text-inkMuted">Xray</span>
+            <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+              {liveXrayVersion || '-'}
+            </span>
+            {isSuper && (
+              <button
+                type="button"
+                className={stripLinkCls}
+                onClick={() => {
+                  setSelectedXrayRelease(null);
+                  setXrayTargetNodeId('all');
+                  setXrayVersionModalOpen(true);
+                }}
+              >
+                {t.info.switchVersion}
+              </button>
+            )}
+          </StripCell>
+          <StripCell>
+            <Database size={14} weight="duotone" className="text-inkMuted" />
+            <span className="text-inkMuted">{t.info.dbLabel}</span>
+            <span dir="ltr" className="font-mono font-semibold text-ink">
+              {dbEngineLabel}
+            </span>
+          </StripCell>
+          <StripCell>
+            <Clock size={14} weight="duotone" className="text-ok" />
+            <span className="text-inkMuted">{t.info.panelUptime}</span>
+            <span dir="ltr" className="font-mono font-semibold tabular-nums text-ok">
+              {formatUptime(data?.panel_uptime_sec)}
+            </span>
+          </StripCell>
         </div>
-      </Card>
+
+        <div className="flex flex-wrap items-center gap-1.5 px-2">
+          <button type="button" className={stripActionCls} onClick={() => infoQuery.refetch()} disabled={infoQuery.isFetching}>
+            <ArrowsClockwise size={13} weight="bold" className={infoQuery.isFetching ? 'animate-spin' : undefined} />
+            {t.refresh}
+          </button>
+          {isSuper && (
+            <>
+              <button type="button" className={stripActionCls} disabled={backupBusy} onClick={handleQuickBackup}>
+                <DownloadSimple size={13} weight="bold" />
+                {t.info.quickBackup}
+              </button>
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".mgbak,application/octet-stream"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  if (f) {
+                    setRestoreFile(f);
+                    setRestoreOpen(true);
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <button type="button" className={stripActionCls} disabled={backupBusy} onClick={() => restoreInputRef.current?.click()}>
+                <UploadSimple size={13} weight="bold" />
+                {t.info.quickRestore}
+              </button>
+              <button
+                type="button"
+                className={cn(stripActionCls, 'text-bad hover:text-bad')}
+                disabled={restartingPanel}
+                onClick={() => setRestartConfirmOpen(true)}
+              >
+                <Power size={13} weight="bold" />
+                {t.info.restartPanel}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
 
       {restartingPanel && (
-        <div className="flex items-center gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+        <div className="mg-sharp flex items-center gap-3 px-4 py-3 text-xs text-warn">
+          <CircleNotch size={16} weight="bold" className="shrink-0 animate-spin" />
           <div>
             <div className="font-semibold">{t.info.restartingPanelTitle}</div>
             <div className="mt-0.5 opacity-90">{t.info.restartingPanelDesc}</div>
@@ -725,440 +778,276 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       )}
 
       {opsFeedback && (
-        <div
-          className={
-            opsFeedback.type === 'ok'
-              ? 'rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-700 dark:text-emerald-400'
-              : 'rounded-md border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400'
-          }
-        >
-          {opsFeedback.text}
-        </div>
+        <div className={cn('mg-sharp px-3.5 py-2 text-xs', opsFeedback.type === 'ok' ? 'text-ok' : 'text-bad')}>{opsFeedback.text}</div>
       )}
 
-      <Card className="overflow-hidden">
-        <div className="grid grid-cols-2 xl:grid-cols-4">
-          {kpis.map((kpi, idx) => {
-            const Icon = kpi.icon;
-            return (
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="mg-glass flex min-w-0 flex-col rounded-[22px] p-5 xl:col-span-5">
+          <div className="grid grid-cols-3 gap-2">
+            <Ring label={t.info.cpu} value={avgOf((n) => n.cpu_usage)} icon={Cpu} sub={ringSub} />
+            <Ring label={t.info.ram} value={avgOf((n) => n.ram_usage)} icon={Memory} sub={ringSub} />
+            <Ring label={t.info.disk} value={avgOf((n) => n.disk_usage)} icon={HardDrive} sub={ringSub} />
+          </div>
+          <div className="mt-5 grid flex-1 grid-cols-2 border-t border-hairline">
+            {kpis.map((kpi, idx) => (
               <div
                 key={kpi.label}
                 className={cn(
-                  'min-w-0 p-4',
-                  idx % 2 === 1 && 'border-s border-hairline',
-                  idx >= 2 && 'border-t border-hairline xl:border-t-0',
-                  idx > 0 && 'xl:border-s xl:border-hairline',
+                  'flex min-w-0 items-center gap-3 px-1 py-4',
+                  idx % 2 === 1 && 'border-s border-hairline ps-4',
+                  idx >= 2 && 'border-t border-hairline',
                 )}
               >
-                <div className="flex items-center justify-between gap-2 text-xs font-medium text-inkMuted">
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <StatusDot tone={kpi.dot} />
+                <Tile icon={kpi.icon} tone={kpi.tone} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-inkMuted">
+                    {kpi.live !== undefined && <Led tone={kpi.live ? 'ok' : 'muted'} pulse={kpi.live} />}
                     <span className="truncate">{kpi.label}</span>
-                  </span>
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                </div>
-                <div dir="ltr" className="mt-2 truncate text-start font-mono text-[26px] font-semibold leading-tight tabular-nums text-ink">
-                  {kpi.value}
+                  </div>
+                  <div dir="ltr" className="truncate text-start font-mono text-[24px] font-semibold leading-tight tabular-nums text-ink">
+                    {kpi.value}
+                  </div>
                 </div>
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
-      </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card className="min-w-0 p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-ink">{t.info.trafficChartTitle}</h2>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-inkMuted">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                {t.info.rxRate}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#A1A1AA]" />
-                {t.info.txRate}
-              </span>
+        <div className="mg-glass flex min-w-0 flex-col rounded-[22px] p-5 xl:col-span-7">
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+            {metricTabs.map((tab) => {
+              const active = metric === tab.key;
+              const TabIcon = tab.icon;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setMetric(tab.key)}
+                  className={cn(
+                    'mg-sharp flex min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-start transition-colors',
+                    active ? 'border-accent text-ink' : 'text-inkMuted hover:text-ink',
+                  )}
+                  style={active ? { borderColor: 'rgb(var(--accent))', boxShadow: 'inset 0 -2px 0 rgb(var(--accent))' } : undefined}
+                >
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+                    <TabIcon size={13} weight={active ? 'fill' : 'bold'} className={active ? 'text-accent' : undefined} />
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  <span dir="ltr" className="font-mono text-[18px] font-semibold leading-tight tabular-nums text-ink">
+                    {tab.value}
+                  </span>
+                  <span dir="ltr" className="font-mono text-[10px] tabular-nums text-inkMuted">
+                    {tab.sub}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mg-sharp mt-3 flex-1 p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-3 text-[11px] text-inkMuted">
+              {series.map((s) => (
+                <span key={s.key} className="flex items-center gap-1.5">
+                  <span className="h-[3px] w-3" style={{ background: s.color }} />
+                  {s.name}
+                </span>
+              ))}
+            </div>
+            <div dir="ltr" className="h-64 w-full xl:h-72">
+              {chartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData}>
+                    <defs>
+                      {series.map((s) => (
+                        <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={s.color} stopOpacity={0.28} />
+                          <stop offset="95%" stopColor={s.color} stopOpacity={0} />
+                        </linearGradient>
+                      ))}
+                    </defs>
+                    <CartesianGrid vertical={false} strokeDasharray="1 4" stroke={gridColor} />
+                    <XAxis dataKey="time" stroke={axisColor} tickLine={false} axisLine={false} fontSize={10} minTickGap={28} />
+                    <YAxis stroke={axisColor} tickLine={false} axisLine={false} fontSize={10} width={38} allowDecimals={metric === 'network'} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'rgb(var(--bg-panel))',
+                        border: '1px solid var(--border-sharp)',
+                        color: 'rgb(var(--text-primary))',
+                        borderRadius: '3px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    {series.map((s) => (
+                      <Area
+                        key={s.key}
+                        type="monotone"
+                        dataKey={s.key}
+                        name={s.name}
+                        stroke={s.color}
+                        strokeWidth={2}
+                        fill={`url(#grad-${s.key})`}
+                        isAnimationActive
+                        animationDuration={450}
+                      />
+                    ))}
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-xs text-inkMuted">{t.noData}</div>
+              )}
             </div>
           </div>
-          <div dir="ltr" className="h-52 w-full sm:h-56">
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="rxGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.14} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="txGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#A1A1AA" stopOpacity={0.14} />
-                      <stop offset="95%" stopColor="#A1A1AA" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} strokeDasharray="1 4" stroke={isDark ? '#3f3f46' : '#d4d4d8'} />
-                  <XAxis dataKey="time" stroke={isDark ? '#71717a' : '#71717a'} tickLine={false} axisLine={false} fontSize={10} minTickGap={24} />
-                  <YAxis stroke={isDark ? '#71717a' : '#71717a'} tickLine={false} axisLine={false} fontSize={10} width={38} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: isDark ? '#121215' : '#ffffff',
-                      borderColor: isDark ? '#242429' : '#e4e4e7',
-                      color: isDark ? '#f4f4f5' : '#09090b',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="rxKB"
-                    name={`${t.info.rxRate} (KB/s)`}
-                    stroke="#10B981"
-                    strokeWidth={1.5}
-                    fill="url(#rxGrad)"
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="txKB"
-                    name={`${t.info.txRate} (KB/s)`}
-                    stroke="#A1A1AA"
-                    strokeWidth={1.5}
-                    fill="url(#txGrad)"
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-xs text-inkMuted">
-                {t.noData}
-              </div>
-            )}
-          </div>
-        </Card>
-
-        <Card className="min-w-0 p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-ink">
-              {lang === 'fa' ? 'اتصالات فعال (TCP و UDP)' : 'Active Connections (TCP & UDP)'}
-            </h2>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-inkMuted">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                TCP ({data?.tcp_connections ?? 0})
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#A1A1AA]" />
-                UDP ({data?.udp_connections ?? 0})
-              </span>
-            </div>
-          </div>
-          <div dir="ltr" className="h-52 w-full sm:h-56">
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="tcpGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.14} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="udpGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#A1A1AA" stopOpacity={0.14} />
-                      <stop offset="95%" stopColor="#A1A1AA" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} strokeDasharray="1 4" stroke={isDark ? '#3f3f46' : '#d4d4d8'} />
-                  <XAxis dataKey="time" stroke={isDark ? '#71717a' : '#71717a'} tickLine={false} axisLine={false} fontSize={10} minTickGap={24} />
-                  <YAxis stroke={isDark ? '#71717a' : '#71717a'} tickLine={false} axisLine={false} fontSize={10} width={34} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: isDark ? '#121215' : '#ffffff',
-                      borderColor: isDark ? '#242429' : '#e4e4e7',
-                      color: isDark ? '#f4f4f5' : '#09090b',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="tcp"
-                    name="TCP"
-                    stroke="#10B981"
-                    strokeWidth={1.5}
-                    fill="url(#tcpGrad)"
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="udp"
-                    name="UDP"
-                    stroke="#A1A1AA"
-                    strokeWidth={1.5}
-                    fill="url(#udpGrad)"
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-xs text-inkMuted">
-                {t.noData}
-              </div>
-            )}
-          </div>
-        </Card>
-
-        <Card className="min-w-0 p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-ink">{t.info.onlineUsers}</h2>
-            <div className="flex items-center gap-2 text-[11px] text-inkMuted">
-              <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-              <span>{data?.online_users ?? 0}</span>
-            </div>
-          </div>
-          <div dir="ltr" className="h-52 w-full sm:h-56">
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="onlineGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.14} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} strokeDasharray="1 4" stroke={isDark ? '#3f3f46' : '#d4d4d8'} />
-                  <XAxis dataKey="time" stroke={isDark ? '#71717a' : '#71717a'} tickLine={false} axisLine={false} fontSize={10} minTickGap={24} />
-                  <YAxis stroke={isDark ? '#71717a' : '#71717a'} tickLine={false} axisLine={false} fontSize={10} width={34} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: isDark ? '#121215' : '#ffffff',
-                      borderColor: isDark ? '#242429' : '#e4e4e7',
-                      color: isDark ? '#f4f4f5' : '#09090b',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="online"
-                    name={t.info.onlineUsers}
-                    stroke="#10B981"
-                    strokeWidth={1.5}
-                    fill="url(#onlineGrad)"
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-xs text-inkMuted">
-                {t.noData}
-              </div>
-            )}
-          </div>
-        </Card>
+        </div>
       </div>
 
-      <Card className="p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-accent" />
-            <h2 className="text-[15px] font-semibold text-ink">
-              {isFa ? 'پرمصرف‌ترین کاربران' : 'Top Traffic Users'}
-            </h2>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="min-w-0 space-y-5 xl:col-span-7">
+          <div className="space-y-3">
+            <SectionHead
+              title={t.info.vpnNodesGroup}
+              tone="emerald"
+              badge={`${vpnNodes.filter((n) => n.status === 'online').length}/${vpnNodes.length} ${t.online}`}
+            />
+            {vpnNodes.length === 0 ? (
+              <div className="mg-glass p-6 text-center text-xs text-inkMuted">{t.info.noNodes}</div>
+            ) : (
+              vpnNodes.map((node) => renderServerBlade(node, false))
+            )}
           </div>
-          <span className="text-xs text-inkMuted">
-            {isFa ? '۵ کاربر برتر بر اساس مجموع ترافیک' : 'Top 5 by total traffic'}
-          </span>
+
+          {mixelNodes.length > 0 && (
+            <div className="space-y-3">
+              <SectionHead
+                title={t.info.iranRelaysGroup}
+                tone="amber"
+                badge={`${mixelNodes.filter((n) => n.status === 'online').length}/${mixelNodes.length} ${t.online}`}
+              />
+              {mixelNodes.map((node) => renderServerBlade(node, true))}
+            </div>
+          )}
         </div>
-        {(data?.top_clients?.length ?? 0) === 0 ? (
-          <div className="rounded-lg border border-hairline bg-inset px-4 py-6 text-center text-sm text-inkMuted">
-            {isFa ? 'هنوز ترافیکی برای کاربران ثبت نشده است.' : 'No client traffic has been recorded yet.'}
-          </div>
-        ) : (
-          <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-inset">
-            {(data?.top_clients ?? []).map((client, idx) => {
-              const total = client.total_traffic_bytes || client.upload_bytes + client.download_bytes;
-              const limit = client.traffic_limit_bytes || 0;
-              const pct = limit > 0 ? Math.min(100, Math.round((total / limit) * 100)) : 0;
-              const barTone = pct >= 90 ? 'bg-bad' : pct >= 75 ? 'bg-warn' : 'bg-accent';
-              const dotTone = !client.enabled ? 'bad' : client.online ? 'ok' : 'muted';
-              return (
-                <div
-                  key={client.id}
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-sm"
-                >
-                  <span
-                    dir="ltr"
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-hairline bg-surface font-mono text-xs font-semibold tabular-nums text-inkSecondary"
-                  >
-                    {idx + 1}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <StatusDot tone={dotTone} />
-                      <span className={cn('truncate font-medium text-ink', privacyClass)}>
-                        {client.email_or_name}
+
+        <div className="min-w-0 space-y-4 xl:col-span-5">
+          <div className="mg-glass p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <Network size={17} weight="duotone" className="text-accent" />
+                {t.info.tunnelsHealthTitle}
+              </h2>
+              <span dir="ltr" className="font-mono text-[11px] tabular-nums text-inkMuted">
+                {tunnelsUp}/{tunnels.length} {t.info.statusUp}
+              </span>
+            </div>
+            {tunnels.length === 0 ? (
+              <div className="py-6 text-center text-xs text-inkMuted">{t.noData}</div>
+            ) : (
+              <div className="divide-y divide-hairline">
+                {tunnels.map((tun: TunnelItem) => {
+                  const tone: Tone =
+                    tun.status === 'up' ? 'ok' : tun.status === 'degraded' ? 'warn' : tun.status === 'down' ? 'bad' : 'muted';
+                  const label =
+                    tun.status === 'up'
+                      ? t.info.statusUp
+                      : tun.status === 'degraded'
+                        ? t.info.statusDegraded
+                        : tun.status === 'down'
+                          ? t.info.statusDown
+                          : t.info.statusPending;
+                  return (
+                    <div key={tun.id} dir="ltr" className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 font-mono text-[11px]">
+                      <Led tone={tone} pulse={tone === 'ok'} />
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-inkSecondary">
+                        <span className="truncate text-warn">{tun.iran_node_name}</span>
+                        <span className="tabular-nums">:{tun.listen_port}</span>
+                        <span className="text-inkMuted">───</span>
+                        <ArrowRight size={11} weight="bold" className="shrink-0 text-inkMuted" />
+                        <span className="truncate text-ok">{tun.foreign_node_name}</span>
+                        <span className="tabular-nums">:{tun.target_port}</span>
                       </span>
+                      <span className="mg-sharp px-1.5 py-0.5 text-[10px] font-semibold uppercase text-inkSecondary">{tun.mode}</span>
+                      <span className="tabular-nums text-inkMuted">
+                        {tun.latency_ms.toFixed(1)} ms · {tun.packet_loss.toFixed(0)}%
+                      </span>
+                      <span className="w-14 text-end text-[10px] text-inkMuted">{label}</span>
                     </div>
-                    {limit > 0 && (
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-hairline">
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mg-glass p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <Trophy size={17} weight="duotone" className="text-accent" />
+                {t.info.topTrafficTitle}
+              </h2>
+              <span className="text-[11px] text-inkMuted">{t.info.topFiveBadge}</span>
+            </div>
+            {topClients.length === 0 ? (
+              <div className="py-6 text-center text-xs text-inkMuted">
+                {t.info.noClientTrafficYet}
+              </div>
+            ) : (
+              <div className="divide-y divide-hairline">
+                {topClients.slice(0, 5).map((client, idx) => {
+                  const total = client.total_traffic_bytes || client.upload_bytes + client.download_bytes;
+                  const limit = client.traffic_limit_bytes || 0;
+                  const maxTotal = Math.max(...topClients.slice(0, 5).map((c) => c.total_traffic_bytes || c.upload_bytes + c.download_bytes), 1);
+                  const pct = limit > 0 ? clampPct((total / limit) * 100) : clampPct((total / maxTotal) * 100);
+                  const dotTone: Tone = !client.enabled ? 'bad' : client.online ? 'ok' : 'muted';
+                  return (
+                    <div key={client.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-2.5">
+                      <span dir="ltr" className="w-4 text-center font-mono text-xs font-semibold tabular-nums text-inkMuted">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Led tone={dotTone} pulse={dotTone === 'ok'} />
+                          <span className={cn('truncate text-xs font-medium text-ink', privacyClass)}>{client.email_or_name}</span>
+                        </div>
+                        <div className="mt-1.5 h-[3px] w-full bg-divider">
                           <div
-                            className={cn('h-full rounded-full transition-all', barTone)}
-                            style={{ width: `${pct}%` }}
+                            className="h-full transition-all duration-500"
+                            style={{ width: `${pct}%`, background: limit > 0 ? loadTone(pct) : 'rgb(var(--accent))' }}
                           />
                         </div>
-                        <span dir="ltr" className="shrink-0 font-mono text-[11px] tabular-nums text-inkMuted">
-                          {pct}%
-                        </span>
                       </div>
-                    )}
-                  </div>
-                  <div dir="ltr" className="text-end font-mono tabular-nums">
-                    <div className="text-sm font-semibold text-ink">{formatBytes(total)}</div>
-                    {limit > 0 && (
-                      <div className="text-[11px] text-inkMuted">/ {formatBytes(limit)}</div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
-
-      {tunnels.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ink">{t.info.tunnelsHealthTitle}</h2>
-            <div className="flex items-center gap-1.5">
-              <Badge tone="emerald">
-                {tunnels.filter((x) => x.status === 'up').length} {t.info.statusUp}
-              </Badge>
-              <Badge tone="amber">
-                {tunnels.filter((x) => x.status === 'degraded').length} {t.info.statusDegraded}
-              </Badge>
-              <Badge tone="rose">
-                {tunnels.filter((x) => x.status === 'down').length} {t.info.statusDown}
-              </Badge>
-            </div>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {tunnels.map((tun: TunnelItem) => {
-              const tone =
-                tun.status === 'up'
-                  ? 'emerald'
-                  : tun.status === 'degraded'
-                    ? 'amber'
-                    : tun.status === 'down'
-                      ? 'rose'
-                      : 'neutral';
-              const label =
-                tun.status === 'up'
-                  ? t.info.statusUp
-                  : tun.status === 'degraded'
-                    ? t.info.statusDegraded
-                    : tun.status === 'down'
-                      ? t.info.statusDown
-                      : t.info.statusPending;
-              return (
-                <Card key={tun.id} className="p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Network className="h-4 w-4 text-inkMuted" />
-                      <span className="text-xs font-semibold text-ink">{tun.name}</span>
-                      <Badge tone="neutral">{tun.mode.toUpperCase()}</Badge>
+                      <div dir="ltr" className="text-end font-mono tabular-nums">
+                        <div className="text-xs font-semibold text-ink">{formatBytes(total)}</div>
+                        {limit > 0 && <div className="text-[10px] text-inkMuted">/ {formatBytes(limit)}</div>}
+                      </div>
                     </div>
-                    <Badge tone={tone} dot>{label}</Badge>
-                  </div>
-                  <div
-                    dir="ltr"
-                    className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-subtle px-2.5 py-1.5 font-mono text-[11px]"
-                  >
-                    <span className="flex items-center gap-1.5 text-inkSecondary">
-                      <span className="text-amber-600 dark:text-amber-400">{tun.iran_node_name}</span>
-                      :{tun.listen_port}
-                      <ArrowRight className="h-3 w-3 text-inkMuted" />
-                      <span className="text-emerald-600 dark:text-emerald-400">{tun.foreign_node_name}</span>
-                      :{tun.target_port}
-                    </span>
-                    <span className="text-inkMuted">
-                      {tun.latency_ms.toFixed(1)} ms · {tun.packet_loss.toFixed(0)}% loss
-                    </span>
-                  </div>
-                </Card>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
-      )}
-
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-ink">{t.info.vpnNodesGroup}</h2>
-          <Badge tone="emerald">
-            {vpnNodes.filter((n) => n.status === 'online').length} / {vpnNodes.length} {t.online}
-          </Badge>
-        </div>
-
-        {vpnNodes.length === 0 ? (
-          <Card className="p-6 text-center text-xs text-inkMuted">{t.info.noNodes}</Card>
-        ) : (
-          <div className="grid gap-3.5 md:grid-cols-2">
-            {vpnNodes.map((node) => renderServerCard(node, false))}
-          </div>
-        )}
       </div>
 
-      {mixelNodes.length > 0 && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink">{t.info.iranRelaysGroup}</h2>
-            <Badge tone="amber">
-              {mixelNodes.filter((n) => n.status === 'online').length} / {mixelNodes.length} {t.online}
-            </Badge>
-          </div>
-          <div className="grid gap-3.5 md:grid-cols-2">
-            {mixelNodes.map((node) => renderServerCard(node, true))}
-          </div>
-        </div>
-      )}
-
       {nodePanels.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-ink">{t.info.remotePanelsGroup}</h2>
+        <div className="mg-glass p-5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Globe size={17} weight="duotone" className="text-accent" />
+              {t.info.remotePanelsGroup}
+            </h2>
             <Badge tone="emerald">
-              {nodePanels.filter((p) => p.status === 'online').length} / {nodePanels.length} {t.online}
+              {nodePanels.filter((p) => p.status === 'online').length}/{nodePanels.length} {t.online}
             </Badge>
           </div>
-
-          <div className="grid gap-3.5 md:grid-cols-2">
+          <div className="divide-y divide-hairline">
             {nodePanels.map((panel) => {
               const is3xui = panel.panel_type === '3xui';
-              const tone =
-                panel.status === 'online'
-                  ? 'emerald'
-                  : panel.status === 'auth_error'
-                    ? 'amber'
-                    : 'rose';
+              const tone: Tone = panel.status === 'online' ? 'ok' : panel.status === 'auth_error' ? 'warn' : 'bad';
               const statusText =
-                panel.status === 'online'
-                  ? t.online
-                  : panel.status === 'auth_error'
-                    ? t.info.authError
-                    : t.offline;
+                panel.status === 'online' ? t.online : panel.status === 'auth_error' ? t.info.authError : t.offline;
               return (
-                <Card key={panel.id} className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-hairline bg-subtle ${
-                          is3xui
-                            ? 'text-sky-600 dark:text-sky-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
-                      >
-                        {is3xui ? <Globe className="h-4 w-4" /> : <Server className="h-4 w-4" />}
-                      </div>
+                <div key={panel.id} className="py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Tile icon={is3xui ? Globe : HardDrives} tone={is3xui ? 'warn' : 'ok'} />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-semibold text-ink">{panel.name}</span>
@@ -1166,56 +1055,37 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                             {is3xui ? t.info.roleNodePanel3xui : t.info.roleNodePanelMixGate}
                           </Badge>
                         </div>
-                        <div dir="ltr" className={cn('truncate font-mono text-xs text-inkMuted', privacyClass)}>
+                        <div dir="ltr" className={cn('truncate font-mono text-[11px] text-inkMuted', privacyClass)}>
                           {panel.base_url}
                           {panel.detected_version ? ` · ${panel.detected_version}` : ''}
                         </div>
                       </div>
                     </div>
-                    <Badge tone={tone} dot>{statusText}</Badge>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-inkMuted">
+                      <Led tone={tone} pulse={tone === 'ok'} />
+                      {statusText}
+                    </span>
                   </div>
-
-                  <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
-                    <div className="rounded-md border border-hairline bg-subtle p-2.5">
-                      <div className="mb-1 flex items-center gap-1 text-[11px] text-inkMuted">
-                        <Cpu className="h-3 w-3" /> {t.info.cpu}
-                      </div>
-                      <Meter label="" value={panel.cpu_usage} color="bg-accent" />
-                    </div>
-                    <div className="rounded-md border border-hairline bg-subtle p-2.5">
-                      <div className="mb-1 flex items-center gap-1 text-[11px] text-inkMuted">
-                        <MemoryStick className="h-3 w-3" /> {t.info.ram}
-                      </div>
-                      <Meter label="" value={panel.ram_usage} color="bg-accent" />
-                    </div>
+                  <div className="mg-sharp mt-2.5 flex flex-wrap items-stretch">
+                    <StatusCell label={`${t.info.cpu}:`} value={`${clampPct(panel.cpu_usage)}%`} tone="muted" />
+                    <StatusCell label={`${t.info.ram}:`} value={`${clampPct(panel.ram_usage)}%`} tone="muted" />
+                    <StatusCell label={`${t.info.activeClients}:`} value={String(panel.online_clients)} tone="muted" />
+                    <StatusCell label={`${t.nodes.inboundsCount}:`} value={String(panel.inbound_count)} tone="muted" />
+                    <StatusCell
+                      label={`${t.info.lastSeen}:`}
+                      value={panel.last_seen ? formatLocalTime(panel.last_seen) : t.info.never}
+                      tone="muted"
+                    />
                   </div>
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5 text-xs text-inkMuted">
-                    <div>
-                      {t.info.activeClients}:{' '}
-                      <span className="font-mono font-semibold text-ink">{panel.online_clients}</span>
-                    </div>
-                    <div>
-                      {t.nodes.inboundsCount}:{' '}
-                      <span className="font-mono font-semibold text-ink">{panel.inbound_count}</span>
-                    </div>
-                    <div>
-                      {t.info.lastSeen}:{' '}
-                      <span dir="ltr" className="font-mono text-inkSecondary">
-                        {panel.last_seen ? formatLocalTime(panel.last_seen) : t.info.never}
-                      </span>
-                    </div>
-                  </div>
-
                   {panel.last_error && (
-                    <div className="mt-2.5 flex items-start gap-2 rounded-md border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-400">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <div className="mt-2 flex items-start gap-2 text-[11px] text-bad">
+                      <WarningCircle size={14} weight="fill" className="mt-0.5 shrink-0" />
                       <span dir="ltr" className="break-all font-mono">
                         {panel.last_error}
                       </span>
                     </div>
                   )}
-                </Card>
+                </div>
               );
             })}
           </div>
@@ -1224,7 +1094,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
       <Modal
         open={panelVersionModalOpen}
-        title={isFa ? 'مدیریت نسخه پنل MixGate' : 'MixGate Panel Version Manager'}
+        title={t.info.panelVersionModalTitle}
         onClose={() => {
           setPanelVersionModalOpen(false);
           setSelectedPanelRelease(null);
@@ -1232,9 +1102,9 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
         size="lg"
       >
         <div className="space-y-3.5">
-          <div className="flex items-center justify-between rounded-md border border-hairline bg-subtle px-3 py-2 text-xs">
+          <div className="mg-sharp flex items-center justify-between bg-subtle px-3 py-2 text-xs">
             <span className="text-inkMuted">
-              {isFa ? 'نسخه فعلی:' : 'Current version:'}{' '}
+              {t.info.currentVersion}{' '}
               <span dir="ltr" className="font-mono font-semibold text-ink">
                 {releasesQuery.data?.current_panel_version || masterVersion}
               </span>
@@ -1244,19 +1114,19 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               target="_blank"
               rel="noopener noreferrer"
               dir="ltr"
-              className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-600 hover:underline dark:text-emerald-400"
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
             >
-              Releases <ExternalLink className="h-3 w-3" />
+              Releases <ArrowSquareOut size={12} weight="bold" />
             </a>
           </div>
 
           {releasesQuery.isLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-inkMuted">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {isFa ? 'در حال دریافت لیست نسخه‌ها از گیت‌هاب...' : 'Fetching releases from GitHub...'}
+              <CircleNotch size={16} weight="bold" className="animate-spin" />
+              {t.info.fetchingReleases}
             </div>
           ) : releasesQuery.data?.panel_error ? (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+            <div className="mg-sharp border-bad/30 bg-bad/10 p-3 text-xs text-bad">
               {releasesQuery.data.panel_error}
             </div>
           ) : (
@@ -1270,12 +1140,12 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                     type="button"
                     disabled={isCurrent}
                     onClick={() => setSelectedPanelRelease(rel)}
-                    className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-start transition-colors ${
+                    className={`mg-sharp flex w-full items-center justify-between px-3 py-2 text-start transition-colors ${
                       isCurrent
-                        ? 'cursor-default border-emerald-500/30 bg-emerald-500/5 opacity-80'
+                        ? 'cursor-default border-ok/30 bg-ok/5 opacity-80'
                         : isSelected
-                          ? 'border-emerald-500 bg-emerald-500/10'
-                          : 'border-hairline bg-surface hover:border-hairlineHover hover:bg-subtle'
+                          ? 'border-accent bg-accent/10'
+                          : 'bg-surface hover:border-hairlineHover hover:bg-subtle'
                     }`}
                   >
                     <div className="min-w-0">
@@ -1283,18 +1153,18 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         <span dir="ltr" className="font-mono text-xs font-semibold text-ink">
                           {rel.tag_name}
                         </span>
-                        {rel.is_latest && <Badge tone="emerald">{isFa ? 'آخرین' : 'Latest'}</Badge>}
-                        {isCurrent && <Badge tone="neutral">{isFa ? 'فعلی' : 'Current'}</Badge>}
+                        {rel.is_latest && <Badge tone="emerald">{t.info.latestBadge}</Badge>}
+                        {isCurrent && <Badge tone="neutral">{t.info.currentBadge}</Badge>}
                         {rel.direction === 'upgrade' && (
                           <Badge tone="emerald">
-                            <ArrowUpCircle className="h-3 w-3" />
-                            {isFa ? 'ارتقا' : 'Upgrade'}
+                            <ArrowCircleUp size={12} weight="bold" />
+                            {t.info.upgradeBadge}
                           </Badge>
                         )}
                         {rel.direction === 'downgrade' && (
                           <Badge tone="amber">
-                            <ArrowDownCircle className="h-3 w-3" />
-                            {isFa ? 'تنزل نسخه' : 'Downgrade'}
+                            <ArrowCircleDown size={12} weight="bold" />
+                            {t.info.downgradeBadge}
                           </Badge>
                         )}
                       </div>
@@ -1304,7 +1174,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         </div>
                       )}
                     </div>
-                    {isSelected && <Check className="h-4 w-4 shrink-0 text-inkMuted" />}
+                    {isSelected && <Check size={16} weight="bold" className="shrink-0 text-accent" />}
                   </button>
                 );
               })}
@@ -1315,10 +1185,8 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           )}
 
           {selectedPanelRelease && (
-            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300">
-              {isFa
-                ? `آیا مطمئن هستید که می‌خواهید پنل و نودهای متصل را به نسخه ${selectedPanelRelease.tag_name} تغییر دهید؟ سرویس پنل برای چند ثانیه ریستارت می‌شود.`
-                : `Switch MixGate Panel and connected agents to ${selectedPanelRelease.tag_name}? The panel service will restart briefly.`}
+            <div className="mg-sharp border-warn/30 bg-warn/10 p-2.5 text-xs text-warn">
+              {t.info.panelSwitchConfirm.replace('{tag}', selectedPanelRelease.tag_name)}
             </div>
           )}
 
@@ -1337,14 +1205,10 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               disabled={!selectedPanelRelease || versionApplying}
               onClick={handleApplyPanelVersion}
             >
-              {versionApplying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
+              {versionApplying ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <CloudArrowDown size={14} weight="bold" />}
               {selectedPanelRelease
-                ? isFa
-                  ? `نصب ${selectedPanelRelease.tag_name}`
-                  : `Install ${selectedPanelRelease.tag_name}`
-                : isFa
-                  ? 'یک نسخه انتخاب کنید'
-                  : 'Select a version'}
+                ? t.info.installTag.replace('{tag}', selectedPanelRelease.tag_name)
+                : t.info.selectVersion}
             </Button>
           </div>
         </div>
@@ -1352,7 +1216,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
       <Modal
         open={xrayVersionModalOpen}
-        title={isFa ? 'تغییر نسخه هسته Xray-core' : 'Xray-core Version Manager'}
+        title={t.info.xrayVersionModalTitle}
         onClose={() => {
           setXrayVersionModalOpen(false);
           setSelectedXrayRelease(null);
@@ -1363,7 +1227,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                {isFa ? 'نود هدف' : 'Target Node'}
+                {t.info.targetNode}
               </label>
               <Select
                 value={xrayTargetNodeId}
@@ -1371,9 +1235,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                 options={[
                   {
                     value: 'all',
-                    label: isFa
-                      ? `همه نودهای آنلاین (${vpnNodes.filter((n) => n.status === 'online').length})`
-                      : `All Online VPN Nodes (${vpnNodes.filter((n) => n.status === 'online').length})`,
+                    label: `${t.info.allOnlineVpnNodes} (${vpnNodes.filter((n) => n.status === 'online').length})`,
                   },
                   ...vpnNodes.map((n) => ({
                     value: String(n.id),
@@ -1383,8 +1245,8 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               />
             </div>
             <div className="flex flex-col justify-end">
-              <div className="rounded-md border border-hairline bg-subtle px-3 py-2 text-xs">
-                <span className="text-inkMuted">{isFa ? 'نسخه فعال:' : 'Active:'} </span>
+              <div className="mg-sharp bg-subtle px-3 py-2 text-xs">
+                <span className="text-inkMuted">{t.info.activeVersion} </span>
                 <span dir="ltr" className="font-mono font-semibold text-ink">
                   {liveXrayVersion || '-'}
                 </span>
@@ -1394,11 +1256,11 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
           {releasesQuery.isLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-inkMuted">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {isFa ? 'در حال دریافت نسخه‌های Xray-core...' : 'Fetching Xray-core releases...'}
+              <CircleNotch size={16} weight="bold" className="animate-spin" />
+              {t.info.fetchingXrayReleases}
             </div>
           ) : releasesQuery.data?.xray_error ? (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+            <div className="mg-sharp border-bad/30 bg-bad/10 p-3 text-xs text-bad">
               {releasesQuery.data.xray_error}
             </div>
           ) : (
@@ -1411,12 +1273,12 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                     key={rel.tag_name}
                     type="button"
                     onClick={() => setSelectedXrayRelease(rel)}
-                    className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-start transition-colors ${
+                    className={`mg-sharp flex w-full items-center justify-between px-3 py-2 text-start transition-colors ${
                       isSelected
-                        ? 'border-sky-500 bg-sky-500/10'
+                        ? 'border-accent bg-accent/10'
                         : isCurrent
-                          ? 'border-emerald-500/30 bg-emerald-500/5 hover:border-hairlineHover'
-                          : 'border-hairline bg-surface hover:border-hairlineHover hover:bg-subtle'
+                          ? 'border-ok/30 bg-ok/5 hover:border-hairlineHover'
+                          : 'bg-surface hover:border-hairlineHover hover:bg-subtle'
                     }`}
                   >
                     <div className="min-w-0">
@@ -1424,18 +1286,18 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         <span dir="ltr" className="font-mono text-xs font-semibold text-ink">
                           {rel.tag_name}
                         </span>
-                        {rel.is_latest && <Badge tone="emerald">{isFa ? 'آخرین' : 'Latest'}</Badge>}
-                        {isCurrent && <Badge tone="neutral">{isFa ? 'فعلی' : 'Current'}</Badge>}
+                        {rel.is_latest && <Badge tone="emerald">{t.info.latestBadge}</Badge>}
+                        {isCurrent && <Badge tone="neutral">{t.info.currentBadge}</Badge>}
                         {rel.direction === 'upgrade' && (
                           <Badge tone="emerald">
-                            <ArrowUpCircle className="h-3 w-3" />
-                            {isFa ? 'ارتقا' : 'Upgrade'}
+                            <ArrowCircleUp size={12} weight="bold" />
+                            {t.info.upgradeBadge}
                           </Badge>
                         )}
                         {rel.direction === 'downgrade' && (
                           <Badge tone="amber">
-                            <ArrowDownCircle className="h-3 w-3" />
-                            {isFa ? 'تنزل نسخه' : 'Downgrade'}
+                            <ArrowCircleDown size={12} weight="bold" />
+                            {t.info.downgradeBadge}
                           </Badge>
                         )}
                       </div>
@@ -1445,7 +1307,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         </div>
                       )}
                     </div>
-                    {isSelected && <Check className="h-4 w-4 shrink-0 text-inkMuted" />}
+                    {isSelected && <Check size={16} weight="bold" className="shrink-0 text-accent" />}
                   </button>
                 );
               })}
@@ -1470,14 +1332,10 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               disabled={!selectedXrayRelease || versionApplying}
               onClick={handleApplyXrayVersion}
             >
-              {versionApplying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Shield className="h-3.5 w-3.5" />}
+              {versionApplying ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <ShieldCheck size={14} weight="bold" />}
               {selectedXrayRelease
-                ? isFa
-                  ? `اعمال Xray ${selectedXrayRelease.tag_name}`
-                  : `Apply Xray ${selectedXrayRelease.tag_name}`
-                : isFa
-                  ? 'یک نسخه انتخاب کنید'
-                  : 'Select a version'}
+                ? t.info.applyXrayTag.replace('{tag}', selectedXrayRelease.tag_name)
+                : t.info.selectVersion}
             </Button>
           </div>
         </div>
@@ -1485,8 +1343,8 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
       <Modal open={restoreOpen} title={t.settings.restoreConfirmTitle} onClose={() => setRestoreOpen(false)}>
         <div className="space-y-4">
-          <div className="flex items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
-            <ArchiveRestore className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="mg-sharp flex items-start gap-2.5 border-warn/30 bg-warn/10 p-3 text-xs text-warn">
+            <ArrowCounterClockwise size={16} weight="bold" className="mt-0.5 shrink-0" />
             <div>
               <div className="font-semibold">{restoreFile?.name}</div>
               <p className="mt-1">{t.settings.restoreConfirmWarn}</p>
@@ -1507,7 +1365,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               {t.cancel}
             </Button>
             <Button variant="primary" disabled={backupBusy || !restoreFile} onClick={handleConfirmQuickRestore}>
-              {backupBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArchiveRestore className="h-3.5 w-3.5" />}
+              {backupBusy ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <ArrowCounterClockwise size={14} weight="bold" />}
               {t.settings.restoreBtn}
             </Button>
           </div>
@@ -1522,7 +1380,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               {t.cancel}
             </Button>
             <Button variant="danger" onClick={handleConfirmRestartPanel}>
-              <Power className="h-3.5 w-3.5" />
+              <Power size={14} weight="bold" />
               {t.info.restartPanel}
             </Button>
           </div>

@@ -6,12 +6,12 @@ import {
   Check,
   Copy,
   Globe,
-  Pencil,
+  HardDrives,
+  PencilSimple,
   Plus,
   Power,
-  Server,
-  Trash2,
-} from 'lucide-react';
+  Trash,
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -463,7 +463,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
           </div>
           {canManage && (
             <Button onClick={() => openCreate()} disabled={inbounds.length === 0}>
-              <Plus className="h-4 w-4" />
+              <Plus size={15} weight="bold" />
               {t.hosts.addHost}
             </Button>
           )}
@@ -476,9 +476,9 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
         <div className="space-y-4">
           {groupedByInbound.map(({ inbound, hosts: groupHosts }) => (
             <Card key={inbound.id} className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-glass)] px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Globe className="h-4 w-4 text-emerald-500" />
+                  <Globe size={17} weight="duotone" className="text-accent" />
                   <span className="text-sm font-semibold text-ink">{inbound.tag}</span>
                   <Badge tone="emerald" className="font-mono uppercase">
                     {inbound.protocol}
@@ -488,14 +488,14 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                   </Badge>
                   {inbound.node_name && (
                     <Badge tone="slate">
-                      <Server className="h-3 w-3" />
+                      <HardDrives size={12} weight="duotone" />
                       {inbound.node_name}
                     </Badge>
                   )}
                 </div>
                 {canManage && (
                   <Button size="sm" variant="secondary" onClick={() => openCreate(inbound.id)}>
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus size={14} weight="bold" />
                     {t.hosts.addHost}
                   </Button>
                 )}
@@ -558,7 +558,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                             onClick={() => handleMove(groupHosts, idx, -1, inbound.id)}
                             title={t.hosts.moveUp}
                           >
-                            <ArrowUp className="h-3.5 w-3.5" />
+                            <ArrowUp size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -567,7 +567,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                             onClick={() => handleMove(groupHosts, idx, 1, inbound.id)}
                             title={t.hosts.moveDown}
                           >
-                            <ArrowDown className="h-3.5 w-3.5" />
+                            <ArrowDown size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -575,10 +575,10 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                             onClick={() => toggleMutation.mutate(h.id)}
                             title={h.enabled ? t.disabled : t.active}
                           >
-                            <Power className="h-3.5 w-3.5" />
+                            <Power size={14} weight="bold" />
                           </Button>
                           <Button size="sm" variant="secondary" onClick={() => openEdit(h)}>
-                            <Pencil className="h-3.5 w-3.5" />
+                            <PencilSimple size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -589,7 +589,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                               }
                             }}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="bold" />
                           </Button>
                         </div>
                       )}
@@ -646,7 +646,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
         footer={
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1 text-xs">
-              {formError && <span className="text-rose-600 dark:text-rose-400">{formError}</span>}
+              {formError && <span className="text-bad">{formError}</span>}
             </div>
             <div className="flex items-center gap-2">
               <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
@@ -718,7 +718,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                         key={chip}
                         type="button"
                         onClick={() => appendRemarkVar(chip)}
-                        className="rounded border border-hairline bg-panel px-1.5 py-0.5 font-mono text-[10px] text-inkSecondary transition-colors hover:border-emerald-500/40 hover:text-emerald-600 dark:hover:text-emerald-400"
+                        className="mg-sharp bg-inset px-1.5 py-0.5 font-mono text-[10px] text-inkSecondary transition-colors hover:border-accent hover:text-accent"
                       >
                         {chip}
                       </button>
@@ -854,7 +854,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                       value={xhttpExtraJson}
                       onChange={(e) => setXhttpExtraJson(e.target.value)}
                       placeholder='{"scMaxEachPostBytes": 1000000}'
-                      className="w-full rounded-md border border-hairline bg-subtle p-2.5 font-mono text-xs text-ink placeholder:text-inkMuted focus:border-accent focus:outline-none"
+                      className="mg-sharp w-full bg-inset p-2.5 font-mono text-xs text-ink placeholder:text-inkMuted focus:border-accent focus:outline-none"
                     />
                   </div>
                 </div>
@@ -862,21 +862,21 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
             </div>
           )}
 
-          <div className="rounded-lg border border-hairline bg-panel p-3.5">
+          <div className="mg-sharp bg-inset p-3.5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-ink">{t.hosts.exportPreview}</span>
               <Button type="button" size="sm" variant="ghost" onClick={copyPreview}>
                 {copiedPreview ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <Check size={14} weight="bold" className="text-ok" />
                 ) : (
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy size={14} weight="bold" />
                 )}
                 {copiedPreview ? t.copied : t.copy}
               </Button>
             </div>
             <pre
               dir="ltr"
-              className="max-h-28 overflow-auto rounded-md border border-hairline bg-subtle p-2.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400 whitespace-pre-wrap break-all"
+              className="mg-sharp max-h-28 overflow-auto bg-surface p-2.5 font-mono text-[11px] text-ink whitespace-pre-wrap break-all"
             >
               {livePreview}
             </pre>

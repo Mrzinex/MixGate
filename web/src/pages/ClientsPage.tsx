@@ -3,34 +3,34 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
-  AlertTriangle,
+  ArrowCounterClockwise,
+  ArrowSquareOut,
   CalendarPlus,
   Check,
   CheckSquare,
   Clock,
   Copy,
-  Download,
-  ExternalLink,
+  DeviceMobile,
+  DownloadSimple,
   FolderPlus,
   HardDrive,
   Info,
-  Layers,
-  LayoutGrid,
-  Link2,
-  Pencil,
+  Link,
+  MagnifyingGlass,
+  Note,
+  PencilSimple,
   Plus,
   Power,
   QrCode,
-  RotateCcw,
-  Search,
-  Smartphone,
   Square,
-  StickyNote,
-  Table2,
+  SquaresFour,
+  Stack,
+  Table,
   Tag,
-  Trash2,
+  Trash,
+  Warning,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -86,7 +86,7 @@ function InboundMultiPicker({
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-hairline bg-subtle p-2.5">
+    <div className="mg-sharp space-y-2 bg-subtle p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
         <span className="text-[11px] font-medium text-inkMuted">
           {selectedIds.length} / {inbounds.length} {selectedLabel}
@@ -120,17 +120,17 @@ function InboundMultiPicker({
                     type="button"
                     onClick={() => toggle(inb.id)}
                     className={cn(
-                      'flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-start text-xs transition-colors',
+                      'mg-sharp flex items-center justify-between gap-2 px-2.5 py-1.5 text-start text-xs transition-colors',
                       checked
-                        ? 'border-emerald-500/45 bg-emerald-500/10 text-ink'
-                        : 'border-hairline bg-surface text-inkSecondary hover:border-hairlineHover',
+                        ? 'border-accent bg-accent/10 text-ink'
+                        : 'bg-surface text-inkSecondary hover:border-hairlineHover',
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       {checked ? (
-                        <CheckSquare className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                        <CheckSquare size={14} weight="fill" className="shrink-0 text-accent" />
                       ) : (
-                        <Square className="h-3.5 w-3.5 shrink-0 text-inkMuted" />
+                        <Square size={14} className="shrink-0 text-inkMuted" />
                       )}
                       <span className="truncate font-medium">{inb.tag}</span>
                     </span>
@@ -155,9 +155,8 @@ function InboundMultiPicker({
 }
 
 export function ClientsPage({ currentAdmin }: ClientsPageProps) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const { privacyClass } = usePrivacy();
-  const isFa = lang === 'fa';
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -515,28 +514,28 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
           </Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden rounded-lg border border-hairline bg-inset p-0.5 md:inline-flex">
+          <div className="mg-sharp hidden rounded-[4px] bg-inset p-0.5 md:inline-flex">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              title={isFa ? 'نمای جدول' : 'Table View'}
+              title={t.tableView}
               className={cn(
-                'rounded-md px-2 py-1 text-xs transition-colors',
-                viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-hairlineHover' : 'text-inkMuted hover:text-ink',
+                'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
               )}
             >
-              <Table2 className="h-3.5 w-3.5" />
+              <Table size={15} weight="duotone" />
             </button>
             <button
               type="button"
               onClick={() => setViewMode('cards')}
-              title={isFa ? 'نمای کارت' : 'Card View'}
+              title={t.cardView}
               className={cn(
-                'rounded-md px-2 py-1 text-xs transition-colors',
-                viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-hairlineHover' : 'text-inkMuted hover:text-ink',
+                'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
               )}
             >
-              <LayoutGrid className="h-3.5 w-3.5" />
+              <SquaresFour size={15} weight="duotone" />
             </button>
           </div>
           {(canCreate || canEdit) && (
@@ -553,13 +552,13 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                 setGroupModalOpen(true);
               }}
             >
-              <FolderPlus className="h-3.5 w-3.5" />
+              <FolderPlus size={15} weight="duotone" />
               {t.clients.manageGroups}
             </Button>
           )}
           {canCreate && (
             <Button size="sm" onClick={openCreate}>
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={14} weight="bold" />
               {t.clients.addClient}
             </Button>
           )}
@@ -571,13 +570,13 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
           type="button"
           onClick={() => setGroupFilter('')}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+            'mg-sharp inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors',
             groupFilter === ''
-              ? 'border-accent/40 bg-accent/10 text-ink'
-              : 'border-hairline bg-surface text-inkSecondary hover:border-hairlineHover hover:text-ink',
+              ? 'border-accent bg-accent/12 text-ink'
+              : 'bg-surface text-inkSecondary hover:border-hairlineHover hover:text-ink',
           )}
         >
-          <Tag className="h-3 w-3" />
+          <Tag size={12} weight="duotone" />
           <span>{t.clients.allGroups}</span>
         </button>
         {groups.map((g) => (
@@ -586,15 +585,15 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
             type="button"
             onClick={() => setGroupFilter(String(g.id))}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+              'mg-sharp inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors',
               groupFilter === String(g.id)
-                ? 'border-accent/40 bg-accent/10 text-ink'
-                : 'border-hairline bg-surface text-inkSecondary hover:border-hairlineHover hover:text-ink',
+                ? 'border-accent bg-accent/12 text-ink'
+                : 'bg-surface text-inkSecondary hover:border-hairlineHover hover:text-ink',
             )}
           >
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: g.color || '#10b981' }} />
             <span>{g.name}</span>
-            <span className="rounded bg-subtle px-1.5 font-mono text-[10px] text-inkMuted">
+            <span className="rounded-[2px] bg-subtle px-1.5 font-mono text-[10px] text-inkMuted">
               {g.client_count}
             </span>
           </button>
@@ -604,7 +603,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
       <Card className="p-3.5">
         <div className="grid gap-2.5 md:grid-cols-12">
           <div className="relative md:col-span-5">
-            <Search className="pointer-events-none absolute start-2.5 top-2 h-4 w-4 text-inkMuted" />
+            <MagnifyingGlass size={15} className="pointer-events-none absolute start-2.5 top-[10px] text-inkMuted" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -655,7 +654,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                 title={t.clients.selectAll}
                 className="w-full"
               >
-                {allVisibleSelected ? <CheckSquare className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
+                {allVisibleSelected ? <CheckSquare size={14} weight="fill" /> : <Square size={14} />}
                 {t.all}
               </Button>
             )}
@@ -667,19 +666,19 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
         <div
           className={
             bulkFeedback.type === 'ok'
-              ? 'flex items-center justify-between rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-700 dark:text-emerald-400'
-              : 'flex items-center justify-between rounded-md border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400'
+              ? 'mg-sharp flex items-center justify-between border-ok/30 bg-ok/10 px-3.5 py-2 text-xs text-ok'
+              : 'mg-sharp flex items-center justify-between border-bad/30 bg-bad/10 px-3.5 py-2 text-xs text-bad'
           }
         >
           <span>{bulkFeedback.text}</span>
           <button type="button" onClick={() => setBulkFeedback(null)} className="p-0.5 hover:opacity-75">
-            <X className="h-3.5 w-3.5" />
+            <X size={14} weight="bold" />
           </button>
         </div>
       )}
 
       {selectedIds.length > 0 && (canEdit || canDelete) && (
-        <Card className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 border-emerald-500/40 bg-panel/95 p-3">
+        <Card className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2 border-accent/40 p-3">
           <div className="flex items-center gap-2">
             <Badge tone="emerald">
               {selectedIds.length} {t.clients.selectedCount}
@@ -699,7 +698,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     setBulkModal('attach_inbounds');
                   }}
                 >
-                  <Layers className="h-3.5 w-3.5 text-emerald-500" />
+                  <Stack size={14} weight="duotone" className="text-ok" />
                   {t.clients.bulkAttachInbounds}
                 </Button>
                 <Button
@@ -713,15 +712,15 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   {t.clients.bulkDetachInbounds}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setBulkModal('adjust_expiry')}>
-                  <CalendarPlus className="h-3.5 w-3.5 text-sky-500" />
+                  <CalendarPlus size={14} weight="duotone" className="text-accent" />
                   {t.clients.bulkAdjustDays}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setBulkModal('adjust_traffic')}>
-                  <HardDrive className="h-3.5 w-3.5 text-amber-500" />
+                  <HardDrive size={14} weight="duotone" className="text-warn" />
                   {t.clients.bulkAdjustTraffic}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setBulkModal('set_group')}>
-                  <Tag className="h-3.5 w-3.5" />
+                  <Tag size={14} weight="duotone" />
                   {t.clients.bulkMoveGroup}
                 </Button>
                 <Button
@@ -761,7 +760,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   }
                 }}
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash size={14} weight="bold" />
                 {t.clients.bulkDelete}
               </Button>
             )}
@@ -769,18 +768,18 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
         </Card>
       )}
 
-      <Card className={cn('overflow-hidden', viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
+      <div className={cn('mg-sharp overflow-hidden', viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">
             <thead>
-              <tr className="h-9 border-b border-hairline bg-inset text-[11px] font-medium uppercase tracking-wider text-inkMuted">
+              <tr className="h-9 border-b border-[var(--border-sharp)] bg-inset text-[11px] font-medium uppercase tracking-wider text-inkMuted">
                 {(canEdit || canDelete) && (
                   <th className="w-9 px-3">
                     <Checkbox checked={allVisibleSelected} onChange={() => toggleSelectAllVisible()} />
                   </th>
                 )}
                 <th className="px-3 text-start">{t.clients.emailOrName}</th>
-                <th className="px-3 text-start">{isFa ? 'وضعیت و دستگاه' : 'Status & Devices'}</th>
+                <th className="px-3 text-start">{t.clients.statusAndDevices}</th>
                 <th className="px-3 text-start">{t.info.activeInbounds}</th>
                 <th className="min-w-[170px] px-3 text-start">{t.clients.traffic}</th>
                 <th className="px-3 text-start">{t.clients.expiry}</th>
@@ -855,9 +854,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         {!cl.enabled ? (
                           <Badge tone="neutral" dot>{t.disabled}</Badge>
                         ) : depleted ? (
-                          <Badge tone="rose" dot>{isFa ? 'اتمام حجم' : 'Depleted'}</Badge>
+                          <Badge tone="rose" dot>{t.depleted}</Badge>
                         ) : expired ? (
-                          <Badge tone="rose" dot>{isFa ? 'منقضی' : 'Expired'}</Badge>
+                          <Badge tone="rose" dot>{t.expired}</Badge>
                         ) : isWaitingHold ? (
                           <Badge tone="amber" dot>{t.clients.onHold}</Badge>
                         ) : cl.online ? (
@@ -867,7 +866,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         )}
                         <Badge tone={devTone} className="font-mono text-[10px]">
                           <span>
-                            {isFa ? 'متصل:' : 'Connected:'}{' '}
+                            {t.clients.connectedShort}{' '}
                             <span dir="ltr">
                               {devCount}/{devLimit > 0 ? devLimit : '∞'}
                             </span>
@@ -923,10 +922,10 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                           size="sm"
                           variant="ghost"
                           className="h-7 w-7 p-0"
-                          title={isFa ? 'جزئیات کاربر' : 'Client Info'}
+                          title={t.clients.clientInfo}
                           onClick={() => setInfoClientId(cl.id)}
                         >
-                          <Info className="h-3.5 w-3.5" />
+                          <Info size={14} weight="bold" />
                         </Button>
                         <Button
                           size="sm"
@@ -935,7 +934,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                           title={t.clients.exportConfig}
                           onClick={() => openExport(cl)}
                         >
-                          <QrCode className="h-3.5 w-3.5" />
+                          <QrCode size={14} weight="bold" />
                         </Button>
                         <Button
                           size="sm"
@@ -945,9 +944,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                           onClick={() => handleCopy(`row-sub-${cl.id}`, buildClientSubUrl(cl.sub_token))}
                         >
                           {copiedKey === `row-sub-${cl.id}` ? (
-                            <Check className="h-3.5 w-3.5 text-accent" />
+                            <Check size={14} weight="bold" className="text-accent" />
                           ) : (
-                            <Link2 className="h-3.5 w-3.5" />
+                            <Link size={14} weight="bold" />
                           )}
                         </Button>
                         {canEdit && (
@@ -959,7 +958,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                               title={t.clients.toggleEnable}
                               onClick={() => toggleMutation.mutate(cl.id)}
                             >
-                              <Power className="h-3.5 w-3.5" />
+                              <Power size={14} weight="bold" />
                             </Button>
                             <Button
                               size="sm"
@@ -968,7 +967,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                               title={t.clients.resetTraffic}
                               onClick={() => resetMutation.mutate(cl.id)}
                             >
-                              <RotateCcw className="h-3.5 w-3.5" />
+                              <ArrowCounterClockwise size={14} weight="bold" />
                             </Button>
                             <Button
                               size="sm"
@@ -977,7 +976,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                               title={t.edit}
                               onClick={() => openEdit(cl)}
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <PencilSimple size={14} weight="bold" />
                             </Button>
                           </>
                         )}
@@ -993,7 +992,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                               }
                             }}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="bold" />
                           </Button>
                         )}
                       </div>
@@ -1011,7 +1010,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
             </tbody>
           </table>
         </div>
-      </Card>
+      </div>
 
       <div className={cn('grid gap-3 md:grid-cols-2 xl:grid-cols-3', viewMode === 'table' && 'md:hidden')}>
         {clients.map((cl) => {
@@ -1063,11 +1062,11 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 w-7 p-0 text-sky-500 hover:bg-sky-500/10"
-                      title={isFa ? 'جزئیات کاربر' : 'Client Info'}
+                      className="h-7 w-7 p-0 text-accent hover:bg-accent/10"
+                      title={t.clients.clientInfo}
                       onClick={() => setInfoClientId(cl.id)}
                     >
-                      <Info className="h-3.5 w-3.5" />
+                      <Info size={14} weight="bold" />
                     </Button>
                     <Badge tone={cl.enabled ? 'emerald' : 'rose'}>
                       {cl.enabled ? t.active : t.disabled}
@@ -1077,7 +1076,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
 
                 <div className="flex flex-wrap gap-1.5">
                   {cl.group_name && (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[10px] font-semibold text-ink">
+                    <span className="mg-sharp inline-flex items-center gap-1 bg-subtle px-2 py-0.5 text-[10px] font-semibold text-ink">
                       <span
                         className="h-1.5 w-1.5 rounded-full"
                         style={{ backgroundColor: cl.group_color || '#10b981' }}
@@ -1092,9 +1091,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   ))}
                   {attached.length > 4 && <Badge tone="neutral">+{attached.length - 4}</Badge>}
                   <Badge tone="neutral">
-                    <Smartphone className="h-3 w-3" />{' '}
+                    <DeviceMobile size={12} weight="bold" />{' '}
                     <span>
-                      {isFa ? 'متصل:' : 'Connected:'}{' '}
+                      {t.clients.connectedShort}{' '}
                       <span dir="ltr" className="font-mono">
                         {cl.online_device_count ?? (cl.online_ips?.length ?? 0)}/{cl.max_devices || '∞'}
                       </span>
@@ -1102,24 +1101,24 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   </Badge>
                   {isWaitingHold && (
                     <Badge tone="amber">
-                      <Clock className="h-3 w-3" /> {t.clients.onHold} ({Math.round(cl.on_hold_duration_sec / 86400)}d)
+                      <Clock size={12} weight="bold" /> {t.clients.onHold} ({Math.round(cl.on_hold_duration_sec / 86400)}d)
                     </Badge>
                   )}
                   {cl.flapping_count > 0 && (
                     <Badge tone="rose">
-                      <AlertTriangle className="h-3 w-3" /> {t.clients.flappingWarning} ({cl.flapping_count})
+                      <Warning size={12} weight="fill" /> {t.clients.flappingWarning} ({cl.flapping_count})
                     </Badge>
                   )}
                 </div>
 
                 {cl.note && (
-                  <div className="flex items-center gap-1.5 truncate rounded border border-hairline bg-subtle/60 px-2 py-1 text-[11px] text-inkSecondary">
-                    <StickyNote className="h-3 w-3 shrink-0 text-inkMuted" />
+                  <div className="mg-sharp flex items-center gap-1.5 truncate bg-subtle/60 px-2 py-1 text-[11px] text-inkSecondary">
+                    <Note size={12} weight="duotone" className="shrink-0 text-inkMuted" />
                     <span className="truncate">{cl.note}</span>
                   </div>
                 )}
 
-                <div className="space-y-2 rounded-md border border-hairline bg-subtle p-2.5 text-xs">
+                <div className="mg-sharp space-y-2 bg-inset p-2.5 text-xs">
                   <div>
                     <div className="mb-1 flex items-center justify-between">
                       <span className="text-inkMuted">{t.clients.traffic}</span>
@@ -1157,7 +1156,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     className="w-full justify-center whitespace-nowrap px-2"
                     onClick={() => openExport(cl)}
                   >
-                    <QrCode className="h-3.5 w-3.5 shrink-0" />
+                    <QrCode size={14} weight="bold" className="shrink-0" />
                     <span className="truncate">{t.clients.exportConfig}</span>
                   </Button>
                   <Button
@@ -1165,15 +1164,14 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     variant="secondary"
                     className={cn(
                       'w-full justify-center whitespace-nowrap px-2',
-                      copiedKey === `row-sub-${cl.id}` &&
-                        'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+                      copiedKey === `row-sub-${cl.id}` && 'border-ok/40 bg-ok/10 text-ok',
                     )}
                     onClick={() => handleCopy(`row-sub-${cl.id}`, buildClientSubUrl(cl.sub_token))}
                   >
                     {copiedKey === `row-sub-${cl.id}` ? (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                      <Check size={14} weight="bold" className="shrink-0 text-ok" />
                     ) : (
-                      <Link2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                      <Link size={14} weight="bold" className="shrink-0 text-accent" />
                     )}
                     <span className="truncate">
                       {copiedKey === `row-sub-${cl.id}` ? t.copied : t.clients.copySubLink}
@@ -1183,15 +1181,15 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     href={`${buildClientSubUrl(cl.sub_token)}?format=html`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex w-full items-center justify-center gap-1 whitespace-nowrap rounded-md border border-hairline bg-subtle px-2 py-1.5 text-xs font-medium text-ink transition-colors hover:border-hairlineHover hover:bg-hairline"
+                    className="mg-sharp inline-flex w-full items-center justify-center gap-1 whitespace-nowrap rounded-[4px] bg-subtle px-2 py-1.5 text-xs font-medium text-ink transition-colors hover:border-hairlineHover"
                   >
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                    <ArrowSquareOut size={14} weight="bold" className="shrink-0 text-accent" />
                     <span className="truncate">{t.clients.openSubPage}</span>
                   </a>
                 </div>
 
                 {(canEdit || canDelete) && (
-                  <div className="flex items-center justify-between gap-1.5 rounded-md border border-hairline bg-subtle/60 px-2 py-1">
+                  <div className="mg-sharp flex items-center justify-between gap-1.5 bg-subtle/60 px-2 py-1">
                     <span className="text-[10px] font-medium uppercase tracking-wide text-inkMuted">
                       {t.actions}
                     </span>
@@ -1205,7 +1203,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                             title={t.clients.toggleEnable}
                             onClick={() => toggleMutation.mutate(cl.id)}
                           >
-                            <Power className="h-3.5 w-3.5" />
+                            <Power size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -1214,7 +1212,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                             title={t.clients.resetTraffic}
                             onClick={() => resetMutation.mutate(cl.id)}
                           >
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            <ArrowCounterClockwise size={14} weight="bold" />
                           </Button>
                           <Button
                             size="sm"
@@ -1223,7 +1221,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                             title={t.edit}
                             onClick={() => openEdit(cl)}
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <PencilSimple size={14} weight="bold" />
                           </Button>
                         </>
                       )}
@@ -1231,7 +1229,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 w-7 p-0 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
+                          className="h-7 w-7 p-0 text-bad hover:bg-bad/10 hover:text-bad"
                           title={t.delete}
                           onClick={() => {
                             if (window.confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
@@ -1239,7 +1237,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                             }
                           }}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash size={14} weight="bold" />
                         </Button>
                       )}
                     </div>
@@ -1432,19 +1430,19 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         setGrpError('');
                       }}
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <PencilSimple size={14} weight="bold" />
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="text-rose-500"
+                      className="text-bad"
                       onClick={() => {
                         if (window.confirm(`${t.confirmDelete} (${g.name})`)) {
                           deleteGroupMutation.mutate(g.id);
                         }
                       }}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash size={14} weight="bold" />
                     </Button>
                   </div>
                 </div>
@@ -1655,20 +1653,20 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     type="button"
                     onClick={() => setExportIndex(idx)}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                      'inline-flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-xs font-medium transition-colors',
                       exportIndex === idx
                         ? 'border-accent bg-accent text-accentFg'
-                        : 'border-hairline bg-subtle text-inkSecondary hover:border-hairlineHover hover:text-ink',
+                        : 'border-[var(--border-sharp)] bg-subtle text-inkSecondary hover:border-hairlineHover hover:text-ink',
                     )}
                   >
                     <span>{cfg.label}</span>
                     {cfg.is_remote && (
                       <span
                         className={cn(
-                          'rounded px-1 py-0.5 text-[10px] font-semibold',
+                          'rounded-[2px] px-1 py-0.5 text-[10px] font-semibold',
                           exportIndex === idx
-                            ? 'bg-white/20 text-white'
-                            : 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
+                            ? 'bg-accentFg/15 text-accentFg'
+                            : 'bg-accent/15 text-accent',
                         )}
                       >
                         {cfg.remote_panel_type === '3xui' ? '3x-ui' : 'MixGate'}
@@ -1679,7 +1677,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         dir="ltr"
                         className={cn(
                           'font-mono text-[10px]',
-                          exportIndex === idx ? 'text-white/80' : 'text-inkMuted',
+                          exportIndex === idx ? 'text-accentFg/80' : 'text-inkMuted',
                         )}
                       >
                         {cfg.address}
@@ -1743,7 +1741,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
 
               return (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-3 py-2 text-xs">
+                  <div className="mg-sharp flex flex-wrap items-center justify-between gap-2 bg-inset px-3 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone="emerald">{String(proto).toUpperCase()}</Badge>
                       {securityLabel && securityLabel !== 'NONE' && (
@@ -1756,7 +1754,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                       )}
                     </div>
                     {activeConfig.address && (
-                      <span dir="ltr" className="font-mono text-emerald-600 dark:text-emerald-400">
+                      <span dir="ltr" className="font-mono text-ok">
                         {activeConfig.address}
                         {activeConfig.port ? `:${activeConfig.port}` : ''}
                       </span>
@@ -1764,8 +1762,8 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   </div>
 
                   {warnings.length > 0 && (
-                    <div className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div className="mg-sharp flex items-start gap-2 border-warn/35 bg-warn/10 px-3 py-2 text-xs text-warn">
+                      <Warning size={15} weight="fill" className="mt-0.5 shrink-0" />
                       <div className="space-y-0.5">
                         {warnings.map((w, idx) => (
                           <div key={idx}>{w}</div>
@@ -1775,7 +1773,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   )}
 
                   {qrUrl && (
-                    <div className="flex justify-center rounded-lg border border-hairline bg-subtle p-4">
+                    <div className="mg-sharp flex justify-center bg-subtle p-4">
                       <img src={qrUrl} alt="Client QR" className="h-52 w-52 rounded-md bg-white p-2" />
                     </div>
                   )}
@@ -1783,7 +1781,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   <div className="space-y-2">
                     <pre
                       dir="ltr"
-                      className="max-h-40 overflow-auto rounded-md border border-hairline bg-panel p-3 font-mono text-[11px] leading-relaxed text-emerald-600 dark:text-emerald-400 whitespace-pre-wrap break-all"
+                      className="mg-sharp max-h-40 overflow-auto bg-inset p-3 font-mono text-[11px] leading-relaxed text-ink whitespace-pre-wrap break-all"
                     >
                       {activeConfig.content}
                     </pre>
@@ -1793,7 +1791,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         variant={copiedKey === 'cfg' ? 'primary' : 'secondary'}
                         onClick={() => handleCopy('cfg', activeConfig.content)}
                       >
-                        {copiedKey === 'cfg' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedKey === 'cfg' ? <Check size={14} weight="bold" /> : <Copy size={14} weight="bold" />}
                         {copiedKey === 'cfg' ? t.copied : t.copy}
                       </Button>
                       {canDownloadFile && (
@@ -1802,7 +1800,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                           variant="primary"
                           onClick={() => handleDownload(activeConfig.filename, activeConfig.content)}
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <DownloadSimple size={14} weight="bold" />
                           {downloadLabel}
                         </Button>
                       )}
@@ -1827,9 +1825,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   onClick={() => handleCopy('sub', exportData.sub_url)}
                 >
                   {copiedKey === 'sub' ? (
-                    <Check className="h-3.5 w-3.5 text-accent" />
+                    <Check size={14} weight="bold" className="text-accent" />
                   ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                    <Copy size={14} weight="bold" />
                   )}
                   {copiedKey === 'sub' ? t.copied : t.clients.copySubLink}
                 </Button>
@@ -1837,9 +1835,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   href={exportData.sub_page_url || `${exportData.sub_url}?format=html`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-2.5 py-1.5 text-xs font-medium text-accentFg transition-colors hover:bg-accentHover"
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-transparent bg-accent px-3 text-xs font-medium text-accentFg transition-colors hover:bg-accentHover"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" />
+                  <ArrowSquareOut size={14} weight="bold" />
                   {t.clients.openSubPage}
                 </a>
               </div>

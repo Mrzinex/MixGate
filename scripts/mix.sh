@@ -9,6 +9,8 @@ DATA_DIR="${MIXGATE_DATA_DIR:-/var/lib/mixgate}"
 ENV_FILE="/etc/mixgate/master.env"
 CONFIG_ENV_FILE="/etc/mixgate/config.env"
 SERVICE_NAME="mixgate.service"
+BOT_DIR="/opt/mixgate-bot"
+BOT_SERVICE_FILE="/etc/systemd/system/mixgate-bot.service"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -134,6 +136,110 @@ install_local_postgres_for_migration() {
   log_ok "Local PostgreSQL ready."
 }
 
+ensure_mixgate_user() {
+  if ! getent group mixgate >/dev/null 2>&1; then
+    groupadd --system mixgate
+  fi
+  if ! id -u mixgate >/dev/null 2>&1; then
+    useradd --system --gid mixgate --no-create-home --shell /usr/sbin/nologin mixgate
+  fi
+}
+
+configure_mixgate_sudoers() {
+  local sudoers_file="/etc/sudoers.d/mixgate"
+  local tmp_sudoers nginx_bin systemctl_bin
+  if [[ ! -d /etc/sudoers.d ]] || ! command -v visudo >/dev/null 2>&1; then
+    return 0
+  fi
+  nginx_bin="$(command -v nginx 2>/dev/null || echo /usr/sbin/nginx)"
+  systemctl_bin="$(command -v systemctl 2>/dev/null || echo /bin/systemctl)"
+  tmp_sudoers="$(mktemp)"
+  cat > "${tmp_sudoers}" <<EOF
+Defaults:mixgate !requiretty
+mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload
+EOF
+  chmod 0440 "${tmp_sudoers}"
+  if visudo -cf "${tmp_sudoers}" >/dev/null 2>&1; then
+    mv -f "${tmp_sudoers}" "${sudoers_file}"
+    chmod 0440 "${sudoers_file}"
+  else
+    rm -f "${tmp_sudoers}"
+    log_warn "Failed to validate sudoers rules for mixgate; skipping /etc/sudoers.d/mixgate."
+  fi
+}
+
+install_bot_prerequisites() {
+  if command -v python3 >/dev/null 2>&1 && python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
+    return 0
+  fi
+  log_info "Installing Python 3 prerequisites for Telegram Sales Bot..."
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq || true
+    local py_minor=""
+    if command -v python3 >/dev/null 2>&1; then
+      py_minor="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
+    fi
+    if [[ -n "${py_minor}" && "${py_minor}" =~ ^3\.[0-9]+$ ]]; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv "python${py_minor}-venv" python3-pip || \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip || true
+    else
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip || true
+    fi
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q python3 python3-pip || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q python3 python3-pip || true
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache python3 py3-pip || true
+  else
+    log_warn "No supported package manager found to pre-install python3-venv."
+  fi
+}
+
+write_bot_systemd_unit() {
+  ensure_mixgate_user
+  mkdir -p "${BOT_DIR}"
+  chown -R mixgate:mixgate "${BOT_DIR}"
+  cat > "${BOT_SERVICE_FILE}" <<EOF
+[Unit]
+Description=MixGate Sales Bot
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=${BOT_DIR}/main.py
+
+[Service]
+Type=simple
+User=mixgate
+Group=mixgate
+WorkingDirectory=${BOT_DIR}
+EnvironmentFile=${BOT_DIR}/.env
+ExecStart=${BOT_DIR}/.venv/bin/python ${BOT_DIR}/main.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chown root:root "${BOT_SERVICE_FILE}"
+  chmod 0644 "${BOT_SERVICE_FILE}"
+}
+
+prepare_bot_environment() {
+  install_bot_prerequisites
+  write_bot_systemd_unit
+  configure_mixgate_sudoers
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload || true
+  fi
+}
+
+option_prepare_bot_service() {
+  log_info "Preparing Telegram Sales Bot prerequisites and systemd service unit..."
+  prepare_bot_environment
+  log_ok "mixgate-bot.service and Python 3 venv prerequisites are ready."
+}
+
 atomic_upgrade_tag() {
   local tag="$1"
   local arch tmp_dir base_url asset backup_bin
@@ -183,6 +289,8 @@ atomic_upgrade_tag() {
   (cd "${tmp_dir}" && printf '%s\n' "${cli_line}" | sha256sum -c -)
   install -m 0755 "${tmp_dir}/mix.sh" "${CLI_PATH}"
   ln -sf "${CLI_PATH}" "${CLI_ALIAS}"
+
+  prepare_bot_environment
 
   if systemctl list-unit-files | grep -q "^${SERVICE_NAME}"; then
     log_info "Restarting ${SERVICE_NAME}..."
@@ -552,15 +660,20 @@ show_menu() {
   printf " 13) Debugger\n"
   printf " 14) Uninstall Panel\n"
   printf " 15) Disable Domain Lock / Reset to IP Access\n"
+  printf " 16) Prepare Telegram Bot Prerequisites & Service Unit\n"
   printf "  0) Exit\n"
   printf "${BOLD}${CYAN}==========================================${RESET}\n"
 }
 
 main() {
   require_root
+  if [[ "${1:-}" == "init-bot" ]]; then
+    option_prepare_bot_service
+    return 0
+  fi
   while true; do
     show_menu
-    read -r -p "Select an option [0-15]: " choice || exit 0
+    read -r -p "Select an option [0-16]: " choice || exit 0
     case "${choice}" in
       1) option_show_info ;;
       2) option_install_update ;;
@@ -577,6 +690,7 @@ main() {
       13) option_debugger ;;
       14) option_uninstall ;;
       15) option_disable_domain_lock ;;
+      16) option_prepare_bot_service ;;
       0) exit 0 ;;
       *) log_warn "Invalid choice." ;;
     esac

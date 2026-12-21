@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
+  ArrowCounterClockwise,
   CalendarPlus,
   Check,
   Copy,
-  Edit3,
+  PencilSimple,
   Power,
   QrCode,
-  RotateCcw,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import type { ClientItem } from '../types';
 import { api } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
@@ -49,18 +49,6 @@ function getClientLifecycleStatus(c: ClientItem): {
   return { key: 'active', tone: 'emerald', dot: 'ok' };
 }
 
-function formatCountdown(iso: string | null, isFa: boolean): string {
-  if (!iso) return isFa ? 'نامحدود' : 'No expiry';
-  const diffMs = new Date(iso).getTime() - Date.now();
-  if (diffMs <= 0) return isFa ? 'منقضی شده' : 'Expired';
-  const totalHours = Math.floor(diffMs / 3600000);
-  const days = Math.floor(totalHours / 24);
-  const hours = totalHours % 24;
-  if (days > 0) return isFa ? `${days} روز و ${hours} ساعت مانده` : `${days}d ${hours}h left`;
-  const mins = Math.max(1, Math.floor((diffMs % 3600000) / 60000));
-  return isFa ? `${hours} ساعت و ${mins} دقیقه مانده` : `${hours}h ${mins}m left`;
-}
-
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -84,9 +72,8 @@ export function ClientInfoDrawer({
   onAddDays,
   canEdit,
 }: ClientInfoDrawerProps) {
-  const { lang } = useI18n();
+  const { t } = useI18n();
   const { privacyClass } = usePrivacy();
-  const isFa = lang === 'fa';
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showQR, setShowQR] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -126,24 +113,33 @@ export function ClientInfoDrawer({
 
   if (!client) return null;
 
+  const formatCountdown = (iso: string | null): string => {
+    if (!iso) return t.noExpiry;
+    const diffMs = new Date(iso).getTime() - Date.now();
+    if (diffMs <= 0) return t.expired;
+    const totalHours = Math.floor(diffMs / 3600000);
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    if (days > 0) {
+      return t.clients.daysHoursLeft
+        .replace('{days}', String(days))
+        .replace('{hours}', String(hours));
+    }
+    const mins = Math.max(1, Math.floor((diffMs % 3600000) / 60000));
+    return t.clients.hoursMinsLeft
+      .replace('{hours}', String(hours))
+      .replace('{mins}', String(mins));
+  };
+
   const st = getClientLifecycleStatus(client);
-  const statusLabels: Record<string, string> = isFa
-    ? {
-        online: 'آنلاین',
-        active: 'فعال',
-        on_hold: 'آماده شروع',
-        expired: 'منقضی',
-        depleted: 'اتمام حجم',
-        disabled: 'غیرفعال',
-      }
-    : {
-        online: 'Online',
-        active: 'Active',
-        on_hold: 'On-Hold',
-        expired: 'Expired',
-        depleted: 'Depleted',
-        disabled: 'Disabled',
-      };
+  const statusLabels: Record<string, string> = {
+    online: t.online,
+    active: t.active,
+    on_hold: t.clients.onHold,
+    expired: t.expired,
+    depleted: t.depleted,
+    disabled: t.disabled,
+  };
 
   const uploadBytes = client.upload_bytes ?? client.last_tx_bytes ?? 0;
   const downloadBytes = client.download_bytes ?? client.last_rx_bytes ?? 0;
@@ -180,9 +176,9 @@ export function ClientInfoDrawer({
     >
       <aside
         onClick={(e) => e.stopPropagation()}
-        className="sheet-slide flex h-full w-full max-w-md flex-col border-s border-hairline bg-surface"
+        className="mg-glass sheet-slide relative m-2 flex h-[calc(100%-16px)] w-[min(460px,calc(100vw-16px))] flex-col overflow-hidden rounded-[24px] sm:m-3 sm:h-[calc(100%-24px)]"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-hairline px-5">
+        <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-glass)] px-5">
           <div className="flex min-w-0 items-center gap-2">
             <StatusDot tone={st.dot} />
             <h2 className={cn('truncate text-[15px] font-semibold text-ink', privacyClass)}>{client.email_or_name}</h2>
@@ -191,9 +187,9 @@ export function ClientInfoDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-inkMuted hover:bg-subtle hover:text-ink"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] text-inkMuted transition-colors hover:bg-subtle hover:text-ink"
           >
-            <X className="h-4 w-4" />
+            <X size={16} />
           </button>
         </div>
 
@@ -201,7 +197,7 @@ export function ClientInfoDrawer({
           {(client.group_name || client.note) && (
             <div className="flex flex-wrap items-center gap-2">
               {client.group_name && (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[11px] font-medium text-inkSecondary">
+                <span className="mg-sharp inline-flex items-center gap-1.5 bg-subtle px-2 py-0.5 text-[11px] font-medium text-inkSecondary">
                   <span
                     className="h-2 w-2 rounded-full"
                     style={{ backgroundColor: client.group_color || '#10b981' }}
@@ -215,21 +211,19 @@ export function ClientInfoDrawer({
 
           <div>
             <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-inkMuted">
-              {isFa ? 'وضعیت اتصال' : 'Connection'}
+              {t.clients.connectionSection}
             </div>
-            <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-inset">
+            <div className="mg-sharp divide-y divide-hairline overflow-hidden bg-inset">
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'وضعیت' : 'Status'}</span>
+                <span className="text-inkMuted">{t.status}</span>
                 <Badge tone={st.tone} dot>
                   {statusLabels[st.key]}
                 </Badge>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'دستگاه‌های متصل' : 'Connected Devices'}</span>
+                <span className="text-inkMuted">{t.clients.connectedDevices}</span>
                 <div className="flex items-center gap-1.5">
-                  {client.throttled && (
-                    <Badge tone="rose">{isFa ? 'محدود شده' : 'Throttled'}</Badge>
-                  )}
+                  {client.throttled && <Badge tone="rose">{t.clients.throttled}</Badge>}
                   <Badge tone={deviceTone}>
                     <span dir="ltr" className="font-mono">
                       {onlineDeviceCount} / {maxDevices > 0 ? maxDevices : '∞'}
@@ -238,20 +232,20 @@ export function ClientInfoDrawer({
                 </div>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'آخرین اتصال' : 'Last Online'}</span>
+                <span className="text-inkMuted">{t.clients.lastOnline}</span>
                 <span dir="ltr" className="font-mono text-inkSecondary">
                   {formatDateTime(client.last_online_at || client.last_handshake)}
                 </span>
               </div>
               <div className="px-3.5 py-2.5">
-                <div className="mb-1.5 text-inkMuted">{isFa ? 'آی‌پی‌های فعال' : 'Live IPs'}</div>
+                <div className="mb-1.5 text-inkMuted">{t.clients.liveIps}</div>
                 {onlineIPNodes.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {onlineIPNodes.map((entry, idx) => (
                       <span
                         key={`${entry.ip}-${entry.node_id}-${idx}`}
                         dir="ltr"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
+                        className="mg-sharp inline-flex items-center gap-1.5 bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
                       >
                         <StatusDot tone="ok" />
                         <span className={privacyClass}>{entry.ip}</span>
@@ -267,7 +261,7 @@ export function ClientInfoDrawer({
                       <span
                         key={ip}
                         dir="ltr"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
+                        className="mg-sharp inline-flex items-center gap-1.5 bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
                       >
                         <StatusDot tone="ok" />
                         <span className={privacyClass}>{ip}</span>
@@ -275,9 +269,7 @@ export function ClientInfoDrawer({
                     ))}
                   </div>
                 ) : client.online && onlineDeviceCount > 0 ? (
-                  <span className="text-[11px] text-inkMuted">
-                    {isFa ? 'آی‌پی در دسترس نیست (PROXY Protocol را فعال کنید)' : 'IP unavailable (enable PROXY Protocol)'}
-                  </span>
+                  <span className="text-[11px] text-inkMuted">{t.clients.ipUnavailableHint}</span>
                 ) : (
                   <span dir="ltr" className="font-mono text-inkMuted">
                     -
@@ -289,36 +281,36 @@ export function ClientInfoDrawer({
 
           <div>
             <div className="mb-2 flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-inkMuted">
-              <span>{isFa ? 'ترافیک' : 'Traffic'}</span>
+              <span>{t.clients.traffic}</span>
               <span dir="ltr" className="font-mono text-inkSecondary">
                 {formatBytes(totalUsed)} / {limit > 0 ? formatBytes(limit) : '∞'}
               </span>
             </div>
-            <div className="mb-2.5 h-1 overflow-hidden rounded-full bg-hairline">
+            <div className="mb-2.5 h-[3px] overflow-hidden bg-divider">
               <div
-                className={`h-full rounded-full transition-all ${
+                className={`h-full transition-all ${
                   pct >= 90 ? 'bg-bad' : pct >= 75 ? 'bg-warn' : 'bg-accent'
                 }`}
                 style={{ width: `${limit > 0 ? pct : totalUsed > 0 ? 15 : 0}%` }}
               />
             </div>
-            <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-inset">
+            <div className="mg-sharp divide-y divide-hairline overflow-hidden bg-inset">
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'آپلود' : 'Upload'}</span>
+                <span className="text-inkMuted">{t.clients.upload}</span>
                 <span dir="ltr" className="font-mono text-ink">
                   ↑ {formatBytes(uploadBytes)}
                 </span>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'دانلود' : 'Download'}</span>
+                <span className="text-inkMuted">{t.clients.download}</span>
                 <span dir="ltr" className="font-mono text-ink">
                   ↓ {formatBytes(downloadBytes)}
                 </span>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'باقی‌مانده' : 'Remaining'}</span>
+                <span className="text-inkMuted">{t.clients.remaining}</span>
                 <span dir="ltr" className="font-mono font-semibold text-ink">
-                  {remaining < 0 ? (isFa ? 'نامحدود' : 'Unlimited') : formatBytes(remaining)}
+                  {remaining < 0 ? t.unlimited : formatBytes(remaining)}
                 </span>
               </div>
             </div>
@@ -326,37 +318,35 @@ export function ClientInfoDrawer({
 
           <div>
             <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-inkMuted">
-              {isFa ? 'انقضا و زمان' : 'Lifecycle'}
+              {t.clients.lifecycleSection}
             </div>
-            <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-inset">
+            <div className="mg-sharp divide-y divide-hairline overflow-hidden bg-inset">
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'شمارش معکوس' : 'Countdown'}</span>
+                <span className="text-inkMuted">{t.clients.countdown}</span>
                 <Badge tone={st.key === 'expired' ? 'rose' : 'neutral'}>
                   {client.on_hold && !client.first_connected_at && client.on_hold_duration_sec > 0
-                    ? `${Math.round(client.on_hold_duration_sec / 86400)}d (${isFa ? 'آماده' : 'on-hold'})`
-                    : formatCountdown(client.expiry_time, isFa)}
+                    ? `${Math.round(client.on_hold_duration_sec / 86400)}d (${t.clients.onHold})`
+                    : formatCountdown(client.expiry_time)}
                 </Badge>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'تاریخ انقضا' : 'Expires'}</span>
+                <span className="text-inkMuted">{t.clients.expiry}</span>
                 <span dir="ltr" className="font-mono text-ink">
-                  {client.expiry_time ? formatDateTime(client.expiry_time) : isFa ? 'نامحدود' : 'Unlimited'}
+                  {client.expiry_time ? formatDateTime(client.expiry_time) : t.unlimited}
                 </span>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'اولین اتصال' : 'Activated'}</span>
+                <span className="text-inkMuted">{t.clients.activated}</span>
                 <span dir="ltr" className="font-mono text-inkSecondary">
                   {client.first_connected_at
                     ? formatDateTime(client.first_connected_at)
                     : client.on_hold
-                      ? isFa
-                        ? 'در انتظار اتصال'
-                        : 'Pending first connect'
+                      ? t.clients.pendingFirstConnect
                       : '-'}
                 </span>
               </div>
               <div className="flex items-center justify-between px-3.5 py-2.5">
-                <span className="text-inkMuted">{isFa ? 'ایجاد شده' : 'Created'}</span>
+                <span className="text-inkMuted">{t.clients.created}</span>
                 <span dir="ltr" className="font-mono text-inkSecondary">
                   {formatDateTime(client.created_at)}
                 </span>
@@ -368,19 +358,19 @@ export function ClientInfoDrawer({
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-inkMuted">
-                  {isFa ? 'لینک اشتراک' : 'Subscription'}
+                  {t.clients.subscriptionSection}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <Button size="sm" variant="secondary" onClick={() => handleCopy(subUrl, 'sub')}>
                     {copiedKey === 'sub' ? (
-                      <Check className="h-3 w-3 text-accent" />
+                      <Check size={13} weight="bold" className="text-accent" />
                     ) : (
-                      <Copy className="h-3 w-3" />
+                      <Copy size={13} weight="bold" />
                     )}
-                    {isFa ? 'کپی' : 'Copy'}
+                    {t.copy}
                   </Button>
                   <Button size="sm" variant="secondary" onClick={() => setShowQR((v) => !v)}>
-                    <QrCode className="h-3 w-3" />
+                    <QrCode size={13} weight="bold" />
                     QR
                   </Button>
                 </div>
@@ -388,14 +378,14 @@ export function ClientInfoDrawer({
               <div
                 dir="ltr"
                 className={cn(
-                  'truncate rounded-lg border border-hairline bg-inset px-3 py-2 font-mono text-[11px] text-inkSecondary',
+                  'mg-sharp truncate bg-inset px-3 py-2 font-mono text-[11px] text-inkSecondary',
                   privacyClass,
                 )}
               >
                 {subUrl}
               </div>
               {showQR && qrDataUrl && (
-                <div className="mt-2.5 flex justify-center rounded-xl border border-hairline bg-white p-3">
+                <div className="mg-sharp mt-2.5 flex justify-center bg-white p-3">
                   <img src={qrDataUrl} alt="Subscription QR" className="h-44 w-44" />
                 </div>
               )}
@@ -404,9 +394,9 @@ export function ClientInfoDrawer({
 
           <div>
             <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-inkMuted">
-              {isFa ? 'اینباندهای متصل' : 'Attached Inbounds'} ({attached.length || 1})
+              {t.clients.attachedInboundsTitle} ({attached.length || 1})
             </div>
-            <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-inset">
+            <div className="mg-sharp divide-y divide-hairline overflow-hidden bg-inset">
               {attached.length > 0 ? (
                 attached.map((ai) => {
                   const up = ai.upload_bytes ?? ai.last_tx_bytes ?? 0;
@@ -431,18 +421,18 @@ export function ClientInfoDrawer({
         </div>
 
         {canEdit && (
-          <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-hairline bg-sidebar px-5 py-3">
+          <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-[var(--border-glass)] px-5 py-3">
             <Button size="sm" variant="secondary" onClick={() => onResetTraffic(client)}>
-              <RotateCcw className="h-3.5 w-3.5" />
-              {isFa ? 'ریست ترافیک' : 'Reset Traffic'}
+              <ArrowCounterClockwise size={14} weight="bold" />
+              {t.clients.resetTraffic}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onAddDays(client, 30)}>
-              <CalendarPlus className="h-3.5 w-3.5" />
-              {isFa ? '+۳۰ روز' : '+30 Days'}
+              <CalendarPlus size={14} weight="bold" />
+              {t.clients.add30Days}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onToggle(client)}>
-              <Power className="h-3.5 w-3.5" />
-              {client.enabled ? (isFa ? 'غیرفعال کردن' : 'Disable') : isFa ? 'فعال کردن' : 'Enable'}
+              <Power size={14} weight="bold" />
+              {client.enabled ? t.disable : t.enable}
             </Button>
             <Button
               size="sm"
@@ -452,8 +442,8 @@ export function ClientInfoDrawer({
                 onEdit(client);
               }}
             >
-              <Edit3 className="h-3.5 w-3.5" />
-              {isFa ? 'ویرایش' : 'Edit'}
+              <PencilSimple size={14} weight="bold" />
+              {t.edit}
             </Button>
           </div>
         )}

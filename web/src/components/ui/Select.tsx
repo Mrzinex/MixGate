@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { CaretDown, Check, MagnifyingGlass } from '@phosphor-icons/react';
 import { cn } from '../../lib/utils';
 
 export interface SelectOption {
@@ -43,7 +43,7 @@ function computeFloatingPosition(rect: DOMRect, estimatedHeight = 260): Floating
       left,
       width,
       maxHeight: Math.max(120, Math.min(280, spaceAbove)),
-      placedAbove: true,
+    placedAbove: true,
     };
   }
   return {
@@ -162,7 +162,7 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cn(
-          'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-hairline bg-inset px-3 text-start text-[13px] text-ink transition-colors duration-150 hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-50',
+          'mg-sharp flex h-9 w-full items-center justify-between gap-2 rounded-[4px] bg-inset px-3 text-start text-[13px] text-ink transition-colors duration-150 hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-50',
           open && 'border-accent ring-1 ring-accent',
         )}
       >
@@ -172,8 +172,10 @@ export function Select({
             {selected ? selected.label : placeholder}
           </span>
         </span>
-        <ChevronDown
-          className={cn('h-4 w-4 shrink-0 text-inkMuted transition-transform', open && 'rotate-180')}
+        <CaretDown
+          size={14}
+          weight="bold"
+          className={cn('shrink-0 text-inkMuted transition-transform', open && 'rotate-180')}
         />
       </button>
 
@@ -191,7 +193,7 @@ export function Select({
               width: pos.width,
               maxHeight: pos.maxHeight,
             }}
-            className="glass-modal z-[9999] overflow-y-auto rounded-xl p-1.5"
+            className="mg-glass z-[9999] overflow-y-auto rounded-[16px] p-1.5"
           >
             {options.map((opt, idx) => {
               const isSelected = opt.value === value;
@@ -207,7 +209,7 @@ export function Select({
                     setOpen(false);
                   }}
                   className={cn(
-                    'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-start text-xs transition-colors',
+                    'flex w-full items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-start text-xs transition-colors',
                     idx === highlight ? 'bg-subtle text-ink' : 'text-inkSecondary',
                     isSelected && 'bg-accent/15 text-accent',
                   )}
@@ -225,7 +227,7 @@ export function Select({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {opt.rightSlot}
-                    {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                    {isSelected && <Check size={14} weight="bold" className="shrink-0 text-accent" />}
                   </span>
                 </button>
               );
@@ -359,7 +361,7 @@ export function Combobox({
               setOpenState(false);
             }
           }}
-          className="h-9 w-full rounded-lg border border-hairline bg-inset pe-8 ps-3 font-mono text-xs text-ink placeholder:text-inkMuted transition-colors duration-150 hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+          className="mg-sharp h-9 w-full rounded-[4px] bg-inset pe-8 ps-3 font-mono text-xs text-ink placeholder:text-inkMuted transition-colors duration-150 hover:border-hairlineHover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
         />
         <button
           type="button"
@@ -372,7 +374,7 @@ export function Combobox({
           }}
           className="absolute end-1.5 top-2 rounded p-0.5 text-inkMuted hover:text-ink"
         >
-          <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
+          <CaretDown size={14} weight="bold" className={cn('transition-transform', open && 'rotate-180')} />
         </button>
       </div>
 
@@ -389,11 +391,11 @@ export function Combobox({
               width: pos.width,
               maxHeight: pos.maxHeight,
             }}
-            className="glass-modal z-[9999] overflow-y-auto rounded-xl p-1.5"
+            className="mg-glass z-[9999] overflow-y-auto rounded-[16px] p-1.5"
           >
             {!allowCustom && (
               <div className="mb-1 flex items-center gap-1.5 border-b border-hairline px-2 py-1 text-[11px] text-inkMuted">
-                <Search className="h-3 w-3" />
+                <MagnifyingGlass size={12} weight="bold" />
                 <span>{filtered.length}</span>
               </div>
             )}
@@ -409,7 +411,7 @@ export function Combobox({
                     setOpenState(false);
                   }}
                   className={cn(
-                    'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-start text-xs transition-colors hover:bg-subtle',
+                    'flex w-full items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-start text-xs transition-colors hover:bg-subtle',
                     isSelected ? 'bg-accent/15 text-accent' : 'text-inkSecondary',
                   )}
                 >
@@ -423,7 +425,7 @@ export function Combobox({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {opt.rightSlot}
-                    {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                    {isSelected && <Check size={14} weight="bold" className="shrink-0 text-accent" />}
                   </span>
                 </button>
               );

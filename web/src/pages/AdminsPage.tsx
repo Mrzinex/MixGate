@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Key, PencilSimple, Plus, Trash, Users } from '@phosphor-icons/react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { bytesToGB, formatBytes, gbToBytes } from '../lib/utils';
@@ -208,7 +208,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
           <h1 className="text-xl font-semibold tracking-tight text-ink">{t.admins.title}</h1>
         </div>
         <Button size="sm" onClick={openCreate}>
-          <Plus className="h-3.5 w-3.5" />
+          <Plus size={14} weight="bold" />
           {t.admins.newAdmin}
         </Button>
       </div>
@@ -235,7 +235,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                         {admin.role === 'super_admin' ? t.superAdmin : t.reseller}
                       </Badge>
                     </div>
-                    <div dir="ltr" className="mt-1 font-mono text-xs text-emerald-600 dark:text-emerald-400">
+                    <div dir="ltr" className="mt-1 font-mono text-xs text-accent">
                       {admin.custom_path}
                     </div>
                   </div>
@@ -244,7 +244,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                   </Badge>
                 </div>
 
-                <div className="space-y-2.5 rounded-md border border-hairline bg-subtle p-3">
+                <div className="mg-sharp space-y-2.5 bg-inset p-3">
                   <div>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="text-inkMuted">{t.admins.trafficUsage}</span>
@@ -255,9 +255,9 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                           : formatBytes(admin.traffic_limit_bytes)}
                       </span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-hairline">
+                    <div className="h-[3px] overflow-hidden rounded-full bg-hairline">
                       <div
-                        className="h-full rounded-full bg-emerald-500 transition-all"
+                        className="h-full rounded-full bg-accent transition-all"
                         style={{ width: `${admin.traffic_limit_bytes === 0 ? 12 : trafficPct}%` }}
                       />
                     </div>
@@ -266,15 +266,15 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                   <div>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1 text-inkMuted">
-                        <Users className="h-3 w-3" /> {t.admins.clients}
+                        <Users size={13} weight="duotone" /> {t.admins.clients}
                       </span>
                       <span dir="ltr" className="font-mono text-ink">
                         {admin.client_count} / {admin.max_clients === 0 ? t.unlimited : admin.max_clients}
                       </span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-hairline">
+                    <div className="h-[3px] overflow-hidden rounded-full bg-hairline">
                       <div
-                        className="h-full rounded-full bg-teal-500 transition-all"
+                        className="h-full rounded-full bg-ok transition-all"
                         style={{ width: `${admin.max_clients === 0 ? 12 : clientPct}%` }}
                       />
                     </div>
@@ -295,7 +295,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
 
               <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-hairline pt-3">
                 <Button size="sm" variant="secondary" onClick={() => openEdit(admin)}>
-                  <Pencil className="h-3.5 w-3.5" />
+                  <PencilSimple size={14} weight="duotone" />
                   {t.edit}
                 </Button>
                 <Button
@@ -307,7 +307,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                     setResetTarget(admin);
                   }}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
+                  <Key size={14} weight="duotone" />
                   {t.login.password}
                 </Button>
                 {admin.role !== 'super_admin' && (
@@ -320,7 +320,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                       }
                     }}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash size={14} weight="duotone" />
                   </Button>
                 )}
               </div>
@@ -408,7 +408,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
             </div>
           </div>
 
-          <div className="rounded-md border border-hairline bg-subtle p-3">
+          <div className="mg-sharp bg-inset p-3">
             <div className="mb-2 text-xs font-semibold text-ink">{t.admins.permissions}</div>
             <div className="grid gap-2 sm:grid-cols-2">
               {permLabels.map(([key, label]) => (
@@ -430,7 +430,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
           />
 
           {formError && (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+            <div className="mg-sharp border-bad/35 bg-bad/10 px-3 py-2 text-xs text-bad">
               {formError}
             </div>
           )}
@@ -473,7 +473,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
             />
           </div>
           {formError && (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+            <div className="mg-sharp border-bad/35 bg-bad/10 px-3 py-2 text-xs text-bad">
               {formError}
             </div>
           )}
