@@ -34,10 +34,9 @@ import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { ACCENT_PRESETS, THEME_PRESETS, type ThemeId, useTheme } from '../theme/ThemeContext';
-import { usePrivacy } from '../theme/PrivacyContext';
 import { cn } from '../lib/utils';
 import type { Admin, SSLMode, SubTheme, TelegramSettings } from '../types';
-import { Badge, Button, Card, Input, Modal, ThemeSwatch } from '../components/ui/Primitives';
+import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
 import { Switch, Tabs } from '../components/ui/Controls';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
 import { Select } from '../components/ui/Select';
@@ -108,7 +107,6 @@ function SettingsSection({
 export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps) {
   const { lang, t } = useI18n();
   const { theme, themeId, setThemeId, accent, setAccent } = useTheme();
-  const { privacyClass } = usePrivacy();
   const queryClient = useQueryClient();
   const isSuper = currentAdmin.role === 'super_admin';
   const activeThemePreset = THEME_PRESETS.find((p) => p.id === themeId) ?? THEME_PRESETS[0];
@@ -1008,9 +1006,29 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             : 'bg-inset text-inkSecondary hover:border-hairlineHover hover:text-ink',
                         )}
                       >
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <ThemeSwatch canvas={preset.canvas} accent={preset.accent} size={22} />
-                          <div className="flex items-center gap-1.5">
+                        <div className="w-full space-y-2">
+                          <div
+                            className="flex h-10 w-full overflow-hidden rounded-[6px] border border-[var(--border-sharp)]"
+                            style={{ backgroundColor: preset.canvas }}
+                          >
+                            <div
+                              className="flex w-[26%] flex-col gap-1 border-e border-black/10 p-1.5"
+                              style={{ backgroundColor: preset.dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' }}
+                            >
+                              <span className="h-[3px] w-full rounded-[1px]" style={{ backgroundColor: 'rgba(128,128,128,0.45)' }} />
+                              <span className="h-[3px] w-3/4 rounded-[1px]" style={{ backgroundColor: 'rgba(128,128,128,0.28)' }} />
+                              <span className="h-[3px] w-2/3 rounded-[1px]" style={{ backgroundColor: preset.accent, opacity: 0.9 }} />
+                            </div>
+                            <div className="flex flex-1 flex-col justify-between p-1.5">
+                              <span className="h-[3px] w-1/2 rounded-[1px]" style={{ backgroundColor: preset.accent }} />
+                              <div className="flex gap-1">
+                                <span className="h-2.5 flex-1 rounded-[1px]" style={{ backgroundColor: preset.dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)' }} />
+                                <span className="h-2.5 flex-1 rounded-[1px]" style={{ backgroundColor: preset.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)' }} />
+                                <span className="h-2.5 w-3 rounded-[1px]" style={{ backgroundColor: preset.accent, opacity: 0.85 }} />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex w-full items-center justify-between gap-2">
                             <Badge tone="neutral">
                               {preset.dark ? t.themes.darkTag : t.themes.lightTag}
                             </Badge>
@@ -1048,19 +1066,15 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         : 'bg-inset text-inkSecondary hover:border-hairlineHover hover:text-ink',
                     )}
                   >
-                    <ThemeSwatch
-                      canvas={activeThemePreset.canvas}
-                      accent={activeThemePreset.accent}
-                      size={18}
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-[2px]"
+                      style={{ backgroundColor: activeThemePreset.accent }}
                     />
                     <span className="truncate text-xs font-medium">{t.themes.accentDefault}</span>
                   </button>
                   {ACCENT_PRESETS.map((preset) => {
                     const selected = accent === preset.id;
                     const swatchColor = theme === 'dark' ? preset.darkSwatch : preset.lightSwatch;
-                    const isLightSwatch =
-                      swatchColor.toUpperCase() === '#E4E4E7' ||
-                      swatchColor.toUpperCase() === '#F4F4F5';
                     return (
                       <button
                         key={preset.id}
@@ -1075,17 +1089,9 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         )}
                       >
                         <span
-                          className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-[var(--border-sharp)]"
+                          className="h-2 w-2 shrink-0 rounded-[2px]"
                           style={{ backgroundColor: swatchColor }}
-                        >
-                          {selected && (
-                            <Check
-                              size={11}
-                              weight="bold"
-                              style={{ color: isLightSwatch ? '#09090B' : '#FFFFFF' }}
-                            />
-                          )}
-                        </span>
+                        />
                         <span className="truncate text-xs font-medium">
                           {t.themes.accents[preset.id]}
                         </span>
@@ -1116,7 +1122,6 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </label>
                   <Input
                     dir="ltr"
-                    className={privacyClass}
                     value={panelDomain}
                     onChange={(e) => setPanelDomain(e.target.value)}
                     placeholder="panel.example.com"
@@ -1128,7 +1133,6 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </label>
                   <Input
                     dir="ltr"
-                    className={privacyClass}
                     value={subDomain}
                     onChange={(e) => setSubDomain(e.target.value)}
                     placeholder={t.settings.subDomainPlaceholder}
@@ -1286,7 +1290,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   <span className="font-mono text-xs text-inkMuted">/</span>
                   <Input
                     dir="ltr"
-                    className={cn('font-mono', privacyClass)}
+                    className="font-mono"
                     value={panelPathDraft}
                     onChange={(e) => setPanelPathDraft(e.target.value.replace(/^\/+/, ''))}
                     placeholder="my-secret-panel"
@@ -1307,7 +1311,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   </Button>
                 </div>
               </div>
-              <div dir="ltr" className={cn('break-all font-mono text-[11px] text-inkMuted', privacyClass)}>
+              <div dir="ltr" className="break-all font-mono text-[11px] text-inkMuted">
                 {window.location.origin}/{panelPathDraft.trim().replace(/^\/+|\/+$/g, '') || 'mg-panel'}
               </div>
             </Card>
@@ -1373,7 +1377,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           >
             <Card className="p-4 sm:p-5 space-y-4">
               <div className="mg-sharp flex flex-wrap items-center justify-between gap-2 bg-inset px-3 py-2.5 text-xs">
-                <div dir="ltr" className={cn('flex flex-wrap items-center gap-3 font-mono', privacyClass)}>
+                <div dir="ltr" className="flex flex-wrap items-center gap-3 font-mono">
                   <span className="text-ink">Host: {liveResolvedHost}</span>
                   {settings && (
                     <span className="text-inkSecondary">
@@ -2178,7 +2182,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   {(apiKeysQuery.data?.keys ?? []).map((k) => (
                     <tr key={k.id} className="hover:bg-subtle/60">
                       <td className="px-3 py-2.5 font-medium text-ink">{k.name}</td>
-                      <td dir="ltr" className={cn('px-3 py-2.5 font-mono text-accent', privacyClass)}>
+                      <td dir="ltr" className="px-3 py-2.5 font-mono text-accent">
                         {k.key_prefix}...
                       </td>
                       <td className="px-3 py-2.5 text-inkSecondary">{k.admin_username || `#${k.admin_id}`}</td>
@@ -2853,7 +2857,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         <td dir="ltr" className="px-4 py-2.5 font-mono text-accent">
                           {log.action}
                         </td>
-                        <td dir="ltr" className={cn('px-4 py-2.5 font-mono text-inkMuted', privacyClass)}>
+                        <td dir="ltr" className="px-4 py-2.5 font-mono text-inkMuted">
                           {log.ip_address}
                         </td>
                         <td dir="ltr" className="max-w-xs truncate px-4 py-2.5 font-mono text-inkMuted">

@@ -38,7 +38,6 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
-import { usePrivacy } from '../theme/PrivacyContext';
 import { cn, formatBytes } from '../lib/utils';
 import type { Admin, NodeServer, ReleaseEntry, TunnelItem } from '../types';
 import { Badge, Button, Input, Modal } from '../components/ui/Primitives';
@@ -196,7 +195,6 @@ function SectionHead({ title, badge, tone }: { title: string; badge: string; ton
 export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const { t } = useI18n();
   const { theme } = useTheme();
-  const { privacyClass } = usePrivacy();
   const queryClient = useQueryClient();
   const isSuper = !currentAdmin || currentAdmin.role === 'super_admin';
   const [expandedNode, setExpandedNode] = useState<number | null>(null);
@@ -536,7 +534,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                 )}
               </div>
               <div dir="ltr" className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-inkMuted">
-                <span className={privacyClass}>{node.host}</span>
+                <span>{node.host}</span>
                 {node.agent_version && <span>· {node.agent_version}</span>}
                 {eng?.uptime_sec ? (
                   <span className="inline-flex items-center gap-1 text-inkSecondary">
@@ -1004,7 +1002,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <Led tone={dotTone} pulse={dotTone === 'ok'} />
-                          <span className={cn('truncate text-xs font-medium text-ink', privacyClass)}>{client.email_or_name}</span>
+                          <span className="truncate text-xs font-medium text-ink">{client.email_or_name}</span>
                         </div>
                         <div className="mt-1.5 h-[3px] w-full bg-divider">
                           <div
@@ -1055,7 +1053,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                             {is3xui ? t.info.roleNodePanel3xui : t.info.roleNodePanelMixGate}
                           </Badge>
                         </div>
-                        <div dir="ltr" className={cn('truncate font-mono text-[11px] text-inkMuted', privacyClass)}>
+                        <div dir="ltr" className="truncate font-mono text-[11px] text-inkMuted">
                           {panel.base_url}
                           {panel.detected_version ? ` · ${panel.detected_version}` : ''}
                         </div>

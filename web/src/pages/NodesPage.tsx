@@ -21,8 +21,7 @@ import {
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
-import { usePrivacy } from '../theme/PrivacyContext';
-import { cn, formatBytes } from '../lib/utils';
+import { formatBytes } from '../lib/utils';
 import type { EnrollTokenResponse, NodeServer } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
 import { Tabs } from '../components/ui/Controls';
@@ -32,7 +31,6 @@ type NodesTab = 'servers' | 'panels';
 
 export function NodesPage() {
   const { t } = useI18n();
-  const { privacyClass } = usePrivacy();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<NodesTab>('servers');
 
@@ -220,7 +218,7 @@ export function NodesPage() {
                   </Badge>
                 )}
               </div>
-              <div dir="ltr" className={cn('mt-0.5 font-mono text-xs text-inkMuted tabular-nums', privacyClass)}>
+              <div dir="ltr" className="mt-0.5 font-mono text-xs text-inkMuted tabular-nums">
                 {node.host}
               </div>
             </div>

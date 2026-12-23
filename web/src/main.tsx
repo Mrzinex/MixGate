@@ -3,7 +3,6 @@ import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nProvider } from './i18n/I18nContext';
 import { ThemeProvider } from './theme/ThemeContext';
-import { PrivacyProvider } from './theme/PrivacyContext';
 import { IconContext } from '@phosphor-icons/react';
 import App from './App';
 import '@fontsource-variable/inter';
@@ -22,15 +21,13 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ThemeProvider>
-      <PrivacyProvider>
-        <I18nProvider>
+      <I18nProvider>
           <QueryClientProvider client={queryClient}>
             <IconContext.Provider value={{ size: 18, weight: 'duotone' }}>
               <App />
             </IconContext.Provider>
           </QueryClientProvider>
         </I18nProvider>
-      </PrivacyProvider>
     </ThemeProvider>
   </React.StrictMode>,
 );

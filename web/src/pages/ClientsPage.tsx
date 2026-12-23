@@ -34,7 +34,6 @@ import {
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
-import { usePrivacy } from '../theme/PrivacyContext';
 import { bytesToGB, cn, formatBytes, gbToBytes } from '../lib/utils';
 import type { Admin, ClientExportResponse, ClientGroup, ClientItem, Inbound } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
@@ -156,7 +155,6 @@ function InboundMultiPicker({
 
 export function ClientsPage({ currentAdmin }: ClientsPageProps) {
   const { t } = useI18n();
-  const { privacyClass } = usePrivacy();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -829,7 +827,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         <button
                           type="button"
                           onClick={() => setInfoClientId(cl.id)}
-                          className={cn('truncate text-start font-medium text-ink hover:text-accent', privacyClass)}
+                          className="truncate text-start font-medium text-ink hover:text-accent"
                         >
                           {cl.email_or_name}
                         </button>
@@ -1046,7 +1044,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         <button
                           type="button"
                           onClick={() => setInfoClientId(cl.id)}
-                          className={cn('truncate text-start text-sm font-semibold text-ink hover:text-accent', privacyClass)}
+                          className="truncate text-start text-sm font-semibold text-ink hover:text-accent"
                         >
                           {cl.email_or_name}
                         </button>
@@ -1817,7 +1815,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   dir="ltr"
                   readOnly
                   value={exportData.sub_url}
-                  className={cn('min-w-[220px] flex-1 font-mono text-xs', privacyClass)}
+                  className="min-w-[220px] flex-1 font-mono text-xs"
                 />
                 <Button
                   size="sm"

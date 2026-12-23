@@ -16,7 +16,6 @@ import { api } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { cn, formatBytes } from '../lib/utils';
 import { useI18n } from '../i18n/I18nContext';
-import { usePrivacy } from '../theme/PrivacyContext';
 import { Badge, Button, StatusDot } from './ui/Primitives';
 
 interface ClientInfoDrawerProps {
@@ -73,7 +72,6 @@ export function ClientInfoDrawer({
   canEdit,
 }: ClientInfoDrawerProps) {
   const { t } = useI18n();
-  const { privacyClass } = usePrivacy();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showQR, setShowQR] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -181,7 +179,7 @@ export function ClientInfoDrawer({
         <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-glass)] px-5">
           <div className="flex min-w-0 items-center gap-2">
             <StatusDot tone={st.dot} />
-            <h2 className={cn('truncate text-[15px] font-semibold text-ink', privacyClass)}>{client.email_or_name}</h2>
+            <h2 className="truncate text-[15px] font-semibold text-ink">{client.email_or_name}</h2>
             <Badge tone={st.tone}>{statusLabels[st.key]}</Badge>
           </div>
           <button
@@ -248,7 +246,7 @@ export function ClientInfoDrawer({
                         className="mg-sharp inline-flex items-center gap-1.5 bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
                       >
                         <StatusDot tone="ok" />
-                        <span className={privacyClass}>{entry.ip}</span>
+                        <span>{entry.ip}</span>
                         {entry.node_name && (
                           <span className="text-[10px] text-inkMuted">({entry.node_name})</span>
                         )}
@@ -264,7 +262,7 @@ export function ClientInfoDrawer({
                         className="mg-sharp inline-flex items-center gap-1.5 bg-surface px-2 py-0.5 font-mono text-[11px] text-ink"
                       >
                         <StatusDot tone="ok" />
-                        <span className={privacyClass}>{ip}</span>
+                        <span>{ip}</span>
                       </span>
                     ))}
                   </div>
@@ -379,7 +377,6 @@ export function ClientInfoDrawer({
                 dir="ltr"
                 className={cn(
                   'mg-sharp truncate bg-inset px-3 py-2 font-mono text-[11px] text-inkSecondary',
-                  privacyClass,
                 )}
               >
                 {subUrl}

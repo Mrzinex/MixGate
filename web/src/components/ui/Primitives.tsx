@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CaretDown, Check, X } from '@phosphor-icons/react';
 import { cn } from '../../lib/utils';
-import { useI18n } from '../../i18n/I18nContext';
-import { THEME_PRESETS, useTheme } from '../../theme/ThemeContext';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -311,102 +309,6 @@ export function Drawer({ open, title, onClose, footer, children }: DrawerProps) 
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-export function ThemeSwatch({ canvas, accent, size = 20 }: { canvas: string; accent: string; size?: number }) {
-  return (
-    <span
-      className="relative inline-block shrink-0 overflow-hidden rounded-full border border-[var(--border-sharp)]"
-      style={{ width: size, height: size, background: canvas }}
-    >
-      <span
-        className="absolute bottom-0 end-0 h-full w-1/2"
-        style={{ background: accent }}
-      />
-    </span>
-  );
-}
-
-interface ThemeSwitcherProps {
-  compact?: boolean;
-  className?: string;
-  buttonClassName?: string;
-}
-
-export function ThemeSwitcher({ compact = false, className, buttonClassName }: ThemeSwitcherProps) {
-  const { t } = useI18n();
-  const { themeId, setThemeId } = useTheme();
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const current = THEME_PRESETS.find((p) => p.id === themeId) ?? THEME_PRESETS[0];
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const title = t.themes.label;
-
-  return (
-    <div ref={rootRef} className={cn('relative', className)}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={title}
-        title={title}
-        className={cn(
-          'mg-sharp inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] px-2 text-xs font-medium text-inkSecondary transition-colors hover:border-hairlineHover hover:bg-subtle hover:text-ink',
-          buttonClassName,
-        )}
-      >
-        <ThemeSwatch canvas={current.canvas} accent={current.accent} size={16} />
-        {!compact && <span className="hidden sm:inline">{t.themes[current.id]}</span>}
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="mg-glass absolute end-0 top-[calc(100%+8px)] z-[70] w-56 rounded-[18px] p-1.5"
-        >
-          {THEME_PRESETS.map((preset) => {
-            const selected = preset.id === themeId;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                onClick={() => {
-                  setThemeId(preset.id);
-                  setOpen(false);
-                }}
-                className={cn(
-                  'flex h-10 w-full items-center gap-2.5 rounded-[12px] px-2.5 text-start text-[13px] transition-colors',
-                  selected ? 'bg-subtle text-ink' : 'text-inkSecondary hover:bg-subtle/70 hover:text-ink',
-                )}
-              >
-                <ThemeSwatch canvas={preset.canvas} accent={preset.accent} size={22} />
-                <span className="min-w-0 flex-1 truncate">{t.themes[preset.id]}</span>
-                {selected && <Check size={14} weight="bold" className="shrink-0 text-accent" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

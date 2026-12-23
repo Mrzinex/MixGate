@@ -5,8 +5,6 @@ import {
   ArrowsLeftRight,
   BookOpen,
   DownloadSimple,
-  Eye,
-  EyeSlash,
   GearSix,
   GitBranch,
   GithubLogo,
@@ -26,11 +24,9 @@ import {
 } from '@phosphor-icons/react';
 import type { Admin } from '../types';
 import { useI18n } from '../i18n/I18nContext';
-import { usePrivacy } from '../theme/PrivacyContext';
 import { canAccessSection, type SectionKey } from '../lib/permissions';
 import { cn } from '../lib/utils';
 import { BrandLogo } from './BrandLogo';
-import { ThemeSwitcher } from './ui/Primitives';
 
 interface LayoutProps {
   admin: Admin;
@@ -183,7 +179,6 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const { lang, toggleLang, t } = useI18n();
-  const { privacyMode, togglePrivacyMode } = usePrivacy();
   const location = useLocation();
   const isRTL = lang === 'fa';
 
@@ -360,21 +355,6 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
               <span className="hidden flex-1 text-start sm:inline">{t.search}</span>
               <kbd className="hidden rounded-[2px] border border-[var(--border-sharp)] px-1 font-mono text-[10px] sm:inline">⌘K</kbd>
             </button>
-            <button
-              type="button"
-              onClick={togglePrivacyMode}
-              title={privacyMode ? t.privacyDisableHint : t.privacyEnableHint}
-              aria-label={t.privacyMode}
-              aria-pressed={privacyMode}
-              className={cn(
-                utilityBtn,
-                'w-8 px-0',
-                privacyMode && 'border-accent bg-accent/15 text-accent hover:border-accent hover:text-accent',
-              )}
-            >
-              {privacyMode ? <EyeSlash size={14} /> : <Eye size={14} />}
-            </button>
-            <ThemeSwitcher />
             <button type="button" onClick={toggleLang} className={cn(utilityBtn, 'min-w-[44px]')}>
               {lang === 'en' ? 'فا' : 'EN'}
             </button>

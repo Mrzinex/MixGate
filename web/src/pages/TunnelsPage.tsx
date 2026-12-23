@@ -26,7 +26,6 @@ import {
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
-import { usePrivacy } from '../theme/PrivacyContext';
 import { cn, formatBytes } from '../lib/utils';
 import type {
   EnrollTokenResponse,
@@ -138,7 +137,6 @@ function requiredPortsForTunnel(tun: TunnelItem): string[] {
 
 export function TunnelsPage() {
   const { t } = useI18n();
-  const { privacyClass } = usePrivacy();
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<TunnelsTab>('tunnels');
@@ -690,7 +688,7 @@ export function TunnelsPage() {
                         <div className="text-[10px] font-medium uppercase tracking-wider text-inkMuted">
                           {t.nodes.iranEntry} · {tun.iran_node_name || 'mixel'}
                         </div>
-                        <div className={cn('mt-0.5 truncate font-mono font-semibold text-ink', privacyClass)}>
+                        <div className="mt-0.5 truncate font-mono font-semibold text-ink">
                           {tun.iran_node_host || tun.iran_node_name}:{tun.listen_port}
                         </div>
                       </div>
@@ -719,7 +717,7 @@ export function TunnelsPage() {
                         <div className="text-[10px] font-medium uppercase tracking-wider text-inkMuted">
                           {t.nodes.kharejExit} · {tun.foreign_node_name || 'node_mix'}
                         </div>
-                        <div className={cn('mt-0.5 truncate font-mono font-semibold text-ink', privacyClass)}>
+                        <div className="mt-0.5 truncate font-mono font-semibold text-ink">
                           {tun.foreign_node_host || tun.foreign_node_name}:{tun.target_port}
                         </div>
                       </div>
@@ -836,7 +834,7 @@ export function TunnelsPage() {
                             <Badge tone={outdated ? 'amber' : 'neutral'}>{relay.agent_version}</Badge>
                           )}
                         </div>
-                        <div dir="ltr" className={cn('mt-1 font-mono text-xs text-inkMuted', privacyClass)}>
+                        <div dir="ltr" className="mt-1 font-mono text-xs text-inkMuted">
                           {relay.host}
                         </div>
                       </div>
@@ -1021,7 +1019,7 @@ export function TunnelsPage() {
                               {n.node_role === 'mixel' ? t.info.roleIranRelay : t.info.roleNodeServer}
                             </Badge>
                           </div>
-                          <div dir="ltr" className={cn('mt-0.5 ps-4 font-mono text-[11px] text-inkMuted', privacyClass)}>
+                          <div dir="ltr" className="mt-0.5 ps-4 font-mono text-[11px] text-inkMuted">
                             {n.host}
                           </div>
                         </td>

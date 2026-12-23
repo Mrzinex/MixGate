@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { getBasePath } from '../lib/basePath';
 import { useI18n } from '../i18n/I18nContext';
 import type { Admin } from '../types';
-import { Button, Card, Input, ThemeSwitcher } from '../components/ui/Primitives';
+import { Button, Card, Input } from '../components/ui/Primitives';
 
 interface LoginPageProps {
   onSuccess: (admin: Admin) => void;
@@ -50,7 +50,6 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   return (
     <div className="grid-canvas relative flex min-h-screen items-center justify-center p-4">
       <div className="absolute end-4 top-4 flex items-center gap-1.5">
-        <ThemeSwitcher compact />
         <button
           type="button"
           onClick={toggleLang}
