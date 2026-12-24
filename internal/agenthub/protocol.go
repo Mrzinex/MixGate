@@ -28,6 +28,10 @@ const (
 	TypeSetXrayVersion      = "SET_XRAY_VERSION"
 	TypeInstallEngine       = "ENGINE_INSTALL"
 	TypeInstallEngineResult = "ENGINE_INSTALL_RESULT"
+	TypeQueryXrayConfig     = "QUERY_XRAY_CONFIG"
+	TypeQueryXrayConfigRes  = "QUERY_XRAY_CONFIG_RESULT"
+	TypeQueryXrayMetrics    = "QUERY_XRAY_METRICS"
+	TypeQueryXrayMetricsRes = "QUERY_XRAY_METRICS_RESULT"
 )
 
 type Envelope struct {
@@ -45,7 +49,9 @@ func IsAllowedMessageType(msgType string) bool {
 		TypeProbeNetwork, TypeProbeNetworkResult,
 		TypeTestTunnel, TypeTestTunnelResult,
 		TypeSelfUpdate, TypeUpdateStatus, TypeRestartEngine, TypeSetXrayVersion,
-		TypeInstallEngine, TypeInstallEngineResult:
+		TypeInstallEngine, TypeInstallEngineResult,
+		TypeQueryXrayConfig, TypeQueryXrayConfigRes,
+		TypeQueryXrayMetrics, TypeQueryXrayMetricsRes:
 		return true
 	default:
 		return false
@@ -183,23 +189,69 @@ type FlappingEvent struct {
 	DetectedAtUnix int64    `json:"detected_at_unix"`
 }
 
+type InboundTrafficStat struct {
+	InboundID     int64  `json:"inbound_id"`
+	Tag           string `json:"tag"`
+	UplinkBytes   int64  `json:"uplink_bytes"`
+	DownlinkBytes int64  `json:"downlink_bytes"`
+	TxRate        int64  `json:"tx_rate"`
+	RxRate        int64  `json:"rx_rate"`
+}
+
+type QueryXrayConfigRequestPayload struct {
+	RequestID string `json:"request_id"`
+}
+
+type QueryXrayConfigResponsePayload struct {
+	RequestID   string `json:"request_id"`
+	XrayRunning bool   `json:"xray_running"`
+	XrayVersion string `json:"xray_version,omitempty"`
+	ConfigJSON  string `json:"config_json"`
+	Error       string `json:"error,omitempty"`
+}
+
+type QueryXrayMetricsRequestPayload struct {
+	RequestID string `json:"request_id"`
+}
+
+type QueryXrayMetricsResponsePayload struct {
+	RequestID string                     `json:"request_id"`
+	Snapshot  models.XrayMetricsSnapshot `json:"snapshot"`
+	Error     string                     `json:"error,omitempty"`
+}
+
 type HeartbeatPayload struct {
-	AgentVersion      string                  `json:"agent_version"`
-	AgentArch         string                  `json:"agent_arch,omitempty"`
-	CPUUsage          float64                 `json:"cpu_usage"`
-	RAMUsage          float64                 `json:"ram_usage"`
-	DiskUsage         float64                 `json:"disk_usage"`
-	NetRxRate         int64                   `json:"net_rx_rate"`
-	NetTxRate         int64                   `json:"net_tx_rate"`
-	ActiveConnections int                     `json:"active_connections"`
-	TCPConnections    int                     `json:"tcp_connections"`
-	UDPConnections    int                     `json:"udp_connections"`
-	EngineStatus      models.NodeEngineStatus `json:"engine_status"`
-	UpdateStatus      *UpdateStatusPayload    `json:"update_status,omitempty"`
-	PeerStats         []PeerTrafficStat       `json:"peer_stats"`
-	TunnelStats       []TunnelTelemetryItem   `json:"tunnel_stats,omitempty"`
-	FlappingEvents    []FlappingEvent         `json:"flapping_events,omitempty"`
-	Errors            []string                `json:"errors,omitempty"`
+	AgentVersion      string                      `json:"agent_version"`
+	AgentArch         string                      `json:"agent_arch,omitempty"`
+	CPUUsage          float64                     `json:"cpu_usage"`
+	CPUCores          int                         `json:"cpu_cores,omitempty"`
+	CPUThreads        int                         `json:"cpu_threads,omitempty"`
+	CPUGHz            float64                     `json:"cpu_ghz,omitempty"`
+	RAMUsage          float64                     `json:"ram_usage"`
+	RAMUsedBytes      int64                       `json:"ram_used_bytes,omitempty"`
+	RAMTotalBytes     int64                       `json:"ram_total_bytes,omitempty"`
+	SwapUsage         float64                     `json:"swap_percent,omitempty"`
+	SwapUsedBytes     int64                       `json:"swap_used_bytes,omitempty"`
+	SwapTotalBytes    int64                       `json:"swap_total_bytes,omitempty"`
+	DiskUsage         float64                     `json:"disk_usage"`
+	DiskUsedBytes     int64                       `json:"disk_used_bytes,omitempty"`
+	DiskTotalBytes    int64                       `json:"disk_total_bytes,omitempty"`
+	DiskFreeBytes     int64                       `json:"disk_free_bytes,omitempty"`
+	OSUptimeSec       int64                       `json:"os_uptime_sec,omitempty"`
+	XrayUptimeSec     int64                       `json:"xray_uptime_sec,omitempty"`
+	NetRxRate         int64                       `json:"net_rx_rate"`
+	NetTxRate         int64                       `json:"net_tx_rate"`
+	ActiveConnections int                         `json:"active_connections"`
+	TCPConnections    int                         `json:"tcp_connections"`
+	UDPConnections    int                         `json:"udp_connections"`
+	EngineStatus      models.NodeEngineStatus     `json:"engine_status"`
+	UpdateStatus      *UpdateStatusPayload        `json:"update_status,omitempty"`
+	PeerStats         []PeerTrafficStat           `json:"peer_stats"`
+	InboundStats      []InboundTrafficStat        `json:"inbound_stats,omitempty"`
+	XrayMetrics       *models.XrayMetricsSnapshot `json:"xray_metrics,omitempty"`
+	TunnelStats       []TunnelTelemetryItem       `json:"tunnel_stats,omitempty"`
+	FlappingEvents    []FlappingEvent             `json:"flapping_events,omitempty"`
+	Errors            []string                    `json:"errors,omitempty"`
 }
 
 type SyncTunnelItem struct {

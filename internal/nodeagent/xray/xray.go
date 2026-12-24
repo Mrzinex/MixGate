@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"mixgate/internal/agenthub"
+	"mixgate/internal/nodeagent/mtproto"
 	"mixgate/internal/selfupdate"
 )
 
@@ -23,6 +24,7 @@ type EngineStatus struct {
 	Running        bool
 	LastError      string
 	ActiveInbounds int
+	UptimeSec      int64
 }
 
 type boundedBuffer struct {
@@ -54,6 +56,17 @@ type clientMeta struct {
 	InboundID int64
 }
 
+type inboundMeta struct {
+	InboundID int64
+	Protocol  string
+	Port      int
+}
+
+type counterSnapshot struct {
+	Uplink   int64
+	Downlink int64
+}
+
 type Manager struct {
 	binaryPath      string
 	engineAlias     string
@@ -65,10 +78,15 @@ type Manager struct {
 	mu             sync.Mutex
 	cmd            *exec.Cmd
 	running        bool
+	startedAt      time.Time
 	lastError      string
 	activeInbounds int
 	lastConfigRaw  []byte
 	clientIndex    map[string]clientMeta
+	inboundMetaMap map[string]inboundMeta
+	prevInCounters map[string]counterSnapshot
+	prevObCounters map[string]counterSnapshot
+	prevCounterAt  time.Time
 }
 
 func NewManager(dataDir, binaryPath string, apiPort int) *Manager {
@@ -79,11 +97,14 @@ func NewManager(dataDir, binaryPath string, apiPort int) *Manager {
 		apiPort = 10085
 	}
 	return &Manager{
-		binaryPath:  binaryPath,
-		engineAlias: DefaultStealthAlias,
-		configPath:  filepath.Join(dataDir, "xray.json"),
-		apiPort:     apiPort,
-		clientIndex: make(map[string]clientMeta),
+		binaryPath:     binaryPath,
+		engineAlias:    DefaultStealthAlias,
+		configPath:     filepath.Join(dataDir, "xray.json"),
+		apiPort:        apiPort,
+		clientIndex:    make(map[string]clientMeta),
+		inboundMetaMap: make(map[string]inboundMeta),
+		prevInCounters: make(map[string]counterSnapshot),
+		prevObCounters: make(map[string]counterSnapshot),
 	}
 }
 
@@ -383,6 +404,61 @@ func BuildFullConfigWithPolicy(
 				"port":           settings.DokodemoPort,
 				"network":        dNet,
 				"followRedirect": settings.DokodemoFollowRedirect,
+			}
+
+		case "mtproto":
+			var mtSettings mtproto.InboundSettings
+			if len(inb.Settings) > 0 {
+				_ = json.Unmarshal(inb.Settings, &mtSettings)
+			}
+			inbSecretRaw := strings.TrimSpace(mtSettings.Secret)
+			if inbSecretRaw == "" {
+				inbSecretRaw = strings.TrimSpace(mtSettings.BareSecret)
+			}
+			users := make([]map[string]any, 0, len(inb.Clients)+1)
+			for _, cl := range inb.Clients {
+				if !cl.Enabled {
+					continue
+				}
+				var cc mtproto.ClientConfig
+				_ = json.Unmarshal(cl.Config, &cc)
+				rawSec := strings.TrimSpace(cc.Secret)
+				if rawSec == "" {
+					rawSec = strings.TrimSpace(cc.BareSecret)
+				}
+				if rawSec == "" {
+					rawSec = inbSecretRaw
+				}
+				bare32, secErr := mtproto.XrayUserSecret(rawSec)
+				if secErr != nil {
+					continue
+				}
+				email := cl.EmailOrName
+				if email == "" {
+					email = fmt.Sprintf("mtproto-%d-%d", inb.InboundID, cl.ClientID)
+				}
+				users = append(users, map[string]any{
+					"email":  email,
+					"level":  0,
+					"secret": bare32,
+				})
+				index[email] = clientMeta{ClientID: cl.ClientID, InboundID: inb.InboundID}
+			}
+			if len(users) == 0 && inbSecretRaw != "" {
+				if bare32, secErr := mtproto.XrayUserSecret(inbSecretRaw); secErr == nil {
+					users = append(users, map[string]any{
+						"email":  inb.Tag,
+						"level":  0,
+						"secret": bare32,
+					})
+				}
+			}
+			if len(users) == 0 {
+				continue
+			}
+			entry["protocol"] = "mtproto"
+			entry["settings"] = map[string]any{
+				"users": users,
 			}
 
 		default:
@@ -742,11 +818,36 @@ func buildStreamSettings(s StreamSettings) map[string]any {
 func (m *Manager) Status() EngineStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var up int64
+	if m.running && !m.startedAt.IsZero() {
+		up = int64(time.Since(m.startedAt).Seconds())
+		if up < 1 {
+			up = 1
+		}
+	}
 	return EngineStatus{
 		Running:        m.running,
 		LastError:      m.lastError,
 		ActiveInbounds: m.activeInbounds,
+		UptimeSec:      up,
 	}
+}
+
+func (m *Manager) ActiveConfigRaw() []byte {
+	m.mu.Lock()
+	raw := make([]byte, len(m.lastConfigRaw))
+	copy(raw, m.lastConfigRaw)
+	cfgPath := m.configPath
+	m.mu.Unlock()
+	if len(raw) > 0 {
+		return raw
+	}
+	if cfgPath != "" {
+		if diskRaw, err := os.ReadFile(cfgPath); err == nil && len(diskRaw) > 0 {
+			return diskRaw
+		}
+	}
+	return nil
 }
 
 func (m *Manager) Reconcile(inbounds []agenthub.SyncInbound) error {
@@ -770,6 +871,11 @@ func TempConfigPath(configPath string) string {
 		stem = "xray"
 	}
 	return filepath.Join(dir, stem+".tmp.json")
+}
+
+func cleanupStaleTempConfigs(configPath string) {
+	_ = os.Remove(TempConfigPath(configPath))
+	_ = os.Remove(configPath + ".tmp")
 }
 
 func BuildTestArgs(tmpPath string) []string {
@@ -880,9 +986,15 @@ func (m *Manager) ReconcileStateWithPolicy(
 	cleanAlias := ValidateEngineAlias(engineAlias)
 	enabledCount := 0
 	tcpPortsToVerify := make([]int, 0)
+	metaMap := make(map[string]inboundMeta, len(inbounds))
 	for _, inb := range inbounds {
 		if inb.Engine == "xray" && inb.Enabled {
 			enabledCount++
+			metaMap[inb.Tag] = inboundMeta{
+				InboundID: inb.InboundID,
+				Protocol:  inb.Protocol,
+				Port:      inb.ListenPort,
+			}
 			if inb.Protocol != "hysteria2" && inb.ListenPort > 0 {
 				tcpPortsToVerify = append(tcpPortsToVerify, inb.ListenPort)
 			}
@@ -901,6 +1013,7 @@ func (m *Manager) ReconcileStateWithPolicy(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.clientIndex = index
+	m.inboundMetaMap = metaMap
 	m.activeInbounds = enabledCount
 	aliasChanged := cleanAlias != m.engineAlias
 	m.engineAlias = cleanAlias
@@ -909,18 +1022,30 @@ func (m *Manager) ReconcileStateWithPolicy(
 		return nil
 	}
 
+	if !json.Valid(raw) {
+		cleanupStaleTempConfigs(m.configPath)
+		m.lastError = "generated xray config is not valid json"
+		return fmt.Errorf("generated xray config is not valid json")
+	}
+
 	if err := os.MkdirAll(filepath.Dir(m.configPath), 0o700); err != nil {
 		m.lastError = "create xray dir: " + err.Error()
 		return fmt.Errorf("create xray dir: %w", err)
 	}
+	_ = os.Remove(m.configPath + ".tmp")
 	tmpPath := TempConfigPath(m.configPath)
 	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
+		cleanupStaleTempConfigs(m.configPath)
 		m.lastError = "write xray temp config: " + err.Error()
 		return fmt.Errorf("write xray temp config: %w", err)
 	}
 
 	if !hasInbounds {
-		_ = os.Rename(tmpPath, m.configPath)
+		if err := os.Rename(tmpPath, m.configPath); err != nil {
+			cleanupStaleTempConfigs(m.configPath)
+			m.lastError = "atomic rename xray config: " + err.Error()
+			return fmt.Errorf("atomic rename xray config: %w", err)
+		}
 		m.lastConfigRaw = raw
 		m.stopLocked()
 		m.lastError = ""
@@ -929,7 +1054,7 @@ func (m *Manager) ReconcileStateWithPolicy(
 
 	binPath, lookErr := EnsureBinaryWithAlias(context.Background(), m.binaryPath, cleanAlias)
 	if lookErr != nil {
-		_ = os.Remove(tmpPath)
+		cleanupStaleTempConfigs(m.configPath)
 		m.running = false
 		m.lastError = "engine binary unavailable: " + lookErr.Error()
 		return fmt.Errorf("engine binary not found: %w", lookErr)
@@ -937,10 +1062,13 @@ func (m *Manager) ReconcileStateWithPolicy(
 	m.binaryPath = binPath
 
 	xrayEnv := append(os.Environ(), "XRAY_LOCATION_ASSET="+ResolveAssetDir())
-	testCmd := exec.Command(binPath, BuildTestArgs(tmpPath)...)
+	testCtx, testCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	testCmd := exec.CommandContext(testCtx, binPath, BuildTestArgs(tmpPath)...)
 	testCmd.Env = xrayEnv
-	if out, testErr := testCmd.CombinedOutput(); testErr != nil {
-		_ = os.Remove(tmpPath)
+	out, testErr := testCmd.CombinedOutput()
+	testCancel()
+	if testErr != nil {
+		cleanupStaleTempConfigs(m.configPath)
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {
 			msg = testErr.Error()
@@ -953,6 +1081,7 @@ func (m *Manager) ReconcileStateWithPolicy(
 	}
 
 	if err := os.Rename(tmpPath, m.configPath); err != nil {
+		cleanupStaleTempConfigs(m.configPath)
 		m.lastError = "atomic rename xray config: " + err.Error()
 		return fmt.Errorf("atomic rename xray config: %w", err)
 	}
@@ -961,7 +1090,7 @@ func (m *Manager) ReconcileStateWithPolicy(
 	m.stopLocked()
 
 	stderrBuf := &boundedBuffer{max: 4096}
-	cmd := exec.Command(binPath, BuildRunArgs(m.configPath)...)
+	cmd := exec.CommandContext(context.Background(), binPath, BuildRunArgs(m.configPath)...)
 	cmd.Env = xrayEnv
 	cmd.Stderr = stderrBuf
 	if err := cmd.Start(); err != nil {
@@ -972,6 +1101,10 @@ func (m *Manager) ReconcileStateWithPolicy(
 
 	m.cmd = cmd
 	m.running = true
+	m.startedAt = time.Now().UTC()
+	m.prevInCounters = make(map[string]counterSnapshot)
+	m.prevObCounters = make(map[string]counterSnapshot)
+	m.prevCounterAt = time.Time{}
 	m.lastError = ""
 
 	exitCh := make(chan error, 1)
@@ -981,6 +1114,7 @@ func (m *Manager) ReconcileStateWithPolicy(
 		m.mu.Lock()
 		if m.cmd == c {
 			m.running = false
+			m.startedAt = time.Time{}
 			m.cmd = nil
 			if waitErr != nil {
 				detail := buf.String()
@@ -997,6 +1131,7 @@ func (m *Manager) ReconcileStateWithPolicy(
 	if err := verifyXrayStarted(exitCh, stderrBuf, tcpPortsToVerify); err != nil {
 		m.lastError = err.Error()
 		m.running = false
+		m.startedAt = time.Time{}
 		return err
 	}
 	return nil
@@ -1059,6 +1194,7 @@ func (m *Manager) stopLocked() {
 		m.cmd = nil
 	}
 	m.running = false
+	m.startedAt = time.Time{}
 }
 
 func (m *Manager) StopAll() {

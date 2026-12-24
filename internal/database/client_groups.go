@@ -318,7 +318,7 @@ func (s *Store) ListClientInboundsByClient(ctx context.Context, clientID int64) 
 		JOIN inbounds i ON i.id = ci.inbound_id
 		JOIN nodes n ON n.id = i.node_id
 		WHERE ci.client_id = ?
-		ORDER BY ci.id ASC
+		ORDER BY i.sub_order ASC, i.created_at ASC, ci.id ASC
 	`, clientID)
 	if err != nil {
 		return nil, fmt.Errorf("list client_inbounds: %w", err)
@@ -416,7 +416,7 @@ func (s *Store) hydrateClientsInbounds(ctx context.Context, clients []models.Cli
 		JOIN inbounds i ON i.id = ci.inbound_id
 		JOIN nodes n ON n.id = i.node_id
 		WHERE ci.client_id IN (%s)
-		ORDER BY ci.id ASC
+		ORDER BY i.sub_order ASC, i.created_at ASC, ci.id ASC
 	`, strings.Join(placeholders, ","))
 	rows, err := s.query(ctx, query, args...)
 	if err != nil {

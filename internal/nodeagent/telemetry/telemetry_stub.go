@@ -2,18 +2,10 @@
 
 package telemetry
 
-import "time"
-
-type Snapshot struct {
-	CPUUsage       float64
-	RAMUsage       float64
-	DiskUsage      float64
-	NetRxRate      int64
-	NetTxRate      int64
-	UptimeSec      int64
-	TCPConnections int
-	UDPConnections int
-}
+import (
+	"runtime"
+	"time"
+)
 
 type Collector struct {
 	startedAt time.Time
@@ -24,7 +16,10 @@ func NewCollector() *Collector {
 }
 
 func (c *Collector) Sample() Snapshot {
+	n := runtime.NumCPU()
 	return Snapshot{
-		UptimeSec: int64(time.Since(c.startedAt).Seconds()),
+		CPUCores:   n,
+		CPUThreads: n,
+		UptimeSec:  int64(time.Since(c.startedAt).Seconds()),
 	}
 }

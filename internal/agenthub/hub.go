@@ -60,12 +60,27 @@ func (a *agentConn) close() {
 }
 
 type nodeLiveMetric struct {
+	CPUUsage       float64
+	RAMUsage       float64
+	SwapUsage      float64
+	DiskUsage      float64
 	RxRate         int64
 	TxRate         int64
 	TCPConnections int
 	UDPConnections int
 	OnlineClients  int
 	UpdatedAt      time.Time
+}
+
+type inboundLiveMetric struct {
+	RxRate    int64
+	TxRate    int64
+	UpdatedAt time.Time
+}
+
+type timedTrafficPoint struct {
+	Unix int64
+	Pt   models.TrafficPoint
 }
 
 type Hub struct {
@@ -77,9 +92,14 @@ type Hub struct {
 	mu    sync.RWMutex
 	conns map[int64]*agentConn
 
-	metricsMu   sync.RWMutex
-	nodeMetrics map[int64]nodeLiveMetric
-	metricsRing []models.TrafficPoint
+	metricsMu        sync.RWMutex
+	nodeMetrics      map[int64]nodeLiveMetric
+	inboundMetrics   map[int64]inboundLiveMetric
+	nodeLastHBAt     map[int64]time.Time
+	metricsRing      []timedTrafficPoint
+	lastPersistedAt  time.Time
+	lastPrunedAt     time.Time
+	xrayMetricsCache map[int64]models.XrayMetricsSnapshot
 
 	clientOnlineMu     sync.RWMutex
 	clientOnlineByNode map[int64]map[int64]clientNodeOnlineEntry
@@ -90,6 +110,8 @@ type Hub struct {
 	networkWaiters       map[string]chan ProbeNetworkResponsePayload
 	tunnelTestWaiters    map[string]chan TestTunnelResponsePayload
 	engineInstallWaiters map[string]chan InstallEngineResponsePayload
+	xrayConfigWaiters    map[string]chan QueryXrayConfigResponsePayload
+	xrayMetricsWaiters   map[string]chan QueryXrayMetricsResponsePayload
 
 	srv            *http.Server
 	staleTimeout   time.Duration
@@ -116,13 +138,18 @@ func NewHub(store *database.Store, ca *pki.CA) *Hub {
 		},
 		conns:                make(map[int64]*agentConn),
 		nodeMetrics:          make(map[int64]nodeLiveMetric),
-		metricsRing:          make([]models.TrafficPoint, 0, 60),
+		inboundMetrics:       make(map[int64]inboundLiveMetric),
+		nodeLastHBAt:         make(map[int64]time.Time),
+		metricsRing:          make([]timedTrafficPoint, 0, 360),
+		xrayMetricsCache:     make(map[int64]models.XrayMetricsSnapshot),
 		clientOnlineByNode:   make(map[int64]map[int64]clientNodeOnlineEntry),
 		probeWaiters:         make(map[string]chan ProbeRealityResponsePayload),
 		outboundWaiters:      make(map[string]chan TestOutboundResponsePayload),
 		networkWaiters:       make(map[string]chan ProbeNetworkResponsePayload),
 		tunnelTestWaiters:    make(map[string]chan TestTunnelResponsePayload),
 		engineInstallWaiters: make(map[string]chan InstallEngineResponsePayload),
+		xrayConfigWaiters:    make(map[string]chan QueryXrayConfigResponsePayload),
+		xrayMetricsWaiters:   make(map[string]chan QueryXrayMetricsResponsePayload),
 		staleTimeout:      30 * time.Second,
 		monitorStopCh:     make(chan struct{}),
 		monitorStopped:    make(chan struct{}),
@@ -833,6 +860,102 @@ func (h *Hub) InstallEngineOnNode(ctx context.Context, nodeID int64, engine, tar
 	}
 }
 
+func (h *Hub) QueryXrayConfigOnNode(ctx context.Context, nodeID int64) (QueryXrayConfigResponsePayload, error) {
+	h.mu.RLock()
+	c, ok := h.conns[nodeID]
+	h.mu.RUnlock()
+	if !ok || c == nil {
+		return QueryXrayConfigResponsePayload{}, errors.New("node is not connected")
+	}
+	if c.role == models.NodeRoleMixel {
+		return QueryXrayConfigResponsePayload{}, errors.New("xray config is only available on node_mix VPN nodes")
+	}
+
+	reqID := uuid.NewString()
+	ch := make(chan QueryXrayConfigResponsePayload, 1)
+	h.probeMu.Lock()
+	h.xrayConfigWaiters[reqID] = ch
+	h.probeMu.Unlock()
+	defer func() {
+		h.probeMu.Lock()
+		delete(h.xrayConfigWaiters, reqID)
+		h.probeMu.Unlock()
+	}()
+
+	raw, err := json.Marshal(QueryXrayConfigRequestPayload{RequestID: reqID})
+	if err != nil {
+		return QueryXrayConfigResponsePayload{}, err
+	}
+	if err := c.send(Envelope{Type: TypeQueryXrayConfig, Payload: raw}); err != nil {
+		return QueryXrayConfigResponsePayload{}, err
+	}
+
+	timer := time.NewTimer(6 * time.Second)
+	defer timer.Stop()
+	select {
+	case resp := <-ch:
+		if resp.Error != "" {
+			return resp, errors.New(resp.Error)
+		}
+		return resp, nil
+	case <-ctx.Done():
+		return QueryXrayConfigResponsePayload{}, ctx.Err()
+	case <-timer.C:
+		return QueryXrayConfigResponsePayload{}, errors.New("query xray config timed out")
+	}
+}
+
+func (h *Hub) QueryXrayMetricsOnNode(ctx context.Context, nodeID int64) (models.XrayMetricsSnapshot, error) {
+	h.mu.RLock()
+	c, ok := h.conns[nodeID]
+	h.mu.RUnlock()
+	if ok && c != nil && c.role != models.NodeRoleMixel {
+		reqID := uuid.NewString()
+		ch := make(chan QueryXrayMetricsResponsePayload, 1)
+		h.probeMu.Lock()
+		h.xrayMetricsWaiters[reqID] = ch
+		h.probeMu.Unlock()
+		defer func() {
+			h.probeMu.Lock()
+			delete(h.xrayMetricsWaiters, reqID)
+			h.probeMu.Unlock()
+		}()
+
+		if raw, err := json.Marshal(QueryXrayMetricsRequestPayload{RequestID: reqID}); err == nil {
+			if sErr := c.send(Envelope{Type: TypeQueryXrayMetrics, Payload: raw}); sErr == nil {
+				timer := time.NewTimer(6 * time.Second)
+				defer timer.Stop()
+				select {
+				case resp := <-ch:
+					if resp.Error == "" {
+						resp.Snapshot.NodeID = nodeID
+						resp.Snapshot.Source = "live"
+						h.metricsMu.Lock()
+						h.xrayMetricsCache[nodeID] = resp.Snapshot
+						h.metricsMu.Unlock()
+						return resp.Snapshot, nil
+					}
+				case <-ctx.Done():
+					return models.XrayMetricsSnapshot{}, ctx.Err()
+				case <-timer.C:
+				}
+			}
+		}
+	}
+
+	h.metricsMu.RLock()
+	cached, hasCached := h.xrayMetricsCache[nodeID]
+	h.metricsMu.RUnlock()
+	if hasCached {
+		cached.NodeID = nodeID
+		if cached.Source == "" {
+			cached.Source = "cached"
+		}
+		return cached, nil
+	}
+	return models.XrayMetricsSnapshot{}, errors.New("no live xray metrics available for node")
+}
+
 func (h *Hub) PushSyncTunnels(ctx context.Context, nodeID int64) error {
 	h.mu.RLock()
 	c, ok := h.conns[nodeID]
@@ -1327,6 +1450,32 @@ func (h *Hub) handleAgentWS(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+		case TypeQueryXrayConfigRes:
+			var resp QueryXrayConfigResponsePayload
+			if err := json.Unmarshal(env.Payload, &resp); err == nil && resp.RequestID != "" {
+				h.probeMu.Lock()
+				waiter, exists := h.xrayConfigWaiters[resp.RequestID]
+				h.probeMu.Unlock()
+				if exists {
+					select {
+					case waiter <- resp:
+					default:
+					}
+				}
+			}
+		case TypeQueryXrayMetricsRes:
+			var resp QueryXrayMetricsResponsePayload
+			if err := json.Unmarshal(env.Payload, &resp); err == nil && resp.RequestID != "" {
+				h.probeMu.Lock()
+				waiter, exists := h.xrayMetricsWaiters[resp.RequestID]
+				h.probeMu.Unlock()
+				if exists {
+					select {
+					case waiter <- resp:
+					default:
+					}
+				}
+			}
 		}
 	}
 }
@@ -1361,12 +1510,33 @@ func (h *Hub) applyTunnelTelemetry(ctx context.Context, item TunnelTelemetryItem
 	}
 }
 
-func (h *Hub) recordClusterMetrics(nodeID int64, rxRate, txRate int64, tcpConns, udpConns, onlineClients int) {
-	now := time.Now().UTC()
-	h.metricsMu.Lock()
-	defer h.metricsMu.Unlock()
+func NormalizeTelemetryWindow(raw string) (window string, dur time.Duration, bucketSec int64) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "2m":
+		return "2m", 2 * time.Minute, 10
+	case "10m":
+		return "10m", 10 * time.Minute, 10
+	case "30m":
+		return "30m", 30 * time.Minute, 30
+	case "1h":
+		return "1h", time.Hour, 60
+	case "24h":
+		return "24h", 24 * time.Hour, 900
+	default:
+		return "10m", 10 * time.Minute, 10
+	}
+}
 
+func (h *Hub) recordClusterMetrics(ctx context.Context, nodeID int64, cpu, ram, swap, disk float64, rxRate, txRate int64, tcpConns, udpConns, onlineClients int) {
+	now := time.Now().UTC()
+	nowUnix := now.Unix()
+
+	h.metricsMu.Lock()
 	h.nodeMetrics[nodeID] = nodeLiveMetric{
+		CPUUsage:       cpu,
+		RAMUsage:       ram,
+		SwapUsage:      swap,
+		DiskUsage:      disk,
 		RxRate:         rxRate,
 		TxRate:         txRate,
 		TCPConnections: tcpConns,
@@ -1377,15 +1547,31 @@ func (h *Hub) recordClusterMetrics(nodeID int64, rxRate, txRate int64, tcpConns,
 
 	var totalRx, totalTx int64
 	var totalTCP, totalUDP int
+	var sumCPU, sumRAM, sumSwap, sumDisk float64
+	var activeNodeCount int
 	for id, m := range h.nodeMetrics {
 		if now.Sub(m.UpdatedAt) > 2*time.Minute {
 			delete(h.nodeMetrics, id)
 			continue
 		}
+		activeNodeCount++
+		sumCPU += m.CPUUsage
+		sumRAM += m.RAMUsage
+		sumSwap += m.SwapUsage
+		sumDisk += m.DiskUsage
 		totalRx += m.RxRate
 		totalTx += m.TxRate
 		totalTCP += m.TCPConnections
 		totalUDP += m.UDPConnections
+	}
+
+	var avgCPU, avgRAM, avgSwap, avgDisk float64
+	if activeNodeCount > 0 {
+		div := float64(activeNodeCount)
+		avgCPU = sumCPU / div
+		avgRAM = sumRAM / div
+		avgSwap = sumSwap / div
+		avgDisk = sumDisk / div
 	}
 
 	totalOnline := h.TotalOnlineClients()
@@ -1397,15 +1583,37 @@ func (h *Hub) recordClusterMetrics(nodeID int64, rxRate, txRate int64, tcpConns,
 
 	pt := models.TrafficPoint{
 		Timestamp:      now.Format(time.RFC3339),
+		CPUUsage:       avgCPU,
+		RAMUsage:       avgRAM,
+		SwapUsage:      avgSwap,
+		DiskUsage:      avgDisk,
 		RxBytes:        totalRx,
 		TxBytes:        totalTx,
 		OnlineClients:  totalOnline,
 		TCPConnections: totalTCP,
 		UDPConnections: totalUDP,
 	}
-	h.metricsRing = append(h.metricsRing, pt)
-	if len(h.metricsRing) > 60 {
-		h.metricsRing = h.metricsRing[len(h.metricsRing)-60:]
+	h.metricsRing = append(h.metricsRing, timedTrafficPoint{Unix: nowUnix, Pt: pt})
+	if len(h.metricsRing) > 360 {
+		h.metricsRing = h.metricsRing[len(h.metricsRing)-360:]
+	}
+
+	shouldPersist := h.store != nil && (h.lastPersistedAt.IsZero() || now.Sub(h.lastPersistedAt) >= 8*time.Second)
+	shouldPrune := false
+	if shouldPersist {
+		h.lastPersistedAt = now
+		if h.lastPrunedAt.IsZero() || now.Sub(h.lastPrunedAt) >= 5*time.Minute {
+			h.lastPrunedAt = now
+			shouldPrune = true
+		}
+	}
+	h.metricsMu.Unlock()
+
+	if shouldPersist {
+		_ = h.store.InsertTelemetrySnapshot(ctx, nowUnix, pt)
+		if shouldPrune {
+			_ = h.store.PruneTelemetrySnapshots(ctx, nowUnix-86400)
+		}
 	}
 }
 
@@ -1434,8 +1642,46 @@ func (h *Hub) MetricsTimeline(limit int) []models.TrafficPoint {
 		start = n - limit
 	}
 	out := make([]models.TrafficPoint, n-start)
-	copy(out, h.metricsRing[start:])
+	for i := start; i < n; i++ {
+		out[i-start] = h.metricsRing[i].Pt
+	}
 	return out
+}
+
+func (h *Hub) MetricsTimelineWindow(ctx context.Context, rawWindow string) []models.TrafficPoint {
+	_, dur, bucketSec := NormalizeTelemetryWindow(rawWindow)
+	sinceUnix := time.Now().UTC().Add(-dur).Unix()
+
+	if h.store != nil {
+		if pts, err := h.store.ListTelemetrySnapshotsWindow(ctx, sinceUnix, bucketSec); err == nil && len(pts) > 0 {
+			return pts
+		}
+	}
+
+	h.metricsMu.RLock()
+	defer h.metricsMu.RUnlock()
+	out := make([]models.TrafficPoint, 0, len(h.metricsRing))
+	for _, item := range h.metricsRing {
+		if item.Unix >= sinceUnix {
+			out = append(out, item.Pt)
+		}
+	}
+	return out
+}
+
+func (h *Hub) EnrichInboundsWithLiveMetrics(inbounds []models.Inbound) {
+	if len(inbounds) == 0 {
+		return
+	}
+	now := time.Now().UTC()
+	h.metricsMu.RLock()
+	defer h.metricsMu.RUnlock()
+	for i := range inbounds {
+		if m, ok := h.inboundMetrics[inbounds[i].ID]; ok && now.Sub(m.UpdatedAt) <= 2*time.Minute {
+			inbounds[i].RxRate = m.RxRate
+			inbounds[i].TxRate = m.TxRate
+		}
+	}
 }
 
 type clientNodeOnlineEntry struct {
@@ -1639,6 +1885,21 @@ func (h *Hub) ProcessHeartbeat(ctx context.Context, nodeID int64, hb HeartbeatPa
 		nodeName = n.Name
 	}
 
+	nowHB := time.Now().UTC()
+	h.metricsMu.Lock()
+	prevHB := h.nodeLastHBAt[nodeID]
+	h.nodeLastHBAt[nodeID] = nowHB
+	h.metricsMu.Unlock()
+	dtSec := 10.0
+	if !prevHB.IsZero() {
+		if elapsed := nowHB.Sub(prevHB).Seconds(); elapsed >= 1.0 && elapsed <= 120.0 {
+			dtSec = elapsed
+		}
+	}
+
+	peerInboundRxDelta := make(map[int64]int64)
+	peerInboundTxDelta := make(map[int64]int64)
+
 	nodesToResync := make(map[int64]bool)
 	for _, stat := range hb.PeerStats {
 		var hs *time.Time
@@ -1651,15 +1912,35 @@ func (h *Hub) ProcessHeartbeat(ctx context.Context, nodeID int64, hb HeartbeatPa
 
 		var autoDisabled bool
 		var reason, clientName string
+		var deltaApplied int64
 		var err error
 		if stat.IsDelta {
-			_, autoDisabled, reason, clientName, err = h.store.ApplyClientInboundDeltaTelemetry(
+			deltaApplied, autoDisabled, reason, clientName, err = h.store.ApplyClientInboundDeltaTelemetry(
 				ctx, stat.ClientID, stat.InboundID, stat.RxBytes, stat.TxBytes, effectiveOnline, mergedIPs, hs,
 			)
+			if stat.InboundID > 0 {
+				if stat.RxBytes > 0 {
+					peerInboundRxDelta[stat.InboundID] += stat.RxBytes
+				}
+				if stat.TxBytes > 0 {
+					peerInboundTxDelta[stat.InboundID] += stat.TxBytes
+				}
+			}
 		} else {
-			_, autoDisabled, reason, clientName, err = h.store.ApplyClientInboundTelemetryDetailed(
+			deltaApplied, autoDisabled, reason, clientName, err = h.store.ApplyClientInboundTelemetryDetailed(
 				ctx, stat.ClientID, stat.InboundID, stat.RxBytes, stat.TxBytes, effectiveOnline, hs,
 			)
+			if stat.InboundID > 0 && deltaApplied > 0 {
+				totalRaw := stat.RxBytes + stat.TxBytes
+				if totalRaw > 0 {
+					rxShare := int64(float64(deltaApplied) * (float64(stat.RxBytes) / float64(totalRaw)))
+					txShare := deltaApplied - rxShare
+					peerInboundRxDelta[stat.InboundID] += rxShare
+					peerInboundTxDelta[stat.InboundID] += txShare
+				} else {
+					peerInboundRxDelta[stat.InboundID] += deltaApplied
+				}
+			}
 		}
 		if err != nil && !errors.Is(err, database.ErrNotFound) {
 			log.Printf("telemetry apply error for client %d: %v", stat.ClientID, err)
@@ -1720,7 +2001,101 @@ func (h *Hub) ProcessHeartbeat(ctx context.Context, nodeID int64, hb HeartbeatPa
 		effectiveNodeOnline = hb.ActiveConnections
 	}
 
-	h.recordClusterMetrics(nodeID, hb.NetRxRate, hb.NetTxRate, hb.TCPConnections, hb.UDPConnections, effectiveNodeOnline)
+	es := hb.EngineStatus
+	if es.CPUCores == 0 && hb.CPUCores > 0 {
+		es.CPUCores = hb.CPUCores
+	}
+	if es.CPUThreads == 0 && hb.CPUThreads > 0 {
+		es.CPUThreads = hb.CPUThreads
+	}
+	if es.CPUGHz == 0 && hb.CPUGHz > 0 {
+		es.CPUGHz = hb.CPUGHz
+	}
+	if es.RAMUsedBytes == 0 && hb.RAMUsedBytes > 0 {
+		es.RAMUsedBytes = hb.RAMUsedBytes
+	}
+	if es.RAMTotalBytes == 0 && hb.RAMTotalBytes > 0 {
+		es.RAMTotalBytes = hb.RAMTotalBytes
+	}
+	if es.SwapUsedBytes == 0 && hb.SwapUsedBytes > 0 {
+		es.SwapUsedBytes = hb.SwapUsedBytes
+	}
+	if es.SwapTotalBytes == 0 && hb.SwapTotalBytes > 0 {
+		es.SwapTotalBytes = hb.SwapTotalBytes
+	}
+	if es.SwapPercent == 0 && hb.SwapUsage > 0 {
+		es.SwapPercent = hb.SwapUsage
+	}
+	if es.DiskUsedBytes == 0 && hb.DiskUsedBytes > 0 {
+		es.DiskUsedBytes = hb.DiskUsedBytes
+	}
+	if es.DiskTotalBytes == 0 && hb.DiskTotalBytes > 0 {
+		es.DiskTotalBytes = hb.DiskTotalBytes
+	}
+	if es.DiskFreeBytes == 0 && hb.DiskFreeBytes > 0 {
+		es.DiskFreeBytes = hb.DiskFreeBytes
+	}
+	if es.OSUptimeSec == 0 {
+		if hb.OSUptimeSec > 0 {
+			es.OSUptimeSec = hb.OSUptimeSec
+		} else if es.UptimeSec > 0 {
+			es.OSUptimeSec = es.UptimeSec
+		}
+	}
+	if es.UptimeSec == 0 && es.OSUptimeSec > 0 {
+		es.UptimeSec = es.OSUptimeSec
+	}
+	if es.XrayUptimeSec == 0 && hb.XrayUptimeSec > 0 {
+		es.XrayUptimeSec = hb.XrayUptimeSec
+	}
+
+	h.metricsMu.Lock()
+	reportedXrayInbound := make(map[int64]bool, len(hb.InboundStats))
+	for _, ist := range hb.InboundStats {
+		if ist.InboundID <= 0 {
+			continue
+		}
+		reportedXrayInbound[ist.InboundID] = true
+		h.inboundMetrics[ist.InboundID] = inboundLiveMetric{
+			RxRate:    ist.RxRate,
+			TxRate:    ist.TxRate,
+			UpdatedAt: nowHB,
+		}
+	}
+	for inbID, rxDelta := range peerInboundRxDelta {
+		if reportedXrayInbound[inbID] {
+			continue
+		}
+		txDelta := peerInboundTxDelta[inbID]
+		h.inboundMetrics[inbID] = inboundLiveMetric{
+			RxRate:    int64(float64(rxDelta) / dtSec),
+			TxRate:    int64(float64(txDelta) / dtSec),
+			UpdatedAt: nowHB,
+		}
+	}
+	for inbID, txDelta := range peerInboundTxDelta {
+		if reportedXrayInbound[inbID] {
+			continue
+		}
+		if _, already := peerInboundRxDelta[inbID]; already {
+			continue
+		}
+		h.inboundMetrics[inbID] = inboundLiveMetric{
+			RxRate:    0,
+			TxRate:    int64(float64(txDelta) / dtSec),
+			UpdatedAt: nowHB,
+		}
+	}
+	if hb.XrayMetrics != nil {
+		snapCopy := *hb.XrayMetrics
+		snapCopy.NodeID = nodeID
+		snapCopy.NodeName = nodeName
+		snapCopy.Source = "heartbeat"
+		h.xrayMetricsCache[nodeID] = snapCopy
+	}
+	h.metricsMu.Unlock()
+
+	h.recordClusterMetrics(ctx, nodeID, hb.CPUUsage, hb.RAMUsage, es.SwapPercent, hb.DiskUsage, hb.NetRxRate, hb.NetTxRate, hb.TCPConnections, hb.UDPConnections, effectiveNodeOnline)
 
 	_ = h.store.UpdateNodeTelemetryFull(
 		ctx,
@@ -1732,7 +2107,7 @@ func (h *Hub) ProcessHeartbeat(ctx context.Context, nodeID int64, hb HeartbeatPa
 		hb.NetRxRate,
 		hb.NetTxRate,
 		effectiveNodeOnline,
-		hb.EngineStatus,
+		es,
 		hb.Errors,
 	)
 

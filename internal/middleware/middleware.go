@@ -21,6 +21,7 @@ const (
 	ctxRouteAdminKey contextKey = "route_admin"
 	ctxAuthAdminKey  contextKey = "auth_admin"
 	ctxBasePathKey   contextKey = "base_path"
+	ctxBearerAuthKey contextKey = "bearer_auth"
 )
 
 func RouteAdminFromContext(ctx context.Context) (*models.Admin, bool) {
@@ -127,13 +128,26 @@ func DynamicPathRouter(store *database.Store, next http.Handler) http.Handler {
 
 func RequireAuth(store *database.Store, authMgr *auth.Manager, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(auth.SessionCookieName)
-		if err != nil || strings.TrimSpace(cookie.Value) == "" {
-			writeJSONError(w, http.StatusUnauthorized, "authentication required")
-			return
+		rawToken := ""
+		usedBearer := false
+		authz := strings.TrimSpace(r.Header.Get("Authorization"))
+		if len(authz) > 7 && strings.EqualFold(authz[:7], "bearer ") {
+			cand := strings.TrimSpace(authz[7:])
+			if cand != "" && !strings.HasPrefix(cand, "mgapi_") {
+				rawToken = cand
+				usedBearer = true
+			}
+		}
+		if rawToken == "" {
+			cookie, err := r.Cookie(auth.SessionCookieName)
+			if err != nil || strings.TrimSpace(cookie.Value) == "" {
+				writeJSONError(w, http.StatusUnauthorized, "authentication required")
+				return
+			}
+			rawToken = cookie.Value
 		}
 
-		claims, err := authMgr.VerifyToken(cookie.Value)
+		claims, err := authMgr.VerifyToken(rawToken)
 		if err != nil {
 			writeJSONError(w, http.StatusUnauthorized, "invalid or expired session")
 			return
@@ -180,6 +194,9 @@ func RequireAuth(store *database.Store, authMgr *auth.Manager, next http.Handler
 		}
 
 		ctx := context.WithValue(r.Context(), ctxAuthAdminKey, admin)
+		if usedBearer {
+			ctx = context.WithValue(ctx, ctxBearerAuthKey, true)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -188,6 +205,10 @@ func RequireCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if v, _ := r.Context().Value(ctxBearerAuthKey).(bool); v {
 			next.ServeHTTP(w, r)
 			return
 		}

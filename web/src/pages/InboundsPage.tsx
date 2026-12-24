@@ -8,9 +8,11 @@ import {
   CircleNotch,
   Copy,
   DiceFive,
+  DownloadSimple,
   Info,
   Key,
   Lightning,
+  MagnifyingGlass,
   PaperPlaneTilt,
   PencilSimple,
   Plus,
@@ -53,6 +55,7 @@ import { MultiSelect, TagChips } from '../components/ui/MultiSelect';
 import { Accordion, SegmentedControl, Switch } from '../components/ui/Controls';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
 import { AutoConfigModal } from '../components/AutoConfigModal';
+import { CloneIcon } from '../components/icons';
 
 interface InboundsPageProps {
   currentAdmin: Admin;
@@ -201,6 +204,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const queryClient = useQueryClient();
 
   const [nodeFilter, setNodeFilter] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [autoConfigOpen, setAutoConfigOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -209,6 +213,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const [formError, setFormError] = useState('');
   const [securityNotice, setSecurityNotice] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [actionBanner, setActionBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportedLinks, setExportedLinks] = useState<string[]>([]);
+  const [exportCopied, setExportCopied] = useState(false);
+  const [exportingLinks, setExportingLinks] = useState(false);
 
   const [category, setCategory] = useState<ProtoCategory>('xray');
   const [nodeId, setNodeId] = useState('');
@@ -217,6 +226,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const [protocol, setProtocol] = useState<InboundProtocol>('vless');
   const [listenIp, setListenIp] = useState('');
   const [listenPort, setListenPort] = useState('443');
+  const [subOrder, setSubOrder] = useState('0');
   const [totalFlowGB, setTotalFlowGB] = useState('0');
   const [expiryDate, setExpiryDate] = useState('');
   const [trafficReset, setTrafficReset] = useState('never');
@@ -330,6 +340,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const inboundsQuery = useQuery({
     queryKey: ['inbounds', nodeFilter],
     queryFn: () => api.listInbounds(nodeFilter ? Number(nodeFilter) : undefined),
+    refetchInterval: 10000,
   });
 
   const canManage = currentAdmin.role === 'super_admin' || currentAdmin.permissions.can_manage_inbounds;
@@ -362,6 +373,29 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const resetTrafficMutation = useMutation({
     mutationFn: api.resetInboundTraffic,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inbounds'] }),
+  });
+
+  const cloneMutation = useMutation({
+    mutationFn: api.cloneInbound,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['inbounds'] });
+      setActionBanner({ type: 'ok', text: t.inbounds.clonedOk });
+    },
+    onError: (err) =>
+      setActionBanner({ type: 'err', text: err instanceof ApiError ? err.message : 'Failed to clone inbound' }),
+  });
+
+  const bulkMutation = useMutation({
+    mutationFn: api.bulkInboundAction,
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['inbounds'] });
+      setActionBanner({
+        type: 'ok',
+        text: t.inbounds.bulkActionDone.replace('{count}', String(res.affected)),
+      });
+    },
+    onError: (err) =>
+      setActionBanner({ type: 'err', text: err instanceof ApiError ? err.message : 'Bulk action failed' }),
   });
 
   const applyAmneziaPreset = (mode: 'recommended' | 'stealth' | 'random') => {
@@ -606,6 +640,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
     setProtocol('vless');
     setListenIp('');
     setListenPort('443');
+    setSubOrder('0');
     setTotalFlowGB('0');
     setExpiryDate('');
     setTrafficReset('never');
@@ -655,6 +690,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
     setProtocol(inb.protocol);
     setCategory(categoryForProtocol(inb.protocol));
     setListenPort(String(inb.listen_port));
+    setSubOrder(String(inb.sub_order ?? 0));
     setTrafficReset(inb.traffic_reset || 'never');
     setEnabled(inb.enabled);
 
@@ -1035,6 +1071,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         expiryUnix = Math.floor(parsed / 1000);
       }
     }
+    const subOrderNum = Number.isFinite(Number(subOrder)) ? Math.trunc(Number(subOrder)) : 0;
     if (editing) {
       updateMutation.mutate({
         id: editing.id,
@@ -1043,6 +1080,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
           remark: remark.trim(),
           protocol,
           listen_port: Number(listenPort),
+          sub_order: subOrderNum,
           settings,
           accept_proxy_protocol: acceptProxyProto,
           total_bytes: totalBytesVal,
@@ -1058,6 +1096,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         remark: remark.trim(),
         protocol,
         listen_port: Number(listenPort),
+        sub_order: subOrderNum,
         settings,
         accept_proxy_protocol: acceptProxyProto,
         total_bytes: totalBytesVal,
@@ -1076,7 +1115,80 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   };
 
   const nodes = (nodesQuery.data?.nodes ?? []).filter((n) => n.node_role !== 'mixel');
-  const inbounds = inboundsQuery.data?.inbounds ?? [];
+  const rawInbounds = inboundsQuery.data?.inbounds ?? [];
+  const inbounds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return rawInbounds;
+    return rawInbounds.filter((inb) => {
+      const hay = `${inb.tag} ${inb.remark ?? ''} ${inb.protocol} ${inb.node_name ?? ''} ${inb.listen_port}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [rawInbounds, searchQuery]);
+
+  const handleGeneralAction = async (action: string) => {
+    if (!action) return;
+    setActionBanner(null);
+    const ids = inbounds.map((i) => i.id);
+    if (action === 'export_links') {
+      setExportingLinks(true);
+      setExportCopied(false);
+      try {
+        const res = await api.exportInboundLinks({
+          node_id: nodeFilter ? Number(nodeFilter) : undefined,
+          inbound_ids: ids.length > 0 ? ids : undefined,
+        });
+        setExportedLinks(res.links ?? []);
+        setExportModalOpen(true);
+      } catch (err) {
+        setActionBanner({ type: 'err', text: err instanceof ApiError ? err.message : 'Export failed' });
+      } finally {
+        setExportingLinks(false);
+      }
+      return;
+    }
+    if (ids.length === 0) return;
+    if (action === 'enable' || action === 'disable' || action === 'reset_traffic') {
+      if (action === 'reset_traffic' && !window.confirm(t.inbounds.resetTrafficConfirm.replace('{tag}', String(ids.length)))) {
+        return;
+      }
+      bulkMutation.mutate({ action, inbound_ids: ids });
+    }
+  };
+
+  const renderClientBreakdown = (inb: Inbound) => {
+    const st = inb.client_stats;
+    const total = st ? st.total : inb.client_count;
+    if (!st) {
+      return <span dir="ltr" className="font-mono text-inkSecondary">{total}</span>;
+    }
+    return (
+      <div dir="ltr" className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
+        <span className="rounded bg-subtle px-1.5 py-0.5 font-semibold text-ink" title={t.inbounds.statTotal}>
+          {total}
+        </span>
+        {st.active > 0 && (
+          <span className="rounded bg-ok/15 px-1.5 py-0.5 font-semibold text-ok" title={t.inbounds.statActive}>
+            {st.active}
+          </span>
+        )}
+        {st.depleted > 0 && (
+          <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn" title={t.inbounds.statDepleted}>
+            {st.depleted}
+          </span>
+        )}
+        {st.expired > 0 && (
+          <span className="rounded bg-bad/15 px-1.5 py-0.5 font-semibold text-bad" title={t.inbounds.statExpired}>
+            {st.expired}
+          </span>
+        )}
+        {st.disabled > 0 && (
+          <span className="rounded bg-hairline px-1.5 py-0.5 font-semibold text-inkMuted" title={t.inbounds.statDisabled}>
+            {st.disabled}
+          </span>
+        )}
+      </div>
+    );
+  };
   const isXrayProto = category === 'xray';
   const isXrayStreamProto = ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(protocol);
   const availableSecModes = getAvailableSecurityModes(protocol, network);
@@ -1117,7 +1229,16 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
           </Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-44">
+          <div className="relative w-52">
+            <MagnifyingGlass size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-inkMuted" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.inbounds.searchPlaceholder}
+              className="h-8 ps-8 text-xs"
+            />
+          </div>
+          <div className="w-40">
             <Select
               value={nodeFilter}
               onChange={setNodeFilter}
@@ -1127,6 +1248,21 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               ]}
             />
           </div>
+          {canManage && (
+            <div className="w-44">
+              <Select
+                value=""
+                placeholder={exportingLinks ? t.loading : t.inbounds.generalActions}
+                onChange={handleGeneralAction}
+                options={[
+                  { value: 'export_links', label: t.inbounds.exportAllLinks },
+                  { value: 'enable', label: t.inbounds.enableFiltered },
+                  { value: 'disable', label: t.inbounds.disableFiltered },
+                  { value: 'reset_traffic', label: t.inbounds.resetFilteredTraffic },
+                ]}
+              />
+            </div>
+          )}
           <div className="mg-sharp hidden rounded-[4px] bg-inset p-0.5 md:inline-flex">
             <button
               type="button"
@@ -1166,6 +1302,20 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         </div>
       </div>
 
+      {actionBanner && (
+        <div
+          className={cn(
+            'mg-sharp flex items-center justify-between gap-2 px-3.5 py-2 text-xs',
+            actionBanner.type === 'ok' ? 'text-ok' : 'text-bad',
+          )}
+        >
+          <span>{actionBanner.text}</span>
+          <button type="button" className="text-inkMuted hover:text-ink" onClick={() => setActionBanner(null)}>
+            ×
+          </button>
+        </div>
+      )}
+
       <div className={cn('mg-sharp overflow-hidden', viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">
@@ -1176,7 +1326,8 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 <th className="px-4 text-start">{t.protocol}</th>
                 <th className="px-4 text-start">{t.port}</th>
                 <th className="px-4 text-start">{t.clients.traffic}</th>
-                <th className="px-4 text-start">{t.inbounds.clientsCount}</th>
+                <th className="px-4 text-start">{t.inbounds.colLiveSpeed}</th>
+                <th className="px-4 text-start">{t.inbounds.colClientsBreakdown}</th>
                 <th className="px-4 text-start">{t.status}</th>
                 <th className="px-4 text-end">{t.actions}</th>
               </tr>
@@ -1191,9 +1342,14 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 return (
                 <tr key={inb.id} className="h-12 transition-colors hover:bg-subtle/50">
                   <td className="px-4">
-                    <div className="font-medium text-ink">{inb.remark || inb.tag}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span dir="ltr" className="mg-sharp bg-subtle px-1 py-0.5 font-mono text-[10px] text-inkMuted">
+                        #{inb.sub_order ?? 0}
+                      </span>
+                      <span className="font-medium text-ink">{inb.remark || inb.tag}</span>
+                    </div>
                     {inb.remark && inb.remark !== inb.tag && (
-                      <div dir="ltr" className="font-mono text-[10px] text-inkMuted">{inb.tag}</div>
+                      <div dir="ltr" className="mt-0.5 font-mono text-[10px] text-inkMuted">{inb.tag}</div>
                     )}
                   </td>
                   <td className="px-4 text-inkSecondary">{inb.node_name}</td>
@@ -1225,7 +1381,13 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 font-mono text-inkSecondary">{inb.client_count}</td>
+                  <td className="px-4">
+                    <div dir="ltr" className="flex flex-col font-mono text-[10px] leading-tight tabular-nums">
+                      <span className="text-inkSecondary">↑ {formatBytes(inb.tx_rate ?? 0)}/s</span>
+                      <span className="text-ok">↓ {formatBytes(inb.rx_rate ?? 0)}/s</span>
+                    </div>
+                  </td>
+                  <td className="px-4">{renderClientBreakdown(inb)}</td>
                   <td className="px-4">
                     <Badge tone={!inb.enabled ? 'neutral' : depleted || expired ? 'rose' : 'emerald'} dot>
                       {!inb.enabled
@@ -1252,6 +1414,16 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       )}
                       {canManage && (
                         <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            title={t.inbounds.cloneInbound}
+                            disabled={cloneMutation.isPending}
+                            onClick={() => cloneMutation.mutate(inb.id)}
+                          >
+                            <CloneIcon size={14} />
+                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -1296,7 +1468,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               })}
               {inbounds.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-xs text-inkMuted">
+                  <td colSpan={9} className="px-4 py-10 text-center text-xs text-inkMuted">
                     {t.inbounds.noInbounds}
                   </td>
                 </tr>
@@ -1312,7 +1484,12 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-sm font-semibold text-ink">{inb.tag}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span dir="ltr" className="mg-sharp bg-subtle px-1 py-0.5 font-mono text-[10px] text-inkMuted">
+                      #{inb.sub_order ?? 0}
+                    </span>
+                    <span className="text-sm font-semibold text-ink">{inb.remark || inb.tag}</span>
+                  </div>
                   <div className="mt-0.5 text-xs text-inkMuted">
                     {inb.node_name} · <span dir="ltr" className="font-mono">:{inb.listen_port}</span>
                   </div>
@@ -1325,9 +1502,14 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge tone="neutral" className="font-mono">{inb.protocol.toUpperCase()}</Badge>
                 {engineBadge(inb.engine)}
-                <Badge tone="neutral">
-                  {t.inbounds.clientsCount}: <span className="font-mono">{inb.client_count}</span>
-                </Badge>
+                <span dir="ltr" className="mg-sharp px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-inkSecondary">
+                  ↑ {formatBytes(inb.tx_rate ?? 0)}/s · <span className="text-ok">↓ {formatBytes(inb.rx_rate ?? 0)}/s</span>
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-inkMuted">{t.inbounds.colClientsBreakdown}</span>
+                {renderClientBreakdown(inb)}
               </div>
             </div>
 
@@ -1344,6 +1526,16 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               )}
               {canManage && (
                 <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 w-8 p-0"
+                    title={t.inbounds.cloneInbound}
+                    disabled={cloneMutation.isPending}
+                    onClick={() => cloneMutation.mutate(inb.id)}
+                  >
+                    <CloneIcon size={14} />
+                  </Button>
                   <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => openEdit(inb)}>
                     <PencilSimple size={14} weight="bold" />
                   </Button>
@@ -1615,6 +1807,20 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       { value: 'monthly', label: t.inbounds.resetMonthly },
                     ]}
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-inkSecondary">
+                    {t.inbounds.subOrder}
+                  </label>
+                  <Input
+                    type="number"
+                    dir="ltr"
+                    className="font-mono"
+                    value={subOrder}
+                    onChange={(e) => setSubOrder(e.target.value)}
+                    placeholder="0"
+                  />
+                  <div className="mt-1 text-[10px] text-inkMuted">{t.inbounds.subOrderHint}</div>
                 </div>
               </div>
 
@@ -2733,6 +2939,67 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
             </div>
           )}
         </form>
+      </Modal>
+      <Modal
+        open={exportModalOpen}
+        title={t.inbounds.exportLinksModalTitle}
+        onClose={() => setExportModalOpen(false)}
+        size="lg"
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Badge tone="neutral" className="font-mono">
+              {t.inbounds.exportLinksCount.replace('{count}', String(exportedLinks.length))}
+            </Badge>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={exportedLinks.length === 0}
+                onClick={async () => {
+                  const ok = await copyToClipboard(exportedLinks.join('\n'));
+                  if (ok) {
+                    setExportCopied(true);
+                    window.setTimeout(() => setExportCopied(false), 1800);
+                  }
+                }}
+              >
+                {exportCopied ? <Check size={14} weight="bold" /> : <Copy size={14} weight="bold" />}
+                {exportCopied ? t.copied : t.inbounds.copyAllLinks}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={exportedLinks.length === 0}
+                onClick={() => {
+                  const blob = new Blob([exportedLinks.join('\n')], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `mixgate-inbound-links-${Date.now()}.txt`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <DownloadSimple size={14} weight="bold" />
+                {t.inbounds.downloadTxt}
+              </Button>
+            </div>
+          </div>
+          {exportedLinks.length === 0 ? (
+            <div className="mg-sharp py-8 text-center text-xs text-inkMuted">
+              {t.inbounds.exportLinksEmpty}
+            </div>
+          ) : (
+            <textarea
+              readOnly
+              dir="ltr"
+              rows={12}
+              value={exportedLinks.join('\n')}
+              className="mg-sharp w-full bg-subtle p-3 font-mono text-[11px] leading-relaxed text-inkSecondary focus:outline-none"
+            />
+          )}
+        </div>
       </Modal>
       <AutoConfigModal open={autoConfigOpen} onClose={() => setAutoConfigOpen(false)} />
     </div>

@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ type inboundPayload struct {
 	Remark              *string         `json:"remark"`
 	Protocol            string          `json:"protocol"`
 	ListenPort          int             `json:"listen_port"`
+	SubOrder            *int            `json:"sub_order"`
 	SettingsJSON        json.RawMessage `json:"settings"`
 	AcceptProxyProtocol *bool           `json:"accept_proxy_protocol"`
 	TotalBytes          *int64          `json:"total_bytes"`
@@ -109,6 +112,10 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 
 	if admin.Role != models.RoleSuperAdmin {
 		list = filterInboundsForReseller(admin, list)
+	}
+	_ = s.store.PopulateInboundClientStats(r.Context(), list, time.Now().UTC())
+	if s.hub != nil {
+		s.hub.EnrichInboundsWithLiveMetrics(list)
 	}
 	for i := range list {
 		redactInboundSecrets(&list[i])
@@ -207,6 +214,10 @@ func (s *Server) handleCreateInbound(w http.ResponseWriter, r *http.Request) {
 	if req.TrafficReset != nil {
 		trafficReset = database.NormalizeInboundTrafficReset(*req.TrafficReset)
 	}
+	subOrder := 0
+	if req.SubOrder != nil {
+		subOrder = *req.SubOrder
+	}
 
 	inb := &models.Inbound{
 		NodeID:              req.NodeID,
@@ -215,6 +226,7 @@ func (s *Server) handleCreateInbound(w http.ResponseWriter, r *http.Request) {
 		Protocol:            req.Protocol,
 		Engine:              engine,
 		ListenPort:          req.ListenPort,
+		SubOrder:            subOrder,
 		SettingsJSON:        normalizedSettings,
 		AcceptProxyProtocol: acceptProxy,
 		TotalBytes:          totalBytes,
@@ -336,6 +348,9 @@ func (s *Server) handleUpdateInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TrafficReset != nil {
 		existing.TrafficReset = database.NormalizeInboundTrafficReset(*req.TrafficReset)
+	}
+	if req.SubOrder != nil {
+		existing.SubOrder = *req.SubOrder
 	}
 	if req.Enabled != nil {
 		existing.Enabled = *req.Enabled
@@ -754,6 +769,338 @@ func (s *Server) handleDeleteInbound(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
+func (s *Server) handleCloneInbound(w http.ResponseWriter, r *http.Request) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid inbound id")
+		return
+	}
+	if admin.Role != models.RoleSuperAdmin && len(admin.Permissions.AllowedInbounds) > 0 {
+		writeError(w, http.StatusForbidden, "cannot clone inbounds when restricted to specific allowed_inbounds")
+		return
+	}
+
+	src, err := s.store.GetInboundByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "inbound not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load inbound")
+		return
+	}
+	if !canAccessInbound(admin, src) {
+		writeError(w, http.StatusForbidden, "inbound is outside your allowed scope")
+		return
+	}
+
+	siblings, err := s.store.ListInbounds(r.Context(), src.NodeID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to inspect node inbounds")
+		return
+	}
+	usedTags := make(map[string]bool, len(siblings))
+	usedPorts := make(map[int]bool, len(siblings))
+	usedWGIfaces := make(map[string]bool)
+	for _, sib := range siblings {
+		usedTags[strings.ToLower(sib.Tag)] = true
+		usedPorts[sib.ListenPort] = true
+		if sib.Protocol == "wireguard" || sib.Protocol == "amneziawg" {
+			var wgs wg.InboundSettings
+			if json.Unmarshal([]byte(sib.SettingsJSON), &wgs) == nil && wgs.InterfaceName != "" {
+				usedWGIfaces[strings.ToLower(wgs.InterfaceName)] = true
+			}
+		}
+	}
+
+	newTag := src.Tag + "-clone"
+	for suffix := 2; usedTags[strings.ToLower(newTag)]; suffix++ {
+		newTag = fmt.Sprintf("%s-clone-%d", src.Tag, suffix)
+	}
+
+	newPort := 0
+	for attempt := 0; attempt < 80; attempt++ {
+		rnd, rErr := rand.Int(rand.Reader, big.NewInt(45000))
+		if rErr != nil {
+			break
+		}
+		cand := int(rnd.Int64()) + 15000
+		if !usedPorts[cand] {
+			conflict, cErr := s.store.CheckPortConflict(r.Context(), src.NodeID, cand, 0)
+			if cErr == nil && !conflict {
+				newPort = cand
+				break
+			}
+		}
+	}
+	if newPort == 0 {
+		for cand := src.ListenPort + 1; cand <= 65535; cand++ {
+			if !usedPorts[cand] {
+				newPort = cand
+				break
+			}
+		}
+	}
+	if newPort == 0 {
+		writeError(w, http.StatusConflict, "no free listen_port available on target node")
+		return
+	}
+
+	clonedSettings := src.SettingsJSON
+	if src.Protocol == "wireguard" || src.Protocol == "amneziawg" {
+		var wgs wg.InboundSettings
+		if json.Unmarshal([]byte(src.SettingsJSON), &wgs) == nil {
+			for idx := 1; idx < 100; idx++ {
+				candIface := fmt.Sprintf("wg%d", idx)
+				if !usedWGIfaces[candIface] {
+					wgs.InterfaceName = candIface
+					wgs.AddressCIDR = fmt.Sprintf("10.66.%d.1/24", (66+idx)%250+1)
+					break
+				}
+			}
+			if priv, pub, _, gErr := generateWireGuardKeypair(); gErr == nil {
+				wgs.PrivateKey = priv
+				wgs.PublicKey = pub
+			}
+			if raw, mErr := json.Marshal(wgs); mErr == nil {
+				clonedSettings = string(raw)
+			}
+		}
+	} else if normalized, nErr := normalizeAndValidateInboundSettings(src.Protocol, json.RawMessage(src.SettingsJSON)); nErr == nil {
+		clonedSettings = normalized
+	}
+
+	clonedRemark := src.Remark
+	if strings.TrimSpace(clonedRemark) != "" {
+		clonedRemark = strings.TrimSpace(clonedRemark) + " (Clone)"
+	}
+
+	cloneObj := &models.Inbound{
+		NodeID:              src.NodeID,
+		Tag:                 newTag,
+		Remark:              clonedRemark,
+		Protocol:            src.Protocol,
+		Engine:              src.Engine,
+		ListenPort:          newPort,
+		SubOrder:            src.SubOrder + 1,
+		SettingsJSON:        clonedSettings,
+		AcceptProxyProtocol: src.AcceptProxyProtocol,
+		TotalBytes:          src.TotalBytes,
+		ExpiryTime:          src.ExpiryTime,
+		TrafficReset:        src.TrafficReset,
+		Enabled:             src.Enabled,
+	}
+	newID, err := s.store.CreateInbound(r.Context(), cloneObj)
+	if err != nil {
+		writeError(w, http.StatusConflict, "failed to clone inbound: "+err.Error())
+		return
+	}
+	created, err := s.store.GetInboundByID(r.Context(), newID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load cloned inbound")
+		return
+	}
+	if s.hub != nil {
+		_ = s.hub.PushSyncState(r.Context(), created.NodeID)
+	}
+	redactInboundSecrets(created)
+	writeJSON(w, http.StatusCreated, map[string]any{"inbound": created})
+}
+
+func (s *Server) handleBulkInboundAction(w http.ResponseWriter, r *http.Request) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	var req struct {
+		Action     string  `json:"action"`
+		InboundIDs []int64 `json:"inbound_ids"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid bulk inbound payload")
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action != "enable" && action != "disable" && action != "reset_traffic" {
+		writeError(w, http.StatusBadRequest, "action must be enable, disable, or reset_traffic")
+		return
+	}
+
+	targetIDs := req.InboundIDs
+	if len(targetIDs) == 0 {
+		all, err := s.store.ListInbounds(r.Context(), 0)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load inbounds")
+			return
+		}
+		for _, inb := range all {
+			if canAccessInbound(admin, &inb) {
+				targetIDs = append(targetIDs, inb.ID)
+			}
+		}
+	}
+
+	affected := 0
+	affectedNodes := make(map[int64]bool)
+	for _, inbID := range targetIDs {
+		if inbID <= 0 {
+			continue
+		}
+		existing, err := s.store.GetInboundByID(r.Context(), inbID)
+		if err != nil || !canAccessInbound(admin, existing) {
+			continue
+		}
+		switch action {
+		case "enable":
+			if !existing.Enabled {
+				existing.Enabled = true
+				if s.store.UpdateInbound(r.Context(), existing) == nil {
+					affected++
+					affectedNodes[existing.NodeID] = true
+				}
+			}
+		case "disable":
+			if existing.Enabled {
+				existing.Enabled = false
+				if s.store.UpdateInbound(r.Context(), existing) == nil {
+					affected++
+					affectedNodes[existing.NodeID] = true
+				}
+			}
+		case "reset_traffic":
+			if s.store.ResetInboundTraffic(r.Context(), existing.ID) == nil {
+				affected++
+				affectedNodes[existing.NodeID] = true
+			}
+		}
+	}
+
+	if s.hub != nil {
+		for nid := range affectedNodes {
+			_ = s.hub.PushSyncState(r.Context(), nid)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"action":   action,
+		"affected": affected,
+	})
+}
+
+func (s *Server) handleExportInboundLinks(w http.ResponseWriter, r *http.Request) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+
+	wantedInbounds := make(map[int64]bool)
+	var nodeFilter int64
+	if rawNode := strings.TrimSpace(r.URL.Query().Get("node_id")); rawNode != "" {
+		nodeFilter, _ = strconv.ParseInt(rawNode, 10, 64)
+	}
+	if rawIDs := strings.TrimSpace(r.URL.Query().Get("inbound_ids")); rawIDs != "" {
+		for _, part := range strings.Split(rawIDs, ",") {
+			if parsed, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil && parsed > 0 {
+				wantedInbounds[parsed] = true
+			}
+		}
+	}
+	if r.Method == http.MethodPost && r.Body != nil {
+		var body struct {
+			NodeID     int64   `json:"node_id"`
+			InboundIDs []int64 `json:"inbound_ids"`
+		}
+		if decodeJSON(r, &body) == nil {
+			if body.NodeID > 0 {
+				nodeFilter = body.NodeID
+			}
+			for _, id := range body.InboundIDs {
+				if id > 0 {
+					wantedInbounds[id] = true
+				}
+			}
+		}
+	}
+
+	inbounds, err := s.store.ListInbounds(r.Context(), nodeFilter)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load inbounds")
+		return
+	}
+	if admin.Role != models.RoleSuperAdmin {
+		inbounds = filterInboundsForReseller(admin, inbounds)
+	}
+	sort.SliceStable(inbounds, func(i, j int) bool {
+		if inbounds[i].SubOrder != inbounds[j].SubOrder {
+			return inbounds[i].SubOrder < inbounds[j].SubOrder
+		}
+		return inbounds[i].ID < inbounds[j].ID
+	})
+
+	allowedSet := make(map[int64]bool, len(inbounds))
+	for _, inb := range inbounds {
+		if len(wantedInbounds) > 0 && !wantedInbounds[inb.ID] {
+			continue
+		}
+		allowedSet[inb.ID] = true
+	}
+
+	clientFilter := database.ClientFilter{NodeID: nodeFilter}
+	if admin.Role != models.RoleSuperAdmin {
+		clientFilter.AdminID = admin.ID
+	}
+	clients, err := s.store.ListClients(r.Context(), clientFilter)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load clients")
+		return
+	}
+
+	now := time.Now().UTC()
+	links := make([]string, 0)
+	seenLinks := make(map[string]bool)
+	for i := range clients {
+		cl := &clients[i]
+		if admin.Role != models.RoleSuperAdmin && !s.canAccessClient(r.Context(), admin, cl) {
+			continue
+		}
+		st := cl.Status(now)
+		if st != models.ClientStatusActive && st != models.ClientStatusOnHold {
+			continue
+		}
+		full, expErr := s.buildFullClientExport(r.Context(), cl)
+		if expErr != nil || full == nil {
+			continue
+		}
+		for _, item := range full.Items {
+			if item.IsRemote {
+				continue
+			}
+			if item.InboundID > 0 && !allowedSet[item.InboundID] {
+				continue
+			}
+			uri := strings.TrimSpace(item.ShareURI)
+			if uri == "" {
+				continue
+			}
+			if !seenLinks[uri] {
+				seenLinks[uri] = true
+				links = append(links, uri)
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"links": links,
+		"count": len(links),
+	})
+}
+
 func (s *Server) handleKeygen(w http.ResponseWriter, r *http.Request) {
 	var req keygenRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -918,7 +1265,10 @@ func (s *Server) handleProbeReality(w http.ResponseWriter, r *http.Request) {
 
 func normalizeAndValidateInboundSettings(protocol string, raw json.RawMessage) (string, error) {
 	if len(raw) == 0 {
-		return "{}", nil
+		if protocol != "mtproto" {
+			return "{}", nil
+		}
+		raw = json.RawMessage("{}")
 	}
 	switch protocol {
 	case "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "socks5", "http", "dokodemo":
@@ -992,20 +1342,43 @@ func normalizeAndValidateInboundSettings(protocol string, raw json.RawMessage) (
 		if err := mtproto.ValidateAdTag(settings.AdTag); err != nil {
 			return "", err
 		}
+		settings.FakeTLSDomain = strings.ToLower(strings.TrimSpace(settings.FakeTLSDomain))
+		settings.DecoyDomain = strings.ToLower(strings.TrimSpace(settings.DecoyDomain))
 		if settings.FakeTLSDomain == "" && settings.DecoyDomain != "" {
 			settings.FakeTLSDomain = settings.DecoyDomain
 		}
 		if settings.FakeTLSDomain == "" {
 			settings.FakeTLSDomain = "www.google.com"
 		}
-		if settings.BareSecret == "" && settings.Secret != "" {
-			settings.BareSecret = mtproto.ExtractBareSecret(settings.Secret)
+		if !mtproto.IsValidHostname(settings.FakeTLSDomain) {
+			return "", errors.New("invalid MTProto Fake-TLS domain: " + settings.FakeTLSDomain)
 		}
-		if settings.BareSecret != "" {
-			full, err := mtproto.BuildFakeTLSSecret(settings.BareSecret, settings.FakeTLSDomain)
+		rawSecret := strings.TrimSpace(settings.Secret)
+		rawBare := strings.TrimSpace(settings.BareSecret)
+		switch {
+		case rawSecret == "" && rawBare == "":
+			bare, full, err := mtproto.GenerateFakeTLSSecretPair(settings.FakeTLSDomain)
 			if err != nil {
 				return "", err
 			}
+			settings.BareSecret = bare
+			settings.Secret = full
+		case rawSecret != "":
+			kind, bare, parsedDomain, err := mtproto.ParseSecretFormat(rawSecret)
+			if err != nil {
+				return "", err
+			}
+			settings.Secret = strings.ToLower(rawSecret)
+			settings.BareSecret = bare
+			if kind == "ee" && parsedDomain != "" {
+				settings.FakeTLSDomain = parsedDomain
+			}
+		default:
+			full, err := mtproto.BuildFakeTLSSecret(rawBare, settings.FakeTLSDomain)
+			if err != nil {
+				return "", err
+			}
+			settings.BareSecret = strings.ToLower(rawBare)
 			settings.Secret = full
 		}
 		out, err := json.Marshal(settings)

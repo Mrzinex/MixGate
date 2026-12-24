@@ -51,9 +51,9 @@ func (s *Store) CreateInbound(ctx context.Context, inb *models.Inbound) (int64, 
 	}
 	trafficReset := NormalizeInboundTrafficReset(inb.TrafficReset)
 	id, err := s.insertID(ctx, `
-		INSERT INTO inbounds (node_id, tag, remark, protocol, engine, listen_port, settings_enc, accept_proxy_protocol, total_bytes, used_bytes, expiry_time, traffic_reset, last_reset_at, enabled)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, inb.NodeID, inb.Tag, inb.Remark, inb.Protocol, inb.Engine, inb.ListenPort, encSettings, boolToInt(inb.AcceptProxyProtocol), inb.TotalBytes, inb.UsedBytes, inb.ExpiryTime, trafficReset, inb.LastResetAt, boolToInt(inb.Enabled))
+		INSERT INTO inbounds (node_id, tag, remark, protocol, engine, listen_port, sub_order, settings_enc, accept_proxy_protocol, total_bytes, used_bytes, expiry_time, traffic_reset, last_reset_at, enabled)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, inb.NodeID, inb.Tag, inb.Remark, inb.Protocol, inb.Engine, inb.ListenPort, inb.SubOrder, encSettings, boolToInt(inb.AcceptProxyProtocol), inb.TotalBytes, inb.UsedBytes, inb.ExpiryTime, trafficReset, inb.LastResetAt, boolToInt(inb.Enabled))
 	if err != nil {
 		return 0, fmt.Errorf("insert inbound: %w", err)
 	}
@@ -72,7 +72,7 @@ func (s *Store) ListInbounds(ctx context.Context, nodeID int64) ([]models.Inboun
 		q += " WHERE i.node_id = ?"
 		args = append(args, nodeID)
 	}
-	q += " ORDER BY i.created_at ASC, i.id ASC"
+	q += " ORDER BY i.sub_order ASC, i.created_at ASC, i.id ASC"
 
 	rows, err := s.query(ctx, q, args...)
 	if err != nil {
@@ -99,9 +99,9 @@ func (s *Store) UpdateInbound(ctx context.Context, inb *models.Inbound) error {
 	trafficReset := NormalizeInboundTrafficReset(inb.TrafficReset)
 	res, err := s.exec(ctx, `
 		UPDATE inbounds
-		SET tag = ?, remark = ?, protocol = ?, engine = ?, listen_port = ?, settings_enc = ?, accept_proxy_protocol = ?, total_bytes = ?, expiry_time = ?, traffic_reset = ?, enabled = ?
+		SET tag = ?, remark = ?, protocol = ?, engine = ?, listen_port = ?, sub_order = ?, settings_enc = ?, accept_proxy_protocol = ?, total_bytes = ?, expiry_time = ?, traffic_reset = ?, enabled = ?
 		WHERE id = ?
-	`, inb.Tag, inb.Remark, inb.Protocol, inb.Engine, inb.ListenPort, encSettings, boolToInt(inb.AcceptProxyProtocol), inb.TotalBytes, inb.ExpiryTime, trafficReset, boolToInt(inb.Enabled), inb.ID)
+	`, inb.Tag, inb.Remark, inb.Protocol, inb.Engine, inb.ListenPort, inb.SubOrder, encSettings, boolToInt(inb.AcceptProxyProtocol), inb.TotalBytes, inb.ExpiryTime, trafficReset, boolToInt(inb.Enabled), inb.ID)
 	if err != nil {
 		return fmt.Errorf("update inbound: %w", err)
 	}
@@ -184,7 +184,7 @@ func (s *Store) DeleteInbound(ctx context.Context, id int64) error {
 const inboundSelectQuery = `
 	SELECT
 		i.id, i.node_id, n.name, n.host, i.tag, i.remark, i.protocol, i.engine,
-		i.listen_port, i.settings_enc, i.accept_proxy_protocol,
+		i.listen_port, i.sub_order, i.settings_enc, i.accept_proxy_protocol,
 		i.total_bytes, i.used_bytes, i.expiry_time, i.traffic_reset, i.last_reset_at,
 		i.enabled, i.created_at,
 		(SELECT COUNT(DISTINCT c.id) FROM clients c LEFT JOIN client_inbounds ci ON ci.client_id = c.id WHERE (c.inbound_id = i.id OR ci.inbound_id = i.id) AND c.deleted_at IS NULL) AS client_count
@@ -200,7 +200,7 @@ func (s *Store) scanInbound(scanner rowScanner) (*models.Inbound, error) {
 	err := scanner.Scan(
 		&inb.ID, &inb.NodeID, &inb.NodeName, &inb.NodeHost,
 		&inb.Tag, &inb.Remark, &inb.Protocol, &inb.Engine,
-		&inb.ListenPort, &inb.SettingsEnc, &acceptProxyInt,
+		&inb.ListenPort, &inb.SubOrder, &inb.SettingsEnc, &acceptProxyInt,
 		&inb.TotalBytes, &inb.UsedBytes, &inb.ExpiryTime, &inb.TrafficReset, &inb.LastResetAt,
 		&enabledInt, &createdRaw, &inb.ClientCount,
 	)
@@ -223,4 +223,91 @@ func (s *Store) scanInbound(scanner rowScanner) (*models.Inbound, error) {
 		inb.SettingsJSON = "{}"
 	}
 	return &inb, nil
+}
+
+func (s *Store) PopulateInboundClientStats(ctx context.Context, inbounds []models.Inbound, now time.Time) error {
+	if len(inbounds) == 0 {
+		return nil
+	}
+	rows, err := s.query(ctx, `
+		SELECT
+			ci.inbound_id,
+			c.id,
+			c.enabled,
+			ci.enabled,
+			c.online,
+			c.traffic_limit_bytes,
+			c.traffic_used_bytes,
+			COALESCE(c.expiry_time, '')
+		FROM client_inbounds ci
+		JOIN clients c ON c.id = ci.client_id
+		WHERE c.deleted_at IS NULL
+		UNION
+		SELECT
+			c.inbound_id,
+			c.id,
+			c.enabled,
+			1,
+			c.online,
+			c.traffic_limit_bytes,
+			c.traffic_used_bytes,
+			COALESCE(c.expiry_time, '')
+		FROM clients c
+		WHERE c.deleted_at IS NULL
+		  AND NOT EXISTS (
+			SELECT 1 FROM client_inbounds ci2
+			WHERE ci2.client_id = c.id AND ci2.inbound_id = c.inbound_id
+		  )
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	statsByInbound := make(map[int64]models.InboundClientStats, len(inbounds))
+	for rows.Next() {
+		var inboundID, clientID int64
+		var cEnabled, ciEnabled, onlineInt int
+		var limitBytes, usedBytes int64
+		var expiryRaw string
+		if err := rows.Scan(&inboundID, &clientID, &cEnabled, &ciEnabled, &onlineInt, &limitBytes, &usedBytes, &expiryRaw); err != nil {
+			return err
+		}
+		st := statsByInbound[inboundID]
+		st.Total++
+		if onlineInt != 0 {
+			st.Online++
+		}
+		isDepleted := limitBytes > 0 && usedBytes >= limitBytes
+		isExpired := false
+		if strings.TrimSpace(expiryRaw) != "" {
+			exp := parseSQLiteTime(expiryRaw)
+			if !exp.IsZero() && now.After(exp) {
+				isExpired = true
+			}
+		}
+		switch {
+		case isDepleted:
+			st.Depleted++
+		case isExpired:
+			st.Expired++
+		case cEnabled == 0 || ciEnabled == 0:
+			st.Disabled++
+		default:
+			st.Active++
+		}
+		statsByInbound[inboundID] = st
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range inbounds {
+		if st, ok := statsByInbound[inbounds[i].ID]; ok {
+			inbounds[i].ClientStats = st
+			inbounds[i].ClientCount = st.Total
+		} else {
+			inbounds[i].ClientStats = models.InboundClientStats{Total: inbounds[i].ClientCount}
+		}
+	}
+	return nil
 }

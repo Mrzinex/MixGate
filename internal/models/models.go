@@ -83,6 +83,7 @@ type NodeEngineStatus struct {
 	XrayVersion    string                      `json:"xray_version,omitempty"`
 	XrayError      string                      `json:"xray_error,omitempty"`
 	XrayInbounds   int                         `json:"xray_inbounds"`
+	XrayUptimeSec  int64                       `json:"xray_uptime_sec"`
 	WGRunning      bool                        `json:"wg_running"`
 	WGInterfaces   int                         `json:"wg_interfaces"`
 	WGPeers        int                         `json:"wg_peers"`
@@ -91,6 +92,18 @@ type NodeEngineStatus struct {
 	MTProtoError   string                      `json:"mtproto_error,omitempty"`
 	ActiveInbounds int                         `json:"active_inbounds"`
 	UptimeSec      int64                       `json:"uptime_sec"`
+	OSUptimeSec    int64                       `json:"os_uptime_sec"`
+	CPUCores       int                         `json:"cpu_cores"`
+	CPUThreads     int                         `json:"cpu_threads"`
+	CPUGHz         float64                     `json:"cpu_ghz"`
+	RAMUsedBytes   int64                       `json:"ram_used_bytes"`
+	RAMTotalBytes  int64                       `json:"ram_total_bytes"`
+	SwapUsedBytes  int64                       `json:"swap_used_bytes"`
+	SwapTotalBytes int64                       `json:"swap_total_bytes"`
+	SwapPercent    float64                     `json:"swap_percent"`
+	DiskUsedBytes  int64                       `json:"disk_used_bytes"`
+	DiskTotalBytes int64                       `json:"disk_total_bytes"`
+	DiskFreeBytes  int64                       `json:"disk_free_bytes"`
 	TunnelEngines  map[string]TunnelEngineInfo `json:"tunnel_engines,omitempty"`
 }
 
@@ -104,8 +117,21 @@ type Node struct {
 	CertFingerprint     string           `json:"cert_fingerprint"`
 	Status              string           `json:"status"`
 	CPUUsage            float64          `json:"cpu_usage"`
+	CPUCores            int              `json:"cpu_cores"`
+	CPUThreads          int              `json:"cpu_threads"`
+	CPUGHz              float64          `json:"cpu_ghz"`
 	RAMUsage            float64          `json:"ram_usage"`
+	RAMUsedBytes        int64            `json:"ram_used_bytes"`
+	RAMTotalBytes       int64            `json:"ram_total_bytes"`
+	SwapUsedBytes       int64            `json:"swap_used_bytes"`
+	SwapTotalBytes      int64            `json:"swap_total_bytes"`
+	SwapPercent         float64          `json:"swap_percent"`
 	DiskUsage           float64          `json:"disk_usage"`
+	DiskUsedBytes       int64            `json:"disk_used_bytes"`
+	DiskTotalBytes      int64            `json:"disk_total_bytes"`
+	DiskFreeBytes       int64            `json:"disk_free_bytes"`
+	OSUptimeSec         int64            `json:"os_uptime_sec"`
+	XrayUptimeSec       int64            `json:"xray_uptime_sec"`
 	NetRxRate           int64            `json:"net_rx_rate"`
 	NetTxRate           int64            `json:"net_tx_rate"`
 	ActiveClients       int              `json:"active_clients"`
@@ -270,27 +296,40 @@ type Tunnel struct {
 	UpdatedAt         time.Time    `json:"updated_at"`
 }
 
+type InboundClientStats struct {
+	Total    int64 `json:"total"`
+	Active   int64 `json:"active"`
+	Depleted int64 `json:"depleted"`
+	Expired  int64 `json:"expired"`
+	Disabled int64 `json:"disabled"`
+	Online   int64 `json:"online"`
+}
+
 type Inbound struct {
-	ID                  int64     `json:"id"`
-	NodeID              int64     `json:"node_id"`
-	NodeName            string    `json:"node_name,omitempty"`
-	NodeHost            string    `json:"node_host,omitempty"`
-	Tag                 string    `json:"tag"`
-	Remark              string    `json:"remark"`
-	Protocol            string    `json:"protocol"`
-	Engine              string    `json:"engine"`
-	ListenPort          int       `json:"listen_port"`
-	SettingsEnc         string    `json:"-"`
-	SettingsJSON        string    `json:"settings_json"`
-	AcceptProxyProtocol bool      `json:"accept_proxy_protocol"`
-	TotalBytes          int64     `json:"total_bytes"`
-	UsedBytes           int64     `json:"used_bytes"`
-	ExpiryTime          int64     `json:"expiry_time"`
-	TrafficReset        string    `json:"traffic_reset"`
-	LastResetAt         int64     `json:"last_reset_at"`
-	ClientCount         int64     `json:"client_count"`
-	Enabled             bool      `json:"enabled"`
-	CreatedAt           time.Time `json:"created_at"`
+	ID                  int64              `json:"id"`
+	NodeID              int64              `json:"node_id"`
+	NodeName            string             `json:"node_name,omitempty"`
+	NodeHost            string             `json:"node_host,omitempty"`
+	Tag                 string             `json:"tag"`
+	Remark              string             `json:"remark"`
+	Protocol            string             `json:"protocol"`
+	Engine              string             `json:"engine"`
+	ListenPort          int                `json:"listen_port"`
+	SubOrder            int                `json:"sub_order"`
+	SettingsEnc         string             `json:"-"`
+	SettingsJSON        string             `json:"settings_json"`
+	AcceptProxyProtocol bool               `json:"accept_proxy_protocol"`
+	TotalBytes          int64              `json:"total_bytes"`
+	UsedBytes           int64              `json:"used_bytes"`
+	ExpiryTime          int64              `json:"expiry_time"`
+	TrafficReset        string             `json:"traffic_reset"`
+	LastResetAt         int64              `json:"last_reset_at"`
+	RxRate              int64              `json:"rx_rate"`
+	TxRate              int64              `json:"tx_rate"`
+	ClientCount         int64              `json:"client_count"`
+	ClientStats         InboundClientStats `json:"client_stats"`
+	Enabled             bool               `json:"enabled"`
+	CreatedAt           time.Time          `json:"created_at"`
 }
 
 func (inb *Inbound) DisplayRemark() string {
@@ -428,12 +467,48 @@ type Client struct {
 }
 
 type TrafficPoint struct {
-	Timestamp      string `json:"timestamp"`
-	RxBytes        int64  `json:"rx_bytes"`
-	TxBytes        int64  `json:"tx_bytes"`
-	OnlineClients  int    `json:"online_clients"`
-	TCPConnections int    `json:"tcp_connections"`
-	UDPConnections int    `json:"udp_connections"`
+	Timestamp      string  `json:"timestamp"`
+	CPUUsage       float64 `json:"cpu_usage"`
+	RAMUsage       float64 `json:"ram_usage"`
+	SwapUsage      float64 `json:"swap_usage"`
+	DiskUsage      float64 `json:"disk_usage"`
+	RxBytes        int64   `json:"rx_bytes"`
+	TxBytes        int64   `json:"tx_bytes"`
+	OnlineClients  int     `json:"online_clients"`
+	TCPConnections int     `json:"tcp_connections"`
+	UDPConnections int     `json:"udp_connections"`
+}
+
+type XrayCoreStats struct {
+	Running         bool   `json:"running"`
+	Version         string `json:"version,omitempty"`
+	UptimeSec       int64  `json:"uptime_sec"`
+	Goroutines      int    `json:"goroutines"`
+	AllocBytes      int64  `json:"alloc_bytes"`
+	TotalAllocBytes int64  `json:"total_alloc_bytes"`
+	SysBytes        int64  `json:"sys_bytes"`
+	NumGC           int64  `json:"num_gc"`
+	LiveObjects     int64  `json:"live_objects"`
+}
+
+type XrayTrafficCounter struct {
+	Tag           string `json:"tag"`
+	Protocol      string `json:"protocol,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	UplinkBytes   int64  `json:"uplink_bytes"`
+	DownlinkBytes int64  `json:"downlink_bytes"`
+	TxRate        int64  `json:"tx_rate"`
+	RxRate        int64  `json:"rx_rate"`
+}
+
+type XrayMetricsSnapshot struct {
+	NodeID      int64                `json:"node_id"`
+	NodeName    string               `json:"node_name,omitempty"`
+	Source      string               `json:"source,omitempty"`
+	Core        XrayCoreStats        `json:"core"`
+	Inbounds    []XrayTrafficCounter `json:"inbounds"`
+	Outbounds   []XrayTrafficCounter `json:"outbounds"`
+	CollectedAt string               `json:"collected_at"`
 }
 
 type TopTrafficClient struct {
@@ -452,6 +527,9 @@ type DashboardInfo struct {
 	DBEngine         string             `json:"db_engine"`
 	XrayVersion      string             `json:"xray_version,omitempty"`
 	PanelUptimeSec   int64              `json:"panel_uptime_sec"`
+	PanelRAMBytes    int64              `json:"panel_ram_bytes"`
+	PanelGoroutines  int                `json:"panel_goroutines"`
+	Window           string             `json:"window,omitempty"`
 	AutoUpdateAgents bool               `json:"auto_update_agents"`
 	TotalUsers       int64              `json:"total_users"`
 	OnlineUsers      int64              `json:"online_users"`

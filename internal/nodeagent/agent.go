@@ -594,6 +594,43 @@ func (a *Agent) connectAndServe(ctx context.Context) error {
 				})
 				_ = sendEnvelope(a.buildHeartbeatEnvelope())
 			}(env.Seq, xrayReq.Version, xrayReq.MasterArtifactURL)
+		} else if env.Type == agenthub.TypeQueryXrayConfig {
+			var cfgReq agenthub.QueryXrayConfigRequestPayload
+			if err := json.Unmarshal(env.Payload, &cfgReq); err != nil || cfgReq.RequestID == "" {
+				continue
+			}
+			go func(reqID string) {
+				st := a.xrayMgr.Status()
+				rawCfg := a.xrayMgr.ActiveConfigRaw()
+				resp := agenthub.QueryXrayConfigResponsePayload{
+					RequestID:   reqID,
+					XrayRunning: st.Running,
+					XrayVersion: a.xrayMgr.BinaryVersion(),
+					ConfigJSON:  string(rawCfg),
+				}
+				respRaw, _ := json.Marshal(resp)
+				_ = sendEnvelope(agenthub.Envelope{
+					Type:    agenthub.TypeQueryXrayConfigRes,
+					Payload: respRaw,
+				})
+			}(cfgReq.RequestID)
+		} else if env.Type == agenthub.TypeQueryXrayMetrics {
+			var metReq agenthub.QueryXrayMetricsRequestPayload
+			if err := json.Unmarshal(env.Payload, &metReq); err != nil || metReq.RequestID == "" {
+				continue
+			}
+			go func(reqID string) {
+				snap, _ := a.xrayMgr.CollectEngineMetrics()
+				resp := agenthub.QueryXrayMetricsResponsePayload{
+					RequestID: reqID,
+					Snapshot:  snap,
+				}
+				respRaw, _ := json.Marshal(resp)
+				_ = sendEnvelope(agenthub.Envelope{
+					Type:    agenthub.TypeQueryXrayMetricsRes,
+					Payload: respRaw,
+				})
+			}(metReq.RequestID)
 		}
 	}
 }
@@ -700,6 +737,7 @@ func (a *Agent) buildHeartbeatEnvelope() agenthub.Envelope {
 
 	xraySt := a.xrayMgr.Status()
 	xrayVer := a.xrayMgr.BinaryVersion()
+	xrayMetricsSnap, xrayInbStats := a.xrayMgr.CollectEngineMetrics()
 	wgSt := a.wgMgr.Status()
 	a.errMu.Lock()
 	activeInbounds := a.activeInbounds
@@ -713,12 +751,30 @@ func (a *Agent) buildHeartbeatEnvelope() agenthub.Envelope {
 	}
 	a.updateMu.Unlock()
 
+	xrayUptime := xraySt.UptimeSec
+	if xrayMetricsSnap.Core.UptimeSec > xrayUptime {
+		xrayUptime = xrayMetricsSnap.Core.UptimeSec
+	}
+
 	hb := agenthub.HeartbeatPayload{
 		AgentVersion:      AgentVersion,
 		AgentArch:         runtime.GOARCH,
 		CPUUsage:          snap.CPUUsage,
+		CPUCores:          snap.CPUCores,
+		CPUThreads:        snap.CPUThreads,
+		CPUGHz:            snap.CPUGHz,
 		RAMUsage:          snap.RAMUsage,
+		RAMUsedBytes:      snap.RAMUsedBytes,
+		RAMTotalBytes:     snap.RAMTotalBytes,
+		SwapUsage:         snap.SwapUsage,
+		SwapUsedBytes:     snap.SwapUsedBytes,
+		SwapTotalBytes:    snap.SwapTotalBytes,
 		DiskUsage:         snap.DiskUsage,
+		DiskUsedBytes:     snap.DiskUsedBytes,
+		DiskTotalBytes:    snap.DiskTotalBytes,
+		DiskFreeBytes:     snap.DiskFreeBytes,
+		OSUptimeSec:       snap.UptimeSec,
+		XrayUptimeSec:     xrayUptime,
 		NetRxRate:         snap.NetRxRate,
 		NetTxRate:         snap.NetTxRate,
 		ActiveConnections: activeConns,
@@ -729,6 +785,7 @@ func (a *Agent) buildHeartbeatEnvelope() agenthub.Envelope {
 			XrayVersion:    xrayVer,
 			XrayError:      xraySt.LastError,
 			XrayInbounds:   xraySt.ActiveInbounds,
+			XrayUptimeSec:  xrayUptime,
 			WGRunning:      wgSt.Running,
 			WGInterfaces:   wgSt.Interfaces,
 			WGPeers:        wgSt.Peers,
@@ -737,10 +794,24 @@ func (a *Agent) buildHeartbeatEnvelope() agenthub.Envelope {
 			MTProtoError:   a.mtMgr.LastError(),
 			ActiveInbounds: activeInbounds,
 			UptimeSec:      snap.UptimeSec,
+			OSUptimeSec:    snap.UptimeSec,
+			CPUCores:       snap.CPUCores,
+			CPUThreads:     snap.CPUThreads,
+			CPUGHz:         snap.CPUGHz,
+			RAMUsedBytes:   snap.RAMUsedBytes,
+			RAMTotalBytes:  snap.RAMTotalBytes,
+			SwapUsedBytes:  snap.SwapUsedBytes,
+			SwapTotalBytes: snap.SwapTotalBytes,
+			SwapPercent:    snap.SwapUsage,
+			DiskUsedBytes:  snap.DiskUsedBytes,
+			DiskTotalBytes: snap.DiskTotalBytes,
+			DiskFreeBytes:  snap.DiskFreeBytes,
 			TunnelEngines:  a.tunnelMgr.DetectEngines(),
 		},
 		UpdateStatus:   upSt,
 		PeerStats:      allStats,
+		InboundStats:   xrayInbStats,
+		XrayMetrics:    &xrayMetricsSnap,
 		TunnelStats:    a.tunnelMgr.CollectTelemetry(),
 		FlappingEvents: flaps,
 		Errors:         a.drainErrors(),

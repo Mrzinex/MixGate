@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -653,19 +654,39 @@ func (s *Server) buildFullClientExport(ctx context.Context, client *models.Clien
 		Model:  s.store.GetSettingOrDefault(ctx, "remark_model", DefaultRemarkModel),
 		Preset: s.store.GetSettingOrDefault(ctx, "remark_preset", DefaultRemarkPreset),
 	}
-	var primaryInb *models.Inbound
-	allItems := make([]exportedConfigItem, 0)
-	primaryURI := ""
-	qrPayload := ""
-
+	type resolvedAttachment struct {
+		ci  models.ClientInbound
+		inb *models.Inbound
+	}
+	resolved := make([]resolvedAttachment, 0, len(attached))
 	for _, ci := range attached {
 		if !ci.Enabled {
 			continue
 		}
 		inb, err := s.store.GetInboundByID(ctx, ci.InboundID)
-		if err != nil {
+		if err != nil || inb == nil {
 			continue
 		}
+		resolved = append(resolved, resolvedAttachment{ci: ci, inb: inb})
+	}
+	sort.SliceStable(resolved, func(i, j int) bool {
+		if resolved[i].inb.SubOrder != resolved[j].inb.SubOrder {
+			return resolved[i].inb.SubOrder < resolved[j].inb.SubOrder
+		}
+		if !resolved[i].inb.CreatedAt.Equal(resolved[j].inb.CreatedAt) {
+			return resolved[i].inb.CreatedAt.Before(resolved[j].inb.CreatedAt)
+		}
+		return resolved[i].inb.ID < resolved[j].inb.ID
+	})
+
+	var primaryInb *models.Inbound
+	allItems := make([]exportedConfigItem, 0)
+	primaryURI := ""
+	qrPayload := ""
+
+	for _, entry := range resolved {
+		ci := entry.ci
+		inb := entry.inb
 		if primaryInb == nil {
 			primaryInb = inb
 		}

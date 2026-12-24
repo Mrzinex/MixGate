@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  BookOpen,
+  CaretDown,
+  CaretUp,
   Check,
   Code,
   Copy,
@@ -18,18 +19,38 @@ import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { cn } from '../lib/utils';
 import type { OpenAPIOperation, OpenAPIParameter, OpenAPISpec } from '../types';
-import { Badge, Button, Card, Input } from '../components/ui/Primitives';
+import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
 import { SegmentedControl } from '../components/ui/Controls';
+import { AuthorizeShieldIcon, SchemaWidgetsIcon } from '../components/icons';
 
 type MethodKey = 'get' | 'post' | 'put' | 'patch' | 'delete';
 type SnippetLang = 'curl' | 'python' | 'node' | 'go';
+type AuthMode = 'session' | 'bearer';
+type ApiCategory =
+  | 'authentication'
+  | 'clients'
+  | 'inbounds'
+  | 'nodes'
+  | 'tunnels'
+  | 'hosts'
+  | 'backup'
+  | 'settings'
+  | 'bot';
 
 interface EndpointEntry {
   id: string;
   tag: string;
+  category: ApiCategory;
   method: MethodKey;
   path: string;
   op: OpenAPIOperation;
+}
+
+interface RunnerState {
+  pending: boolean;
+  status: number;
+  latencyMs: number;
+  body: string;
 }
 
 const METHOD_STYLES: Record<MethodKey, string> = {
@@ -40,20 +61,48 @@ const METHOD_STYLES: Record<MethodKey, string> = {
   delete: 'border-bad/35 bg-bad/10 text-bad',
 };
 
-const RESOURCE_ORDER = [
-  'Auth & 2FA',
-  'Dashboard & System',
-  'Nodes & Relays',
-  'Tunnels',
-  'Inbounds & Auto-Config',
-  'Hosts',
-  'Clients & Groups',
-  'Outbounds & Routing',
-  'Migration',
-  'Backups & Telegram',
-  'Public Bot API v1',
-  'Webhooks',
+const CATEGORY_ORDER: ApiCategory[] = [
+  'authentication',
+  'clients',
+  'inbounds',
+  'nodes',
+  'tunnels',
+  'hosts',
+  'backup',
+  'settings',
+  'bot',
 ];
+
+function classifyCategory(pathStr: string, tag: string): ApiCategory {
+  const p = pathStr.toLowerCase();
+  const t = tag.toLowerCase();
+
+  if (p.startsWith('/api/v1/') || p.includes('/bot') || p.includes('api-key') || p.includes('webhook') || t.includes('bot') || t.includes('webhook')) {
+    return 'bot';
+  }
+  if (p.includes('/auth') || p.includes('/login') || p.includes('/totp') || p.includes('/admins') || t.includes('auth')) {
+    return 'authentication';
+  }
+  if (p.includes('/backup') || p.includes('/restore') || p.includes('/migration') || t.includes('backup') || t.includes('migration')) {
+    return 'backup';
+  }
+  if (p.includes('/tunnels') || t.includes('tunnel')) {
+    return 'tunnels';
+  }
+  if (p.includes('/hosts') || t.includes('host')) {
+    return 'hosts';
+  }
+  if (p.includes('/inbounds') || p.includes('/autoconfig') || p.includes('/outbounds') || p.includes('/routing') || t.includes('inbound') || t.includes('outbound') || t.includes('routing')) {
+    return 'inbounds';
+  }
+  if (p.includes('/clients') || p.includes('/client-groups') || p.includes('/sub/') || t.includes('client')) {
+    return 'clients';
+  }
+  if (p.includes('/nodes') || p.includes('/node-panels') || p.includes('/enroll') || p.includes('/bootstrap') || p.includes('/federation') || t.includes('node')) {
+    return 'nodes';
+  }
+  return 'settings';
+}
 
 function readCsrfCookie(): string {
   const parts = document.cookie.split(';');
@@ -187,19 +236,23 @@ function generateCodeSnippet(
   lang: SnippetLang,
   method: MethodKey,
   fullUrl: string,
-  apiKey: string,
+  authMode: AuthMode,
+  bearerToken: string,
   bodyText: string,
   hasBody: boolean,
   botApi: boolean,
 ): string {
   const upper = method.toUpperCase();
-  const key = apiKey.trim() || 'mgapi_your_secret_api_key';
+  const token = bearerToken.trim() || 'mgapi_your_secret_api_key';
   const cleanBody = bodyText.trim();
+  const useBearer = botApi || authMode === 'bearer';
+  const authHeaderName = botApi && token.startsWith('mgapi_') ? 'X-API-Key' : 'Authorization';
+  const authHeaderVal = authHeaderName === 'X-API-Key' ? token : `Bearer ${token}`;
 
   if (lang === 'curl') {
     const lines = [`curl -X ${upper} "${fullUrl}" \\`];
-    if (botApi) {
-      lines.push(`  -H "X-API-Key: ${key}"`);
+    if (useBearer) {
+      lines.push(`  -H "${authHeaderName}: ${authHeaderVal}"`);
     } else {
       lines.push('  -b "mg_session=<session_cookie>" \\');
       lines.push('  -H "X-CSRF-Token: <csrf_cookie>"');
@@ -214,8 +267,8 @@ function generateCodeSnippet(
 
   if (lang === 'python') {
     const lines = ['import requests', '', `url = "${fullUrl}"`];
-    if (botApi) {
-      lines.push(`headers = {"X-API-Key": "${key}"}`);
+    if (useBearer) {
+      lines.push(`headers = {"${authHeaderName}": "${authHeaderVal}"}`);
     } else {
       lines.push('headers = {"X-CSRF-Token": "<csrf_cookie>"}');
       lines.push('cookies = {"mg_session": "<session_cookie>"}');
@@ -223,13 +276,13 @@ function generateCodeSnippet(
     if (hasBody && cleanBody) {
       lines.push(`payload = ${cleanBody}`);
       lines.push(
-        botApi
+        useBearer
           ? `resp = requests.request("${upper}", url, headers=headers, json=payload, timeout=15)`
           : `resp = requests.request("${upper}", url, headers=headers, cookies=cookies, json=payload, timeout=15)`,
       );
     } else {
       lines.push(
-        botApi
+        useBearer
           ? `resp = requests.request("${upper}", url, headers=headers, timeout=15)`
           : `resp = requests.request("${upper}", url, headers=headers, cookies=cookies, timeout=15)`,
       );
@@ -243,12 +296,12 @@ function generateCodeSnippet(
       `const res = await fetch("${fullUrl}", {`,
       `  method: "${upper}",`,
       '  headers: {',
-      ...(botApi
-        ? [`    "X-API-Key": "${key}",`]
+      ...(useBearer
+        ? [`    "${authHeaderName}": "${authHeaderVal}",`]
         : ['    "X-CSRF-Token": "<csrf_cookie>",']),
       ...(hasBody && cleanBody ? ['    "Content-Type": "application/json",'] : []),
       '  },',
-      ...(!botApi ? ['  credentials: "include",'] : []),
+      ...(!useBearer ? ['  credentials: "include",'] : []),
       ...(hasBody && cleanBody ? [`  body: JSON.stringify(${cleanBody}),`] : []),
       '});',
       'const data = await res.json();',
@@ -276,8 +329,8 @@ function generateCodeSnippet(
   } else {
     goLines.push(`\treq, _ := http.NewRequest("${upper}", "${fullUrl}", nil)`);
   }
-  if (botApi) {
-    goLines.push(`\treq.Header.Set("X-API-Key", "${key}")`);
+  if (useBearer) {
+    goLines.push(`\treq.Header.Set("${authHeaderName}", "${authHeaderVal}")`);
   } else {
     goLines.push('\treq.Header.Set("X-CSRF-Token", "<csrf_cookie>")');
     goLines.push('\treq.Header.Set("Cookie", "mg_session=<session_cookie>")');
@@ -343,30 +396,35 @@ app.post("/mixgate/webhook", express.raw({ type: "application/json" }), (req, re
 
 export function ApiDocsPage() {
   const { t } = useI18n();
-  const [apiKeyMemory, setApiKeyMemory] = useState('');
+  const [activeCategory, setActiveCategory] = useState<ApiCategory>('authentication');
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'endpoints' | 'webhooks'>('endpoints');
-  const [selectedId, setSelectedId] = useState('');
+  const [expandedId, setExpandedId] = useState<string>('');
   const [snippetLang, setSnippetLang] = useState<SnippetLang>('curl');
   const [webhookLang, setWebhookLang] = useState<'python' | 'node'>('python');
   const [copiedId, setCopiedId] = useState('');
 
-  const [paramValues, setParamValues] = useState<Record<string, string>>({});
-  const [bodyDraft, setBodyDraft] = useState('');
-  const [runnerPending, setRunnerPending] = useState(false);
-  const [runnerResult, setRunnerResult] = useState<{
-    status: number;
-    latencyMs: number;
-    body: string;
-  } | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>('session');
+  const [bearerToken, setBearerToken] = useState('');
+  const [authModeDraft, setAuthModeDraft] = useState<AuthMode>('session');
+  const [bearerDraft, setBearerDraft] = useState('');
+
+  const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});
+  const [bodyDrafts, setBodyDrafts] = useState<Record<string, string>>({});
+  const [runners, setRunners] = useState<Record<string, RunnerState>>({});
+
+  const [schemasOpen, setSchemasOpen] = useState(false);
+  const [expandedSchema, setExpandedSchema] = useState<string>('');
+  const [webhooksOpen, setWebhooksOpen] = useState(false);
 
   const specQuery = useQuery({
     queryKey: ['openapi-spec'],
     queryFn: api.getOpenAPISpec,
   });
 
+  const spec = specQuery.data;
+
   const endpoints = useMemo<EndpointEntry[]>(() => {
-    const spec = specQuery.data;
     if (!spec?.paths) return [];
     const list: EndpointEntry[] = [];
     const methods: MethodKey[] = ['get', 'post', 'put', 'patch', 'delete'];
@@ -378,6 +436,7 @@ export function ApiDocsPage() {
         list.push({
           id: `${m}:${pathStr}`,
           tag,
+          category: classifyCategory(pathStr, tag),
           method: m,
           path: pathStr,
           op,
@@ -385,75 +444,96 @@ export function ApiDocsPage() {
       }
     }
     return list;
-  }, [specQuery.data]);
+  }, [spec]);
 
-  const filteredEndpoints = useMemo(() => {
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ApiCategory, number> = {
+      authentication: 0,
+      clients: 0,
+      inbounds: 0,
+      nodes: 0,
+      tunnels: 0,
+      hosts: 0,
+      backup: 0,
+      settings: 0,
+      bot: 0,
+    };
+    for (const ep of endpoints) {
+      counts[ep.category] += 1;
+    }
+    return counts;
+  }, [endpoints]);
+
+  const visibleEndpoints = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return endpoints;
-    return endpoints.filter(
-      (ep) =>
+    return endpoints.filter((ep) => {
+      if (!q && ep.category !== activeCategory) return false;
+      if (!q) return true;
+      return (
         ep.path.toLowerCase().includes(q) ||
         ep.tag.toLowerCase().includes(q) ||
         ep.method.toLowerCase().includes(q) ||
-        (ep.op.summary ?? '').toLowerCase().includes(q),
-    );
-  }, [endpoints, searchQuery]);
+        (ep.op.summary ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [endpoints, activeCategory, searchQuery]);
 
-  const groupedEndpoints = useMemo(() => {
-    const groups: Record<string, EndpointEntry[]> = {};
-    for (const ep of filteredEndpoints) {
-      if (!groups[ep.tag]) groups[ep.tag] = [];
-      groups[ep.tag].push(ep);
+  const categoryLabel = (cat: ApiCategory): string => {
+    switch (cat) {
+      case 'authentication':
+        return t.apiDocs.tabAuthentication;
+      case 'clients':
+        return t.apiDocs.tabClients;
+      case 'inbounds':
+        return t.apiDocs.tabInbounds;
+      case 'nodes':
+        return t.apiDocs.tabNodes;
+      case 'tunnels':
+        return t.apiDocs.tabTunnels;
+      case 'hosts':
+        return t.apiDocs.tabHosts;
+      case 'backup':
+        return t.apiDocs.tabBackup;
+      case 'settings':
+        return t.apiDocs.tabSettings;
+      case 'bot':
+        return t.apiDocs.tabBot;
     }
-    const orderedTags = [
-      ...RESOURCE_ORDER.filter((tag) => groups[tag]?.length),
-      ...Object.keys(groups).filter((tag) => !RESOURCE_ORDER.includes(tag)),
-    ];
-    return orderedTags.map((tag) => ({ tag, items: groups[tag] }));
-  }, [filteredEndpoints]);
+  };
 
-  useEffect(() => {
-    if (!selectedId && endpoints.length > 0) {
-      setSelectedId(endpoints[0].id);
+  const toggleExpandEndpoint = (ep: EndpointEntry) => {
+    if (expandedId === ep.id) {
+      setExpandedId('');
+      return;
     }
-  }, [endpoints, selectedId]);
-
-  const currentEndpoint = useMemo(
-    () => endpoints.find((e) => e.id === selectedId) ?? endpoints[0] ?? null,
-    [endpoints, selectedId],
-  );
-
-  useEffect(() => {
-    if (!currentEndpoint) return;
-    const defaults: Record<string, string> = {};
-    for (const p of currentEndpoint.op.parameters ?? []) {
-      if (p.in === 'path') {
-        defaults[p.name] = p.name === 'id' ? '1' : 'sample';
+    setExpandedId(ep.id);
+    if (!paramDrafts[ep.id]) {
+      const defaults: Record<string, string> = {};
+      for (const p of ep.op.parameters ?? []) {
+        if (p.in === 'path') {
+          defaults[p.name] = p.name === 'id' ? '1' : 'sample';
+        }
       }
+      setParamDrafts((prev) => ({ ...prev, [ep.id]: defaults }));
     }
-    setParamValues(defaults);
-    const reqSchema =
-      currentEndpoint.op.requestBody?.content?.['application/json']?.schema;
-    if (reqSchema) {
-      const sample = buildSampleFromSchema(specQuery.data, reqSchema);
-      setBodyDraft(JSON.stringify(sample, null, 2));
-    } else {
-      setBodyDraft('');
+    if (bodyDrafts[ep.id] === undefined) {
+      const reqSchema = ep.op.requestBody?.content?.['application/json']?.schema;
+      const sampleStr = reqSchema ? JSON.stringify(buildSampleFromSchema(spec, reqSchema), null, 2) : '';
+      setBodyDrafts((prev) => ({ ...prev, [ep.id]: sampleStr }));
     }
-    setRunnerResult(null);
-  }, [currentEndpoint, specQuery.data]);
+  };
 
   const handleCopy = async (id: string, text: string) => {
     const ok = await copyToClipboard(text);
     if (ok) {
       setCopiedId(id);
-      window.setTimeout(() => setCopiedId(''), 2000);
+      window.setTimeout(() => setCopiedId(''), 1800);
     }
   };
 
   const handleDownloadSpec = () => {
-    if (!specQuery.data) return;
-    const blob = new Blob([JSON.stringify(specQuery.data, null, 2)], {
+    if (!spec) return;
+    const blob = new Blob([JSON.stringify(spec, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -464,36 +544,49 @@ export function ApiDocsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleRunLive = async () => {
-    if (!currentEndpoint) return;
-    const params = currentEndpoint.op.parameters ?? [];
-    const targetPath = buildResolvedPath(currentEndpoint.path, params, paramValues);
-    const method = currentEndpoint.method.toUpperCase();
+  const handleRunLive = async (ep: EndpointEntry) => {
+    const params = ep.op.parameters ?? [];
+    const currentParams = paramDrafts[ep.id] ?? {};
+    const targetPath = buildResolvedPath(ep.path, params, currentParams);
+    const method = ep.method.toUpperCase();
     const hasBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
-    const botApi = isBotApiPath(currentEndpoint.path);
+    const bodyText = bodyDrafts[ep.id] ?? '';
+    const botApi = isBotApiPath(ep.path);
     const fetchUrl = botApi ? targetPath : `${getBasePath()}${targetPath}`;
 
     const headers = new Headers();
-    if (botApi && apiKeyMemory.trim()) {
-      headers.set('X-API-Key', apiKeyMemory.trim());
-    } else if (!botApi && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const trimmedToken = bearerToken.trim();
+    if (botApi) {
+      if (trimmedToken) {
+        if (trimmedToken.startsWith('mgapi_')) {
+          headers.set('X-API-Key', trimmedToken);
+        } else {
+          headers.set('Authorization', `Bearer ${trimmedToken}`);
+        }
+      }
+    } else if (authMode === 'bearer' && trimmedToken) {
+      headers.set('Authorization', `Bearer ${trimmedToken}`);
+    } else if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       const csrf = readCsrfCookie();
       if (csrf) {
         headers.set('X-CSRF-Token', csrf);
       }
     }
-    if (hasBody && bodyDraft.trim()) {
+    if (hasBody && bodyText.trim()) {
       headers.set('Content-Type', 'application/json');
     }
 
-    setRunnerPending(true);
+    setRunners((prev) => ({
+      ...prev,
+      [ep.id]: { pending: true, status: 0, latencyMs: 0, body: '' },
+    }));
     const started = performance.now();
     try {
       const resp = await fetch(fetchUrl, {
         method,
         headers,
-        credentials: botApi ? 'same-origin' : 'include',
-        body: hasBody && bodyDraft.trim() ? bodyDraft : undefined,
+        credentials: authMode === 'bearer' && trimmedToken ? 'same-origin' : 'include',
+        body: hasBody && bodyText.trim() ? bodyText : undefined,
       });
       const elapsed = Math.round(performance.now() - started);
       const rawText = await resp.text();
@@ -502,60 +595,31 @@ export function ApiDocsPage() {
         pretty = JSON.stringify(JSON.parse(rawText), null, 2);
       } catch {
       }
-      setRunnerResult({ status: resp.status, latencyMs: elapsed, body: pretty });
+      setRunners((prev) => ({
+        ...prev,
+        [ep.id]: { pending: false, status: resp.status, latencyMs: elapsed, body: pretty },
+      }));
     } catch (err) {
       const elapsed = Math.round(performance.now() - started);
-      setRunnerResult({
-        status: 0,
-        latencyMs: elapsed,
-        body: err instanceof Error ? err.message : 'Network error',
-      });
-    } finally {
-      setRunnerPending(false);
+      setRunners((prev) => ({
+        ...prev,
+        [ep.id]: {
+          pending: false,
+          status: 0,
+          latencyMs: elapsed,
+          body: err instanceof Error ? err.message : 'Network error',
+        },
+      }));
     }
   };
 
-  const spec = specQuery.data;
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://panel.example.com';
 
-  const reqBodySchema =
-    currentEndpoint?.op.requestBody?.content?.['application/json']?.schema;
-  const reqBodyRows = useMemo(
-    () => flattenSchemaRows(spec, reqBodySchema),
-    [spec, reqBodySchema],
+  const schemaEntries = useMemo(
+    () => Object.entries(spec?.components?.schemas ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    [spec],
   );
-
-  const exampleResponseText = useMemo(() => {
-    if (!currentEndpoint || !spec) return '{}';
-    const responses = currentEndpoint.op.responses ?? {};
-    const okEntry = responses['200'] ?? responses['201'];
-    const respSchema = okEntry?.content?.['application/json']?.schema;
-    if (!respSchema) return '{}';
-    return JSON.stringify(buildSampleFromSchema(spec, respSchema), null, 2);
-  }, [currentEndpoint, spec]);
-
-  const resolvedPreviewPath = currentEndpoint
-    ? buildResolvedPath(currentEndpoint.path, currentEndpoint.op.parameters ?? [], paramValues)
-    : '/api/v1/info';
-
-  const currentIsBotApi = currentEndpoint ? isBotApiPath(currentEndpoint.path) : true;
-  const currentHasBody =
-    currentEndpoint?.method === 'post' ||
-    currentEndpoint?.method === 'put' ||
-    currentEndpoint?.method === 'patch';
-
-  const snippetText = currentEndpoint
-    ? generateCodeSnippet(
-        snippetLang,
-        currentEndpoint.method,
-        `${origin}${currentIsBotApi ? resolvedPreviewPath : `${getBasePath()}${resolvedPreviewPath}`}`,
-        apiKeyMemory,
-        bodyDraft,
-        currentHasBody,
-        currentIsBotApi,
-      )
-    : '';
 
   const webhookEventNames = useMemo(() => Object.keys(spec?.webhooks ?? {}), [spec]);
 
@@ -565,502 +629,544 @@ export function ApiDocsPage() {
     return JSON.stringify(buildSampleFromSchema(spec, whSchema), null, 2);
   }, [spec]);
 
+  const isBearerActive = authMode === 'bearer' && bearerToken.trim().length > 0;
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-xl font-semibold tracking-tight text-ink">{t.apiDocs.title}</h1>
           <Badge tone="blue">OpenAPI {spec?.openapi ?? '3.1.0'}</Badge>
-          <Badge tone="neutral">
+          <Badge tone="neutral" className="font-mono">
             {endpoints.length} {t.apiDocs.endpointsCount}
           </Badge>
         </div>
-        <Button size="sm" variant="secondary" onClick={handleDownloadSpec} disabled={!spec}>
-          <DownloadSimple size={14} weight="bold" />
-          {t.apiDocs.downloadSpec}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={isBearerActive ? 'primary' : 'secondary'}
+            onClick={() => {
+              setAuthModeDraft(authMode);
+              setBearerDraft(bearerToken);
+              setAuthModalOpen(true);
+            }}
+          >
+            <AuthorizeShieldIcon size={15} />
+            {isBearerActive ? t.apiDocs.authorizedBadge : t.apiDocs.authorizeBtn}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={handleDownloadSpec} disabled={!spec}>
+            <DownloadSimple size={14} weight="bold" />
+            {t.apiDocs.downloadSpec}
+          </Button>
+        </div>
       </div>
 
-      <Card className="p-4">
+      <Card className="p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedControl<'endpoints' | 'webhooks'>
-            value={viewMode}
-            onChange={setViewMode}
-            options={[
-              {
-                value: 'endpoints',
-                label: (
-                  <span className="inline-flex items-center gap-1.5">
-                    <BookOpen size={14} weight="duotone" />
-                    {t.apiDocs.endpointsTab}
+          <div className="flex flex-wrap items-center gap-1">
+            {CATEGORY_ORDER.map((cat) => {
+              const active = !searchQuery.trim() && activeCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveCategory(cat);
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                    active
+                      ? 'border-accent bg-accent/12 text-ink'
+                      : 'border-transparent text-inkSecondary hover:bg-subtle hover:text-ink',
+                  )}
+                >
+                  <span>{categoryLabel(cat)}</span>
+                  <span dir="ltr" className="font-mono text-[10px] text-inkMuted">
+                    {categoryCounts[cat]}
                   </span>
-                ),
-              },
-              {
-                value: 'webhooks',
-                label: (
-                  <span className="inline-flex items-center gap-1.5">
-                    <WebhooksLogo size={14} weight="duotone" />
-                    {t.apiDocs.webhooksTab}
-                  </span>
-                ),
-              },
-            ]}
-          />
-
-          <div className="flex min-w-[260px] flex-1 max-w-md items-center gap-2">
-            <div className="relative flex-1">
-              <Key size={15} weight="duotone" className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
-              <Input
-                type="password"
-                dir="ltr"
-                value={apiKeyMemory}
-                onChange={(e) => setApiKeyMemory(e.target.value)}
-                placeholder={t.apiDocs.apiKeyPlaceholder}
-                className="ps-9 font-mono text-xs"
-              />
-            </div>
-            <Badge tone="neutral">{t.apiDocs.memoryOnly}</Badge>
+                </button>
+              );
+            })}
           </div>
-        </div>
-      </Card>
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="flex max-h-[78vh] flex-col p-3.5 lg:col-span-4 xl:col-span-3">
-          <div className="relative mb-3">
-            <MagnifyingGlass size={14} className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
+          <div className="relative w-full sm:w-60">
+            <MagnifyingGlass size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-inkMuted" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.apiDocs.filterRoutes}
-              className="ps-8 text-xs"
+              className="h-8 ps-8 text-xs"
             />
           </div>
+        </div>
+      </Card>
 
-          <div className="flex-1 space-y-4 overflow-y-auto pe-1">
-            {groupedEndpoints.map((group) => (
-              <div key={group.tag}>
-                <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-inkMuted">
-                  {group.tag}
-                </div>
-                <div className="space-y-1">
-                  {group.items.map((ep) => {
-                    const active = viewMode === 'endpoints' && currentEndpoint?.id === ep.id;
-                    return (
-                      <button
-                        key={ep.id}
-                        type="button"
-                        onClick={() => {
-                          setViewMode('endpoints');
-                          setSelectedId(ep.id);
-                        }}
-                        className={cn(
-                          'flex w-full items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-start text-xs transition-colors',
-                          active
-                            ? 'border-accent bg-accent/12 text-ink'
-                            : 'border-transparent text-inkSecondary hover:bg-subtle hover:text-ink',
-                        )}
-                      >
-                        <span
-                          dir="ltr"
-                          className={cn(
-                            'inline-flex w-12 shrink-0 justify-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
-                            METHOD_STYLES[ep.method],
-                          )}
-                        >
-                          {ep.method}
-                        </span>
-                        <span dir="ltr" className="truncate font-mono text-[11px]">
-                          {ep.path.replace('/api/v1', '/v1').replace('/api', '')}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+      <div className="space-y-2">
+        {visibleEndpoints.map((ep) => {
+          const isOpen = expandedId === ep.id;
+          const isBot = isBotApiPath(ep.path);
+          const hasBody = ep.method === 'post' || ep.method === 'put' || ep.method === 'patch';
+          const params = ep.op.parameters ?? [];
+          const reqSchema = ep.op.requestBody?.content?.['application/json']?.schema;
+          const reqRows = isOpen ? flattenSchemaRows(spec, reqSchema) : [];
+          const okEntry = ep.op.responses?.['200'] ?? ep.op.responses?.['201'];
+          const respSchema = okEntry?.content?.['application/json']?.schema;
+          const exampleResp = isOpen && respSchema ? JSON.stringify(buildSampleFromSchema(spec, respSchema), null, 2) : '{}';
+          const currentParams = paramDrafts[ep.id] ?? {};
+          const currentBody = bodyDrafts[ep.id] ?? '';
+          const resolvedPath = buildResolvedPath(ep.path, params, currentParams);
+          const fullUrl = `${origin}${isBot ? resolvedPath : `${getBasePath()}${resolvedPath}`}`;
+          const snippet = isOpen
+            ? generateCodeSnippet(snippetLang, ep.method, fullUrl, authMode, bearerToken, currentBody, hasBody, isBot)
+            : '';
+          const runner = runners[ep.id];
 
-            <div>
-              <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-inkMuted">
-                {t.apiDocs.webhooksGroup}
-              </div>
+          return (
+            <div key={ep.id} className="mg-sharp overflow-hidden bg-surface">
               <button
                 type="button"
-                onClick={() => setViewMode('webhooks')}
-                className={cn(
-                  'flex w-full items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-start text-xs transition-colors',
-                  viewMode === 'webhooks'
-                    ? 'border-accent bg-accent/12 text-ink'
-                    : 'border-transparent text-inkSecondary hover:bg-subtle hover:text-ink',
-                )}
+                onClick={() => toggleExpandEndpoint(ep)}
+                className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-start transition-colors hover:bg-subtle/60"
               >
-                <span
-                  dir="ltr"
-                  className="mg-sharp inline-flex w-12 shrink-0 justify-center bg-subtle px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-inkSecondary"
-                >
-                  HMAC
-                </span>
-                <span className="truncate text-[11px] font-medium">{t.apiDocs.webhooksTab}</span>
-              </button>
-            </div>
-          </div>
-        </Card>
-
-        <div className="space-y-4 lg:col-span-8 xl:col-span-9">
-          {viewMode === 'endpoints' && currentEndpoint && (
-            <>
-              <Card className="space-y-4 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span
-                      dir="ltr"
-                      className={cn(
-                        'rounded-[4px] border px-3 py-1 font-mono text-xs font-bold uppercase',
-                        METHOD_STYLES[currentEndpoint.method],
-                      )}
-                    >
-                      {currentEndpoint.method}
-                    </span>
-                    <code dir="ltr" className="font-mono text-sm font-semibold text-ink">
-                      {currentEndpoint.path}
-                    </code>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={currentIsBotApi ? 'indigo' : 'blue'}>
-                      {currentIsBotApi ? 'X-API-Key' : 'Session + CSRF'}
-                    </Badge>
-                    {currentEndpoint.op['x-scope'] && (
-                      <Badge tone="emerald">
-                        <ShieldCheck size={12} weight="duotone" />
-                        <span dir="ltr" className="font-mono">
-                          {currentEndpoint.op['x-scope']}
-                        </span>
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-
-                {currentEndpoint.op.summary && (
-                  <p className="text-sm text-inkSecondary">{currentEndpoint.op.summary}</p>
-                )}
-
-                <div>
-                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
-                    {t.apiDocs.parameters}
-                  </h3>
-                  {(currentEndpoint.op.parameters ?? []).length === 0 ? (
-                    <p className="text-xs text-inkMuted">{t.apiDocs.noParams}</p>
-                  ) : (
-                    <div className="mg-sharp overflow-x-auto">
-                      <table className="w-full text-start text-xs">
-                        <thead className="border-b border-[var(--border-sharp)] bg-subtle/60 text-inkMuted">
-                          <tr>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramName}
-                            </th>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramIn}
-                            </th>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramType}
-                            </th>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramRequired}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-hairline">
-                          {(currentEndpoint.op.parameters ?? []).map((p) => (
-                            <tr key={`${p.in}-${p.name}`}>
-                              <td dir="ltr" className="px-3.5 py-2 font-mono font-medium text-ink">
-                                {p.name}
-                              </td>
-                              <td dir="ltr" className="px-3.5 py-2 font-mono text-inkSecondary">
-                                {p.in}
-                              </td>
-                              <td dir="ltr" className="px-3.5 py-2 font-mono text-inkMuted">
-                                {String(p.schema?.type ?? 'string')}
-                              </td>
-                              <td className="px-3.5 py-2">
-                                {p.required ? (
-                                  <Badge tone="amber">{t.apiDocs.paramRequired}</Badge>
-                                ) : (
-                                  <span className="text-inkMuted">-</span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-
-                {reqBodyRows.length > 0 && (
-                  <div>
-                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
-                      {t.apiDocs.requestBody}
-                    </h3>
-                    <div className="mg-sharp overflow-x-auto">
-                      <table className="w-full text-start text-xs">
-                        <thead className="border-b border-[var(--border-sharp)] bg-subtle/60 text-inkMuted">
-                          <tr>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramName}
-                            </th>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramType}
-                            </th>
-                            <th className="px-3.5 py-2.5 text-start font-medium">
-                              {t.apiDocs.paramRequired}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-hairline">
-                          {reqBodyRows.map((row) => (
-                            <tr key={row.name}>
-                              <td dir="ltr" className="px-3.5 py-2 font-mono font-medium text-ink">
-                                {row.name}
-                              </td>
-                              <td dir="ltr" className="px-3.5 py-2 font-mono text-inkMuted">
-                                {row.type}
-                              </td>
-                              <td className="px-3.5 py-2">
-                                {row.required ? (
-                                  <Badge tone="amber">{t.apiDocs.paramRequired}</Badge>
-                                ) : (
-                                  <span className="text-inkMuted">{row.description || '-'}</span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
-                      {t.apiDocs.exampleResponse}
-                    </h3>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleCopy('example-resp', exampleResponseText)}
-                    >
-                      {copiedId === 'example-resp' ? (
-                        <Check size={14} weight="bold" className="text-ok" />
-                      ) : (
-                        <Copy size={14} weight="duotone" />
-                      )}
-                      {copiedId === 'example-resp' ? t.copied : t.copy}
-                    </Button>
-                  </div>
-                  <pre
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span
                     dir="ltr"
-                    className="mg-sharp max-h-56 overflow-auto bg-inset p-3.5 font-mono text-[11px] text-accent"
+                    className={cn(
+                      'inline-flex w-16 shrink-0 justify-center rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-bold uppercase',
+                      METHOD_STYLES[ep.method],
+                    )}
                   >
-                    {exampleResponseText}
-                  </pre>
-                </div>
-              </Card>
-
-              <Card className="space-y-4 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <Play size={15} weight="fill" className="text-accent" />
-                    {t.apiDocs.tryItOut}
-                  </h3>
-                  <code dir="ltr" className="font-mono text-xs text-inkMuted">
-                    {currentEndpoint.method.toUpperCase()} {resolvedPreviewPath}
+                    {ep.method}
+                  </span>
+                  <code dir="ltr" className="font-mono text-xs font-semibold text-ink">
+                    {ep.path}
                   </code>
-                </div>
-
-                {(currentEndpoint.op.parameters ?? []).length > 0 && (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {(currentEndpoint.op.parameters ?? []).map((p) => (
-                      <div key={`${p.in}-${p.name}`}>
-                        <label
-                          dir="ltr"
-                          className="mb-1 block font-mono text-[11px] font-medium text-inkSecondary"
-                        >
-                          {p.name} ({p.in})
-                        </label>
-                        <Input
-                          dir="ltr"
-                          value={paramValues[p.name] ?? ''}
-                          onChange={(e) =>
-                            setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
-                          }
-                          placeholder={p.required ? 'required' : 'optional'}
-                          className="font-mono text-xs"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {currentHasBody && (
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-inkSecondary">
-                      {t.apiDocs.requestBodyInput}
-                    </label>
-                    <textarea
-                      dir="ltr"
-                      rows={7}
-                      value={bodyDraft}
-                      onChange={(e) => setBodyDraft(e.target.value)}
-                      className="mg-sharp w-full bg-inset p-3.5 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                    />
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <Button size="sm" onClick={handleRunLive} disabled={runnerPending}>
-                    <Play size={14} weight="fill" />
-                    {runnerPending ? t.apiDocs.sending : t.apiDocs.sendRequest}
-                  </Button>
-
-                  {runnerResult && (
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-inkMuted">{t.apiDocs.responseStatus}:</span>
-                      <Badge
-                        tone={
-                          runnerResult.status >= 200 && runnerResult.status < 300
-                            ? 'emerald'
-                            : runnerResult.status >= 400
-                              ? 'rose'
-                              : 'amber'
-                        }
-                      >
-                        HTTP {runnerResult.status}
-                      </Badge>
-                      <span className="text-inkMuted">{t.apiDocs.latency}:</span>
-                      <Badge tone="neutral">{runnerResult.latencyMs} ms</Badge>
-                    </div>
+                  {ep.op.summary && (
+                    <span className="text-xs text-inkMuted">{ep.op.summary}</span>
                   )}
                 </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={isBot ? 'indigo' : 'blue'}>
+                    {isBot ? 'X-API-Key' : authMode === 'bearer' && bearerToken.trim() ? 'Bearer' : 'Session'}
+                  </Badge>
+                  {ep.op['x-scope'] && (
+                    <Badge tone="emerald">
+                      <ShieldCheck size={11} weight="duotone" />
+                      <span dir="ltr" className="font-mono">{ep.op['x-scope']}</span>
+                    </Badge>
+                  )}
+                  {isOpen ? <CaretUp size={14} className="text-inkMuted" /> : <CaretDown size={14} className="text-inkMuted" />}
+                </div>
+              </button>
 
-                {runnerResult && (
-                  <pre
-                    dir="ltr"
-                    className="mg-sharp max-h-72 overflow-auto bg-inset p-3.5 font-mono text-[11px] text-ink"
-                  >
-                    {runnerResult.body}
-                  </pre>
-                )}
-              </Card>
+              {isOpen && (
+                <div className="space-y-4 border-t border-hairline bg-panel/40 p-4">
+                  {ep.op.description && (
+                    <p className="text-xs text-inkSecondary">{ep.op.description}</p>
+                  )}
 
-              <Card className="space-y-3 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <Code size={16} weight="bold" className="text-accent" />
-                    {t.apiDocs.codeExamples}
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SegmentedControl<SnippetLang>
-                      value={snippetLang}
-                      onChange={setSnippetLang}
-                      options={[
-                        { value: 'curl', label: 'cURL' },
-                        { value: 'python', label: 'Python' },
-                        { value: 'node', label: 'Node.js' },
-                        { value: 'go', label: 'Go' },
-                      ]}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleCopy('code-snippet', snippetText)}
-                    >
-                      {copiedId === 'code-snippet' ? (
-                        <Check size={14} weight="bold" className="text-ok" />
-                      ) : (
-                        <Copy size={14} weight="duotone" />
+                  <div className="grid gap-4 xl:grid-cols-2">
+                    <div className="space-y-3">
+                      <div>
+                        <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
+                          {t.apiDocs.parameters}
+                        </h3>
+                        {params.length === 0 ? (
+                          <p className="text-xs text-inkMuted">{t.apiDocs.noParams}</p>
+                        ) : (
+                          <div className="mg-sharp space-y-2 p-3">
+                            {params.map((p) => (
+                              <div key={`${p.in}-${p.name}`} className="grid grid-cols-12 items-center gap-2 text-xs">
+                                <div className="col-span-5 min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span dir="ltr" className="truncate font-mono font-semibold text-ink">{p.name}</span>
+                                    {p.required && <Badge tone="amber">*</Badge>}
+                                  </div>
+                                  <div dir="ltr" className="font-mono text-[10px] text-inkMuted">
+                                    {p.in} · {String(p.schema?.type ?? 'string')}
+                                  </div>
+                                </div>
+                                <div className="col-span-7">
+                                  <Input
+                                    dir="ltr"
+                                    value={currentParams[p.name] ?? ''}
+                                    onChange={(e) =>
+                                      setParamDrafts((prev) => ({
+                                        ...prev,
+                                        [ep.id]: { ...(prev[ep.id] ?? {}), [p.name]: e.target.value },
+                                      }))
+                                    }
+                                    placeholder={p.description || p.name}
+                                    className="h-8 font-mono text-xs"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {reqRows.length > 0 && (
+                        <div>
+                          <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
+                            {t.apiDocs.requestBody}
+                          </h3>
+                          <div className="mg-sharp overflow-x-auto">
+                            <table className="w-full text-start text-xs">
+                              <thead className="border-b border-hairline bg-subtle text-[10px] uppercase text-inkMuted">
+                                <tr>
+                                  <th className="px-3 py-1.5 text-start">{t.apiDocs.paramName}</th>
+                                  <th className="px-3 py-1.5 text-start">{t.apiDocs.paramType}</th>
+                                  <th className="px-3 py-1.5 text-start">{t.apiDocs.paramRequired}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-hairline">
+                                {reqRows.map((row) => (
+                                  <tr key={row.name}>
+                                    <td dir="ltr" className="px-3 py-1.5 font-mono font-medium text-ink">{row.name}</td>
+                                    <td dir="ltr" className="px-3 py-1.5 font-mono text-inkSecondary">{row.type}</td>
+                                    <td className="px-3 py-1.5">
+                                      {row.required ? <Badge tone="amber">{t.apiDocs.paramRequired}</Badge> : <span className="text-inkMuted">-</span>}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
                       )}
-                      {copiedId === 'code-snippet' ? t.copied : t.copy}
-                    </Button>
+
+                      {hasBody && (
+                        <div>
+                          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
+                            {t.apiDocs.requestBodyInput}
+                          </label>
+                          <textarea
+                            dir="ltr"
+                            rows={6}
+                            value={currentBody}
+                            onChange={(e) =>
+                              setBodyDrafts((prev) => ({ ...prev, [ep.id]: e.target.value }))
+                            }
+                            className="mg-sharp w-full bg-subtle p-2.5 font-mono text-[11px] text-ink focus:border-accent focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <code dir="ltr" className="truncate font-mono text-[11px] text-inkMuted">
+                          {resolvedPath}
+                        </code>
+                        <Button
+                          size="sm"
+                          disabled={runner?.pending}
+                          onClick={() => handleRunLive(ep)}
+                        >
+                          <Play size={13} weight="fill" />
+                          {runner?.pending ? t.apiDocs.sending : t.apiDocs.sendRequest}
+                        </Button>
+                      </div>
+
+                      {runner && !runner.pending && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 text-xs">
+                            <Badge tone={runner.status >= 200 && runner.status < 300 ? 'emerald' : 'rose'}>
+                              {t.apiDocs.responseStatus}: {runner.status || 'ERR'}
+                            </Badge>
+                            <span dir="ltr" className="font-mono text-[11px] text-inkMuted">
+                              {t.apiDocs.latency}: {runner.latencyMs}ms
+                            </span>
+                          </div>
+                          <pre
+                            dir="ltr"
+                            className="mg-sharp max-h-56 overflow-auto bg-subtle p-3 font-mono text-[11px] text-inkSecondary"
+                          >
+                            {runner.body || '{}'}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
+                            <Code size={13} weight="bold" />
+                            {t.apiDocs.codeExamples}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <SegmentedControl<SnippetLang>
+                              value={snippetLang}
+                              onChange={setSnippetLang}
+                              options={[
+                                { value: 'curl', label: 'cURL' },
+                                { value: 'python', label: 'Python' },
+                                { value: 'node', label: 'Node' },
+                                { value: 'go', label: 'Go' },
+                              ]}
+                            />
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              onClick={() => handleCopy(`snip-${ep.id}`, snippet)}
+                            >
+                              {copiedId === `snip-${ep.id}` ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                            </Button>
+                          </div>
+                        </div>
+                        <pre
+                          dir="ltr"
+                          className="mg-sharp max-h-52 overflow-auto bg-subtle p-3 font-mono text-[11px] leading-relaxed text-inkSecondary"
+                        >
+                          {snippet}
+                        </pre>
+                      </div>
+
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
+                            {t.apiDocs.exampleResponse}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            onClick={() => handleCopy(`resp-${ep.id}`, exampleResp)}
+                          >
+                            {copiedId === `resp-${ep.id}` ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                          </Button>
+                        </div>
+                        <pre
+                          dir="ltr"
+                          className="mg-sharp max-h-52 overflow-auto bg-subtle p-3 font-mono text-[11px] leading-relaxed text-inkSecondary"
+                        >
+                          {exampleResp}
+                        </pre>
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <pre
-                  dir="ltr"
-                  className="mg-sharp overflow-x-auto bg-inset p-4 font-mono text-xs text-ink"
-                >
-                  {snippetText}
-                </pre>
-              </Card>
-            </>
-          )}
+              )}
+            </div>
+          );
+        })}
 
-          {viewMode === 'webhooks' && (
-            <div className="space-y-4">
-              <Card className="space-y-3.5 p-5">
-                <div className="flex items-center gap-2">
-                  <WebhooksLogo size={16} weight="duotone" className="text-accent" />
-                  <h2 className="text-sm font-semibold text-ink">{t.apiDocs.webhookGuideTitle}</h2>
-                </div>
-                <p className="text-xs text-inkSecondary">{t.apiDocs.webhookGuideDesc}</p>
+        {visibleEndpoints.length === 0 && (
+          <Card className="p-8 text-center text-xs text-inkMuted">
+            {t.apiDocs.noRoutesInCategory}
+          </Card>
+        )}
+      </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <SegmentedControl<'python' | 'node'>
-                    value={webhookLang}
-                    onChange={setWebhookLang}
-                    options={[
-                      { value: 'python', label: 'Python (FastAPI)' },
-                      { value: 'node', label: 'Node.js (Express)' },
-                    ]}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      handleCopy(
-                        'wh-snippet',
-                        webhookLang === 'python' ? PYTHON_WEBHOOK_VERIFY : NODE_WEBHOOK_VERIFY,
-                      )
-                    }
-                  >
-                    {copiedId === 'wh-snippet' ? (
-                      <Check size={14} weight="bold" className="text-ok" />
-                    ) : (
-                      <Copy size={14} weight="duotone" />
-                    )}
-                    {copiedId === 'wh-snippet' ? t.copied : t.copy}
-                  </Button>
-                </div>
-
-                <pre
-                  dir="ltr"
-                  className="mg-sharp overflow-x-auto bg-inset p-4 font-mono text-xs text-ink"
-                >
-                  {webhookLang === 'python' ? PYTHON_WEBHOOK_VERIFY : NODE_WEBHOOK_VERIFY}
-                </pre>
-              </Card>
-
-              <Card className="space-y-3 p-5">
-                <h3 className="text-sm font-semibold text-ink">{t.apiDocs.webhookEventsTitle}</h3>
+      <div className="mg-sharp overflow-hidden bg-surface">
+        <button
+          type="button"
+          onClick={() => setWebhooksOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-start transition-colors hover:bg-subtle/60"
+        >
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
+            <WebhooksLogo size={16} weight="duotone" className="text-accent" />
+            {t.apiDocs.webhooksTab}
+            <Badge tone="neutral" className="font-mono">{webhookEventNames.length}</Badge>
+          </span>
+          {webhooksOpen ? <CaretUp size={15} className="text-inkMuted" /> : <CaretDown size={15} className="text-inkMuted" />}
+        </button>
+        {webhooksOpen && (
+          <div className="space-y-4 border-t border-hairline p-4">
+            <div>
+              <h3 className="text-xs font-semibold text-ink">{t.apiDocs.webhookGuideTitle}</h3>
+              <p className="mt-1 text-xs text-inkSecondary">{t.apiDocs.webhookGuideDesc}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SegmentedControl<'python' | 'node'>
+                value={webhookLang}
+                onChange={setWebhookLang}
+                options={[
+                  { value: 'python', label: 'Python (FastAPI)' },
+                  { value: 'node', label: 'Node.js (Express)' },
+                ]}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  handleCopy('wh-code', webhookLang === 'python' ? PYTHON_WEBHOOK_VERIFY : NODE_WEBHOOK_VERIFY)
+                }
+              >
+                {copiedId === 'wh-code' ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                {copiedId === 'wh-code' ? t.copied : t.copy}
+              </Button>
+            </div>
+            <pre
+              dir="ltr"
+              className="mg-sharp max-h-60 overflow-auto bg-subtle p-3 font-mono text-[11px] leading-relaxed text-inkSecondary"
+            >
+              {webhookLang === 'python' ? PYTHON_WEBHOOK_VERIFY : NODE_WEBHOOK_VERIFY}
+            </pre>
+            {webhookEventNames.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-ink">{t.apiDocs.webhookEventsTitle}</div>
                 <div className="flex flex-wrap gap-1.5">
                   {webhookEventNames.map((ev) => (
-                    <Badge key={ev} tone="blue">
-                      <span dir="ltr" className="font-mono">
-                        {ev}
-                      </span>
-                    </Badge>
+                    <Badge key={ev} tone="neutral" className="font-mono">{ev}</Badge>
                   ))}
                 </div>
                 <pre
                   dir="ltr"
-                  className="mg-sharp overflow-x-auto bg-inset p-4 font-mono text-xs text-accent"
+                  className="mg-sharp max-h-48 overflow-auto bg-subtle p-3 font-mono text-[11px] text-inkSecondary"
                 >
                   {webhookSamplePayload}
                 </pre>
-              </Card>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mg-sharp overflow-hidden bg-surface">
+        <button
+          type="button"
+          onClick={() => setSchemasOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-start transition-colors hover:bg-subtle/60"
+        >
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
+            <SchemaWidgetsIcon size={16} className="text-accent" />
+            {t.apiDocs.schemasTitle}
+            <Badge tone="neutral" className="font-mono">{schemaEntries.length}</Badge>
+          </span>
+          {schemasOpen ? <CaretUp size={15} className="text-inkMuted" /> : <CaretDown size={15} className="text-inkMuted" />}
+        </button>
+
+        {schemasOpen && (
+          <div className="space-y-2 border-t border-hairline p-4">
+            <p className="text-xs text-inkMuted">{t.apiDocs.schemasSubtitle}</p>
+            {schemaEntries.length === 0 ? (
+              <div className="py-6 text-center text-xs text-inkMuted">{t.apiDocs.noSchemas}</div>
+            ) : (
+              <div className="space-y-2">
+                {schemaEntries.map(([name, schemaObj]) => {
+                  const open = expandedSchema === name;
+                  const rows = open ? flattenSchemaRows(spec, schemaObj) : [];
+                  return (
+                    <div key={name} className="mg-sharp overflow-hidden bg-panel/40">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedSchema(open ? '' : name)}
+                        className="flex w-full items-center justify-between px-3.5 py-2 text-start text-xs hover:bg-subtle/60"
+                      >
+                        <span dir="ltr" className="font-mono font-semibold text-ink">{name}</span>
+                        {open ? <CaretUp size={13} className="text-inkMuted" /> : <CaretDown size={13} className="text-inkMuted" />}
+                      </button>
+                      {open && (
+                        <div className="grid gap-3 border-t border-hairline p-3 lg:grid-cols-2">
+                          <div className="mg-sharp overflow-x-auto">
+                            <table className="w-full text-start text-xs">
+                              <thead className="border-b border-hairline bg-subtle text-[10px] uppercase text-inkMuted">
+                                <tr>
+                                  <th className="px-3 py-1.5 text-start">{t.apiDocs.paramName}</th>
+                                  <th className="px-3 py-1.5 text-start">{t.apiDocs.paramType}</th>
+                                  <th className="px-3 py-1.5 text-start">{t.apiDocs.paramRequired}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-hairline">
+                                {rows.map((r) => (
+                                  <tr key={r.name}>
+                                    <td dir="ltr" className="px-3 py-1.5 font-mono text-ink">{r.name}</td>
+                                    <td dir="ltr" className="px-3 py-1.5 font-mono text-inkSecondary">{r.type}</td>
+                                    <td className="px-3 py-1.5">
+                                      {r.required ? <Badge tone="amber">*</Badge> : <span className="text-inkMuted">-</span>}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <pre
+                            dir="ltr"
+                            className="mg-sharp max-h-52 overflow-auto bg-subtle p-3 font-mono text-[11px] text-inkSecondary"
+                          >
+                            {JSON.stringify(buildSampleFromSchema(spec, schemaObj), null, 2)}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={authModalOpen}
+        title={t.apiDocs.authorizeModalTitle}
+        onClose={() => setAuthModalOpen(false)}
+      >
+        <div className="space-y-4">
+          <SegmentedControl<AuthMode>
+            value={authModeDraft}
+            onChange={setAuthModeDraft}
+            options={[
+              { value: 'session', label: t.apiDocs.authModeSession },
+              { value: 'bearer', label: t.apiDocs.authModeBearer },
+            ]}
+          />
+
+          {authModeDraft === 'bearer' && (
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-inkSecondary">
+                {t.apiDocs.bearerTokenInput}
+              </label>
+              <div className="relative">
+                <Key size={15} weight="duotone" className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
+                <Input
+                  type="password"
+                  dir="ltr"
+                  value={bearerDraft}
+                  onChange={(e) => setBearerDraft(e.target.value)}
+                  placeholder="mgapi_... / eyJhbGciOi..."
+                  className="ps-9 font-mono text-xs"
+                />
+              </div>
+              <p className="mt-1.5 text-[11px] text-inkMuted">{t.apiDocs.bearerTokenHint}</p>
             </div>
           )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {bearerToken && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setBearerToken('');
+                  setBearerDraft('');
+                  setAuthMode('session');
+                  setAuthModeDraft('session');
+                  setAuthModalOpen(false);
+                }}
+              >
+                {t.apiDocs.clearAuth}
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => setAuthModalOpen(false)}>
+              {t.cancel}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setAuthMode(authModeDraft);
+                setBearerToken(bearerDraft.trim());
+                setAuthModalOpen(false);
+              }}
+            >
+              <AuthorizeShieldIcon size={14} />
+              {t.apiDocs.applyAuth}
+            </Button>
+          </div>
         </div>
-      </div>
+      </Modal>
     </div>
   );
 }

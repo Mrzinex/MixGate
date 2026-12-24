@@ -85,12 +85,27 @@ export interface NodeEngineStatus {
   xray_version?: string;
   xray_error?: string;
   xray_inbounds: number;
+  xray_uptime_sec?: number;
   wg_running: boolean;
   wg_interfaces: number;
   wg_peers: number;
   wg_error?: string;
+  mtproto_running?: boolean;
+  mtproto_error?: string;
   active_inbounds: number;
   uptime_sec: number;
+  os_uptime_sec?: number;
+  cpu_cores?: number;
+  cpu_threads?: number;
+  cpu_ghz?: number;
+  ram_used_bytes?: number;
+  ram_total_bytes?: number;
+  swap_used_bytes?: number;
+  swap_total_bytes?: number;
+  swap_percent?: number;
+  disk_used_bytes?: number;
+  disk_total_bytes?: number;
+  disk_free_bytes?: number;
   tunnel_engines?: Record<string, TunnelEngineInfo>;
 }
 
@@ -104,8 +119,21 @@ export interface NodeServer {
   cert_fingerprint: string;
   status: 'online' | 'offline' | string;
   cpu_usage: number;
+  cpu_cores?: number;
+  cpu_threads?: number;
+  cpu_ghz?: number;
   ram_usage: number;
+  ram_used_bytes?: number;
+  ram_total_bytes?: number;
+  swap_used_bytes?: number;
+  swap_total_bytes?: number;
+  swap_percent?: number;
   disk_usage: number;
+  disk_used_bytes?: number;
+  disk_total_bytes?: number;
+  disk_free_bytes?: number;
+  os_uptime_sec?: number;
+  xray_uptime_sec?: number;
   net_rx_rate: number;
   net_tx_rate: number;
   active_clients: number;
@@ -128,13 +156,61 @@ export interface EnrollTokenResponse {
   command: string;
 }
 
+export type TelemetryWindow = '2m' | '10m' | '30m' | '1h' | '24h';
+
 export interface TrafficPoint {
   timestamp: string;
+  cpu_usage?: number;
+  ram_usage?: number;
+  swap_usage?: number;
+  disk_usage?: number;
   rx_bytes: number;
   tx_bytes: number;
   online_clients: number;
   tcp_connections?: number;
   udp_connections?: number;
+}
+
+export interface XrayCoreStats {
+  running: boolean;
+  version?: string;
+  uptime_sec: number;
+  goroutines: number;
+  alloc_bytes: number;
+  total_alloc_bytes: number;
+  sys_bytes: number;
+  num_gc: number;
+  live_objects: number;
+}
+
+export interface XrayTrafficCounter {
+  tag: string;
+  protocol?: string;
+  port?: number;
+  uplink_bytes: number;
+  downlink_bytes: number;
+  tx_rate: number;
+  rx_rate: number;
+}
+
+export interface XrayMetricsSnapshot {
+  node_id: number;
+  node_name?: string;
+  source?: string;
+  core: XrayCoreStats;
+  inbounds: XrayTrafficCounter[];
+  outbounds: XrayTrafficCounter[];
+  collected_at: string;
+}
+
+export interface NodeXrayConfigResponse {
+  node_id: number;
+  node_name: string;
+  xray_running: boolean;
+  xray_version?: string;
+  redacted: boolean;
+  source: string;
+  config_json: string;
 }
 
 export interface TopTrafficClient {
@@ -153,6 +229,9 @@ export interface DashboardInfo {
   db_engine?: string;
   xray_version?: string;
   panel_uptime_sec: number;
+  panel_ram_bytes?: number;
+  panel_goroutines?: number;
+  window?: TelemetryWindow | string;
   auto_update_agents: boolean;
   total_users: number;
   online_users: number;
@@ -205,6 +284,15 @@ export type InboundProtocol =
   | 'ikev2'
   | 'openvpn';
 
+export interface InboundClientStats {
+  total: number;
+  active: number;
+  depleted: number;
+  expired: number;
+  disabled: number;
+  online: number;
+}
+
 export interface Inbound {
   id: number;
   node_id: number;
@@ -215,14 +303,18 @@ export interface Inbound {
   protocol: InboundProtocol;
   engine: 'kernel_wg' | 'xray' | 'mtproto' | 'classic_vpn';
   listen_port: number;
+  sub_order?: number;
   settings_json: string;
   accept_proxy_protocol?: boolean;
   total_bytes?: number;
   used_bytes?: number;
+  rx_rate?: number;
+  tx_rate?: number;
   expiry_time?: number;
   traffic_reset?: 'never' | 'daily' | 'weekly' | 'monthly' | string;
   last_reset_at?: number;
   client_count: number;
+  client_stats?: InboundClientStats;
   enabled: boolean;
   created_at: string;
 }

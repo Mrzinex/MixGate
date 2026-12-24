@@ -1,19 +1,24 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"mixgate/internal/agenthub"
 	"mixgate/internal/crypto"
 	"mixgate/internal/database"
 	"mixgate/internal/middleware"
 	"mixgate/internal/models"
+	"mixgate/internal/nodeagent/xray"
 	"mixgate/internal/pki"
 	"mixgate/internal/version"
 )
@@ -418,13 +423,27 @@ func (s *Server) handleDashboardInfo(w http.ResponseWriter, r *http.Request) {
 			uptimeSec = 1
 		}
 	}
+	var memStats runtime.MemStats
+	runtime.ReadMemStats(&memStats)
+	panelRAMBytes := int64(memStats.Alloc)
+	panelGoroutines := runtime.NumGoroutine()
+
 	autoUpdate := !strings.EqualFold(s.store.GetSettingOrDefault(r.Context(), "auto_update_agents", "true"), "false")
+
+	normWindow, windowDur, windowBucketSec := agenthub.NormalizeTelemetryWindow(r.URL.Query().Get("window"))
 
 	tcpConns, udpConns := 0, 0
 	liveMetrics := []models.TrafficPoint{}
-	if s.hub != nil && admin.Role == models.RoleSuperAdmin {
-		tcpConns, udpConns = s.hub.ClusterConnections()
-		liveMetrics = s.hub.MetricsTimeline(30)
+	if admin.Role == models.RoleSuperAdmin {
+		if s.hub != nil {
+			tcpConns, udpConns = s.hub.ClusterConnections()
+			liveMetrics = s.hub.MetricsTimelineWindow(r.Context(), normWindow)
+		} else {
+			sinceUnix := time.Now().UTC().Add(-windowDur).Unix()
+			if snaps, sErr := s.store.ListTelemetrySnapshotsWindow(r.Context(), sinceUnix, windowBucketSec); sErr == nil {
+				liveMetrics = snaps
+			}
+		}
 	}
 	if len(liveMetrics) == 0 && len(timeline) > 0 && admin.Role == models.RoleSuperAdmin {
 		liveMetrics = timeline
@@ -443,6 +462,9 @@ func (s *Server) handleDashboardInfo(w http.ResponseWriter, r *http.Request) {
 		DBEngine:         s.store.Engine(),
 		XrayVersion:      s.detectActiveXrayVersion(r.Context()),
 		PanelUptimeSec:   uptimeSec,
+		PanelRAMBytes:    panelRAMBytes,
+		PanelGoroutines:  panelGoroutines,
+		Window:           normWindow,
 		AutoUpdateAgents: autoUpdate,
 		TotalUsers:       totalUsers,
 		OnlineUsers:      onlineUsers,
@@ -458,6 +480,305 @@ func (s *Server) handleDashboardInfo(w http.ResponseWriter, r *http.Request) {
 		TopClients:       topClients,
 		TrafficTimeline:  timeline,
 		LiveMetrics:      liveMetrics,
+	})
+}
+
+func (s *Server) buildNodeSyncStateFallback(ctx context.Context, nodeID int64) (*agenthub.SyncStatePayload, error) {
+	if s.hub != nil {
+		return s.hub.BuildSyncState(ctx, nodeID)
+	}
+	now := time.Now().UTC()
+	inbounds, err := s.store.ListInbounds(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	syncInbounds := make([]agenthub.SyncInbound, 0, len(inbounds))
+	for _, inb := range inbounds {
+		if !inb.Enabled {
+			continue
+		}
+		var syncClients []agenthub.SyncClient
+		if inb.QuotaActive(now) {
+			clients, cErr := s.store.ListActiveClientsByInbound(ctx, inb.ID)
+			if cErr == nil {
+				syncClients = make([]agenthub.SyncClient, 0, len(clients))
+				for _, cl := range clients {
+					cfgRaw := json.RawMessage(cl.ConfigJSON)
+					if len(cfgRaw) == 0 {
+						cfgRaw = json.RawMessage("{}")
+					}
+					syncClients = append(syncClients, agenthub.SyncClient{
+						ClientID:    cl.ID,
+						AdminID:     cl.AdminID,
+						EmailOrName: cl.EmailOrName,
+						Enabled:     cl.Enabled,
+						MaxDevices:  cl.MaxDevices,
+						Config:      cfgRaw,
+					})
+				}
+			}
+		}
+		settingsRaw := json.RawMessage(inb.SettingsJSON)
+		if len(settingsRaw) == 0 {
+			settingsRaw = json.RawMessage("{}")
+		}
+		syncInbounds = append(syncInbounds, agenthub.SyncInbound{
+			InboundID:           inb.ID,
+			Tag:                 inb.Tag,
+			Protocol:            inb.Protocol,
+			Engine:              inb.Engine,
+			ListenPort:          inb.ListenPort,
+			AcceptProxyProtocol: inb.AcceptProxyProtocol,
+			Enabled:             inb.Enabled,
+			Settings:            settingsRaw,
+			Clients:             syncClients,
+		})
+	}
+	outbounds, _ := s.store.ListOutbounds(ctx, nodeID, "")
+	syncOutbounds := make([]agenthub.SyncOutbound, 0, len(outbounds))
+	for _, ob := range outbounds {
+		if !ob.Enabled {
+			continue
+		}
+		settingsRaw := json.RawMessage(ob.SettingsJSON)
+		if len(settingsRaw) == 0 {
+			settingsRaw = json.RawMessage("{}")
+		}
+		syncOutbounds = append(syncOutbounds, agenthub.SyncOutbound{
+			OutboundID: ob.ID,
+			Tag:        ob.Tag,
+			Protocol:   ob.Protocol,
+			Enabled:    ob.Enabled,
+			Settings:   settingsRaw,
+		})
+	}
+	rules, _ := s.store.ListRoutingRules(ctx, nodeID, 0)
+	syncRules := make([]agenthub.SyncRoutingRule, 0, len(rules))
+	for _, r := range rules {
+		if !r.Enabled {
+			continue
+		}
+		syncRules = append(syncRules, agenthub.SyncRoutingRule{
+			RuleID:          r.ID,
+			InboundID:       r.InboundID,
+			InboundTag:      r.InboundTag,
+			InboundEngine:   r.InboundEngine,
+			OutboundID:      r.OutboundID,
+			UseWARP:         r.UseWARP,
+			WARPOutboundID:  r.WARPOutboundID,
+			WARPMode:        r.WARPMode,
+			WARPDomains:     r.WARPDomains,
+			IPBlacklist:     r.IPBlacklist,
+			IPWhitelist:     r.IPWhitelist,
+			WhitelistMode:   r.WhitelistMode,
+			BlockPrivateIPs: r.BlockPrivateIPs,
+			Enabled:         r.Enabled,
+		})
+	}
+	antiBan := &agenthub.AntiBanPolicy{
+		BlockPrivate:    !strings.EqualFold(s.store.GetSettingOrDefault(ctx, "antiban_block_private", "true"), "false"),
+		BlockBitTorrent: !strings.EqualFold(s.store.GetSettingOrDefault(ctx, "antiban_block_bittorrent", "true"), "false"),
+		BlockAbusePorts: !strings.EqualFold(s.store.GetSettingOrDefault(ctx, "antiban_block_abuse_ports", "true"), "false"),
+	}
+	return &agenthub.SyncStatePayload{
+		NodeID:       nodeID,
+		Version:      now.UnixNano(),
+		AntiBan:      antiBan,
+		Inbounds:     syncInbounds,
+		Outbounds:    syncOutbounds,
+		RoutingRules: syncRules,
+	}, nil
+}
+
+func (s *Server) handleGetNodeXrayConfig(w http.ResponseWriter, r *http.Request) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid node id")
+		return
+	}
+	if !canAccessNode(admin, id) {
+		writeError(w, http.StatusForbidden, "node is outside your allowed scope")
+		return
+	}
+	node, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "node not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load node")
+		return
+	}
+	if node.NodeRole == models.NodeRoleMixel {
+		writeError(w, http.StatusBadRequest, "iran relay nodes do not run Xray")
+		return
+	}
+
+	var rawConfig []byte
+	source := "rendered"
+	xrayRunning := node.EngineStatus.XrayRunning
+	xrayVersion := node.EngineStatus.XrayVersion
+
+	if s.hub != nil && s.hub.IsNodeConnected(id) {
+		if resp, qErr := s.hub.QueryXrayConfigOnNode(r.Context(), id); qErr == nil && strings.TrimSpace(resp.ConfigJSON) != "" {
+			rawConfig = []byte(resp.ConfigJSON)
+			source = "agent"
+			xrayRunning = resp.XrayRunning
+			if resp.XrayVersion != "" {
+				xrayVersion = resp.XrayVersion
+			}
+		}
+	}
+
+	if len(rawConfig) == 0 {
+		state, sErr := s.buildNodeSyncStateFallback(r.Context(), id)
+		if sErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to build node state")
+			return
+		}
+		rendered, _, bErr := xray.BuildFullConfigWithPolicy(state.Inbounds, state.Outbounds, state.RoutingRules, 10085, state.AntiBan)
+		if bErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to render xray config")
+			return
+		}
+		rawConfig = rendered
+	}
+
+	sanitized, err := xray.RedactConfigJSON(rawConfig)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to sanitize xray config")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"node_id":      node.ID,
+		"node_name":    node.Name,
+		"xray_running": xrayRunning,
+		"xray_version": xrayVersion,
+		"redacted":     true,
+		"source":       source,
+		"config_json":  string(sanitized),
+	})
+}
+
+func (s *Server) handleGetNodeXrayMetrics(w http.ResponseWriter, r *http.Request) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid node id")
+		return
+	}
+	if !canAccessNode(admin, id) {
+		writeError(w, http.StatusForbidden, "node is outside your allowed scope")
+		return
+	}
+	node, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "node not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load node")
+		return
+	}
+	if node.NodeRole == models.NodeRoleMixel {
+		writeError(w, http.StatusBadRequest, "iran relay nodes do not run Xray")
+		return
+	}
+
+	dbInbounds, _ := s.store.ListInbounds(r.Context(), id)
+	if s.hub != nil {
+		s.hub.EnrichInboundsWithLiveMetrics(dbInbounds)
+	}
+	inbByTag := make(map[string]models.Inbound, len(dbInbounds))
+	for _, inb := range dbInbounds {
+		inbByTag[inb.Tag] = inb
+	}
+
+	if s.hub != nil {
+		if snap, qErr := s.hub.QueryXrayMetricsOnNode(r.Context(), id); qErr == nil {
+			snap.NodeID = node.ID
+			snap.NodeName = node.Name
+			seenTags := make(map[string]bool, len(snap.Inbounds))
+			for i := range snap.Inbounds {
+				seenTags[snap.Inbounds[i].Tag] = true
+				if meta, exists := inbByTag[snap.Inbounds[i].Tag]; exists {
+					if snap.Inbounds[i].Protocol == "" {
+						snap.Inbounds[i].Protocol = meta.Protocol
+					}
+					if snap.Inbounds[i].Port == 0 {
+						snap.Inbounds[i].Port = meta.ListenPort
+					}
+				}
+			}
+			for _, inb := range dbInbounds {
+				if inb.Engine == "xray" && inb.Enabled && !seenTags[inb.Tag] {
+					snap.Inbounds = append(snap.Inbounds, models.XrayTrafficCounter{
+						Tag:           inb.Tag,
+						Protocol:      inb.Protocol,
+						Port:          inb.ListenPort,
+						DownlinkBytes: inb.UsedBytes,
+						RxRate:        inb.RxRate,
+						TxRate:        inb.TxRate,
+					})
+				}
+			}
+			writeJSON(w, http.StatusOK, snap)
+			return
+		}
+	}
+
+	fallbackInbounds := make([]models.XrayTrafficCounter, 0, len(dbInbounds))
+	for _, inb := range dbInbounds {
+		if inb.Engine != "xray" {
+			continue
+		}
+		fallbackInbounds = append(fallbackInbounds, models.XrayTrafficCounter{
+			Tag:           inb.Tag,
+			Protocol:      inb.Protocol,
+			Port:          inb.ListenPort,
+			UplinkBytes:   0,
+			DownlinkBytes: inb.UsedBytes,
+			TxRate:        inb.TxRate,
+			RxRate:        inb.RxRate,
+		})
+	}
+
+	dbOutbounds, _ := s.store.ListOutbounds(r.Context(), id, "")
+	fallbackOutbounds := []models.XrayTrafficCounter{
+		{Tag: "direct", Protocol: "freedom"},
+		{Tag: "block", Protocol: "blackhole"},
+	}
+	for _, ob := range dbOutbounds {
+		if ob.Enabled {
+			fallbackOutbounds = append(fallbackOutbounds, models.XrayTrafficCounter{
+				Tag:      ob.Tag,
+				Protocol: ob.Protocol,
+			})
+		}
+	}
+
+	writeJSON(w, http.StatusOK, models.XrayMetricsSnapshot{
+		NodeID:   node.ID,
+		NodeName: node.Name,
+		Source:   "summary",
+		Core: models.XrayCoreStats{
+			Running:   node.EngineStatus.XrayRunning,
+			Version:   node.EngineStatus.XrayVersion,
+			UptimeSec: node.EngineStatus.XrayUptimeSec,
+		},
+		Inbounds:    fallbackInbounds,
+		Outbounds:   fallbackOutbounds,
+		CollectedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 }
 

@@ -154,7 +154,7 @@ func BuildOpenAPISpec() map[string]any {
 			{"name": "Hosts", "description": "Managed CDN/SNI/Tunnel subscription host entries per inbound"},
 			{"name": "Clients & Groups", "description": "Multi-inbound clients, client groups, smart search, bulk actions, and exports"},
 			{"name": "Outbounds & Routing", "description": "WARP, WireGuard, VLESS/VMess outbounds and per-inbound routing/PBR rules"},
-			{"name": "Migration", "description": "Preview and import databases from 3x-ui, PasarGuard, Marzban, and Hiddify"},
+			{"name": "Migration", "description": "Preview and import external panel database exports into MixGate"},
 			{"name": "Backups & Telegram", "description": "Encrypted backup export/restore and scheduled nightly Telegram backups"},
 			{"name": "Public Bot API v1", "description": "Scoped REST API for sales bots, billing integrations, and automation"},
 			{"name": "Webhooks", "description": "HMAC-SHA256 signed outgoing event notifications"},
@@ -224,9 +224,42 @@ func BuildOpenAPISpec() map[string]any {
 			"/api/dashboard/info": map[string]any{
 				"get": map[string]any{
 					"tags":        []string{"Dashboard & System"},
-					"summary":     "Get cluster health, nodes, tunnels, and traffic timeline",
+					"summary":     "Get cluster health, hardware telemetry, nodes, tunnels, and time-range history",
 					"operationId": "dashboardInfo",
-					"responses":   withStd(map[string]any{"200": okJSON("Dashboard snapshot", map[string]any{"$ref": "#/components/schemas/DashboardInfo"})}),
+					"parameters": []map[string]any{
+						{
+							"name":        "window",
+							"in":          "query",
+							"required":    false,
+							"description": "Telemetry chart window (2m, 10m, 30m, 1h, 24h)",
+							"schema":      map[string]any{"type": "string", "enum": []string{"2m", "10m", "30m", "1h", "24h"}, "default": "10m"},
+						},
+					},
+					"responses": withStd(map[string]any{"200": okJSON("Dashboard snapshot", map[string]any{"$ref": "#/components/schemas/DashboardInfo"})}),
+				},
+			},
+			"/api/settings": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Dashboard & System"},
+					"summary":     "Get panel domains, subscription branding, stealth alias, and anti-ban policy settings",
+					"operationId": "getSettings",
+					"responses":   withStd(map[string]any{"200": okJSON("Panel settings", objSchema(map[string]any{"settings": map[string]any{"type": "object"}}))}),
+				},
+				"put": map[string]any{
+					"tags":        []string{"Dashboard & System"},
+					"summary":     "Update panel settings and push policy updates to connected nodes",
+					"operationId": "updateSettings",
+					"requestBody": jsonBody(objSchema(map[string]any{"panel_domain": map[string]any{"type": "string"}, "sub_domain": map[string]any{"type": "string"}, "panel_port": map[string]any{"type": "integer"}, "sub_port": map[string]any{"type": "integer"}, "global_dns": map[string]any{"type": "string"}, "panel_enabled": map[string]any{"type": "boolean"}})),
+					"responses":   withStd(map[string]any{"200": okJSON("Updated settings", objSchema(map[string]any{"settings": map[string]any{"type": "object"}}))}),
+				},
+			},
+			"/api/settings/panel-path": map[string]any{
+				"patch": map[string]any{
+					"tags":        []string{"Dashboard & System"},
+					"summary":     "Update the secret custom panel URL path for the super admin",
+					"operationId": "updatePanelPath",
+					"requestBody": jsonBody(objSchema(map[string]any{"panel_path": map[string]any{"type": "string", "example": "/mg-admin"}}, "panel_path")),
+					"responses":   withStd(map[string]any{"200": okJSON("Updated panel path", objSchema(map[string]any{"panel_path": map[string]any{"type": "string"}}))}),
 				},
 			},
 			"/api/system/releases": map[string]any{
@@ -299,6 +332,24 @@ func BuildOpenAPISpec() map[string]any {
 					"parameters":  []map[string]any{idParam},
 					"requestBody": jsonBody(objSchema(map[string]any{"version": map[string]any{"type": "string", "example": "latest"}}, "version")),
 					"responses":   withStd(map[string]any{"200": okJSON("Xray version switch dispatched", objSchema(map[string]any{"status": map[string]any{"type": "string"}}))}),
+				},
+			},
+			"/api/nodes/{id}/xray-config": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Nodes & Relays"},
+					"summary":     "Fetch active rendered Xray JSON configuration for a node with private keys and passwords redacted",
+					"operationId": "getNodeXrayConfig",
+					"parameters":  []map[string]any{idParam},
+					"responses":   withStd(map[string]any{"200": okJSON("Sanitized Xray JSON config", objSchema(map[string]any{"node_id": map[string]any{"type": "integer"}, "node_name": map[string]any{"type": "string"}, "xray_running": map[string]any{"type": "boolean"}, "xray_version": map[string]any{"type": "string"}, "redacted": map[string]any{"type": "boolean"}, "config_json": map[string]any{"type": "string"}}))}),
+				},
+			},
+			"/api/nodes/{id}/xray-metrics": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Nodes & Relays"},
+					"summary":     "Fetch live Xray per-inbound, per-outbound traffic counters and core runtime stats from a node",
+					"operationId": "getNodeXrayMetrics",
+					"parameters":  []map[string]any{idParam},
+					"responses":   withStd(map[string]any{"200": okJSON("Xray engine metrics", map[string]any{"$ref": "#/components/schemas/XrayMetricsSnapshot"})}),
 				},
 			},
 			"/api/nodes/{id}/engines/install": map[string]any{
@@ -402,7 +453,7 @@ func BuildOpenAPISpec() map[string]any {
 					"summary":     "Update inbound and atomically cascade changes to clients, hosts, tunnels, node_mix, and mixel",
 					"operationId": "updateInbound",
 					"parameters":  []map[string]any{idParam},
-					"requestBody": jsonBody(objSchema(map[string]any{"tag": map[string]any{"type": "string"}, "listen_port": map[string]any{"type": "integer"}, "settings": map[string]any{"type": "object"}, "enabled": map[string]any{"type": "boolean"}})),
+					"requestBody": jsonBody(objSchema(map[string]any{"tag": map[string]any{"type": "string"}, "listen_port": map[string]any{"type": "integer"}, "sub_order": map[string]any{"type": "integer"}, "settings": map[string]any{"type": "object"}, "enabled": map[string]any{"type": "boolean"}})),
 					"responses":   withStd(map[string]any{"200": okJSON("Updated inbound", objSchema(map[string]any{"inbound": map[string]any{"$ref": "#/components/schemas/InboundSummary"}}))}),
 				},
 				"delete": map[string]any{
@@ -411,6 +462,36 @@ func BuildOpenAPISpec() map[string]any {
 					"operationId": "deleteInbound",
 					"parameters":  []map[string]any{idParam},
 					"responses":   withStd(map[string]any{"200": okJSON("Deleted", objSchema(map[string]any{"status": map[string]any{"type": "string"}}))}),
+				},
+			},
+			"/api/inbounds/{id}/clone": map[string]any{
+				"post": map[string]any{
+					"tags":        []string{"Inbounds & Auto-Config"},
+					"summary":     "Clone an existing inbound onto an available listen port on the same node",
+					"operationId": "cloneInbound",
+					"parameters":  []map[string]any{idParam},
+					"responses":   withStd(map[string]any{"201": okJSON("Cloned inbound", objSchema(map[string]any{"inbound": map[string]any{"$ref": "#/components/schemas/InboundSummary"}}))}),
+				},
+			},
+			"/api/inbounds/bulk": map[string]any{
+				"post": map[string]any{
+					"tags":        []string{"Inbounds & Auto-Config"},
+					"summary":     "Bulk enable, disable, or reset traffic across filtered inbounds",
+					"operationId": "bulkInboundAction",
+					"requestBody": jsonBody(objSchema(map[string]any{"action": map[string]any{"type": "string", "enum": []string{"enable", "disable", "reset_traffic"}}, "inbound_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}}, "action")),
+					"responses":   withStd(map[string]any{"200": okJSON("Bulk action report", objSchema(map[string]any{"action": map[string]any{"type": "string"}, "affected": map[string]any{"type": "integer"}}))}),
+				},
+			},
+			"/api/inbounds/export-links": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Inbounds & Auto-Config"},
+					"summary":     "Export all active client share URIs across filtered inbounds ordered by sub_order",
+					"operationId": "exportInboundLinks",
+					"parameters": []map[string]any{
+						{"name": "node_id", "in": "query", "schema": map[string]any{"type": "integer"}},
+						{"name": "inbound_ids", "in": "query", "schema": map[string]any{"type": "string"}},
+					},
+					"responses": withStd(map[string]any{"200": okJSON("Exported share URIs", objSchema(map[string]any{"links": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}, "count": map[string]any{"type": "integer"}}))}),
 				},
 			},
 			"/api/inbounds/probe-reality": map[string]any{
@@ -562,7 +643,7 @@ func BuildOpenAPISpec() map[string]any {
 			"/api/migration/preview": map[string]any{
 				"post": map[string]any{
 					"tags":        []string{"Migration"},
-					"summary":     "Upload and inspect a 3x-ui, PasarGuard, Marzban, or Hiddify export before importing",
+					"summary":     "Upload and inspect an external panel database export before importing",
 					"operationId": "migrationPreview",
 					"responses":   withStd(map[string]any{"200": okJSON("Preview summary", objSchema(map[string]any{"preview_id": map[string]any{"type": "string"}, "stats": map[string]any{"type": "object"}}))}),
 				},
@@ -574,6 +655,14 @@ func BuildOpenAPISpec() map[string]any {
 					"operationId": "migrationExecute",
 					"requestBody": jsonBody(objSchema(map[string]any{"preview_id": map[string]any{"type": "string"}, "target_node_id": map[string]any{"type": "integer"}, "conflict_policy": map[string]any{"type": "string", "enum": []string{"skip", "merge", "overwrite"}}}, "preview_id", "target_node_id")),
 					"responses":   withStd(map[string]any{"200": okJSON("Migration report", objSchema(map[string]any{"report": map[string]any{"type": "object"}}))}),
+				},
+			},
+			"/api/settings/backup": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Backups & Telegram"},
+					"summary":     "Get backup encryption status and scheduled backup metadata",
+					"operationId": "getBackupInfo",
+					"responses":   withStd(map[string]any{"200": okJSON("Backup metadata", objSchema(map[string]any{"has_passphrase": map[string]any{"type": "boolean"}}))}),
 				},
 			},
 			"/api/settings/backup/download": map[string]any{
@@ -598,6 +687,29 @@ func BuildOpenAPISpec() map[string]any {
 					"summary":     "Immediately generate and send an encrypted backup bundle to Telegram admins",
 					"operationId": "telegramBackupNow",
 					"responses":   withStd(map[string]any{"200": okJSON("Backup sent", objSchema(map[string]any{"status": map[string]any{"type": "string"}}))}),
+				},
+			},
+			"/api/bot/status": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Public Bot API v1"},
+					"summary":     "Get integrated sales bot process status, runtime PID, and health",
+					"operationId": "getBotLauncherStatus",
+					"responses":   withStd(map[string]any{"200": okJSON("Bot status", objSchema(map[string]any{"installed": map[string]any{"type": "boolean"}, "running": map[string]any{"type": "boolean"}}))}),
+				},
+			},
+			"/api/api-keys": map[string]any{
+				"get": map[string]any{
+					"tags":        []string{"Public Bot API v1"},
+					"summary":     "List scoped Bot API keys and rate limits",
+					"operationId": "listBotApiKeys",
+					"responses":   withStd(map[string]any{"200": okJSON("API keys", objSchema(map[string]any{"keys": map[string]any{"type": "array"}}))}),
+				},
+				"post": map[string]any{
+					"tags":        []string{"Public Bot API v1"},
+					"summary":     "Create a new scoped Bot API key (mgapi_...)",
+					"operationId": "createBotApiKey",
+					"requestBody": jsonBody(objSchema(map[string]any{"name": map[string]any{"type": "string"}, "scopes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}, "rate_limit_rpm": map[string]any{"type": "integer"}}, "name")),
+					"responses":   withStd(map[string]any{"201": okJSON("Created API key", objSchema(map[string]any{"raw_key": map[string]any{"type": "string"}}))}),
 				},
 			},
 			"/api/v1/info": map[string]any{
@@ -887,6 +999,10 @@ func BuildOpenAPISpec() map[string]any {
 				"DashboardInfo": objSchema(map[string]any{
 					"master_version":      map[string]any{"type": "string", "example": "v" + config.Version},
 					"db_engine":           map[string]any{"type": "string", "enum": []string{"sqlite", "postgres"}},
+					"panel_uptime_sec":    map[string]any{"type": "integer", "format": "int64"},
+					"panel_ram_bytes":     map[string]any{"type": "integer", "format": "int64"},
+					"panel_goroutines":    map[string]any{"type": "integer"},
+					"window":              map[string]any{"type": "string", "enum": []string{"2m", "10m", "30m", "1h", "24h"}},
 					"total_users":         map[string]any{"type": "integer"},
 					"online_users":        map[string]any{"type": "integer"},
 					"total_traffic_bytes": map[string]any{"type": "integer", "format": "int64"},
@@ -896,15 +1012,36 @@ func BuildOpenAPISpec() map[string]any {
 					"tunnels":             map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Tunnel"}},
 				}),
 				"NodeServer": objSchema(map[string]any{
-					"id":            map[string]any{"type": "integer", "format": "int64"},
-					"name":          map[string]any{"type": "string"},
-					"host":          map[string]any{"type": "string"},
-					"node_role":     map[string]any{"type": "string", "enum": []string{"node_mix", "mixel"}},
-					"agent_version": map[string]any{"type": "string"},
-					"status":        map[string]any{"type": "string", "enum": []string{"online", "offline"}},
-					"cpu_usage":     map[string]any{"type": "number"},
-					"ram_usage":     map[string]any{"type": "number"},
-					"engine_status": map[string]any{"type": "object"},
+					"id":               map[string]any{"type": "integer", "format": "int64"},
+					"name":             map[string]any{"type": "string"},
+					"host":             map[string]any{"type": "string"},
+					"node_role":        map[string]any{"type": "string", "enum": []string{"node_mix", "mixel"}},
+					"agent_version":    map[string]any{"type": "string"},
+					"status":           map[string]any{"type": "string", "enum": []string{"online", "offline"}},
+					"cpu_usage":        map[string]any{"type": "number"},
+					"cpu_cores":        map[string]any{"type": "integer"},
+					"cpu_threads":      map[string]any{"type": "integer"},
+					"cpu_ghz":          map[string]any{"type": "number"},
+					"ram_usage":        map[string]any{"type": "number"},
+					"ram_used_bytes":   map[string]any{"type": "integer", "format": "int64"},
+					"ram_total_bytes":  map[string]any{"type": "integer", "format": "int64"},
+					"swap_used_bytes":  map[string]any{"type": "integer", "format": "int64"},
+					"swap_total_bytes": map[string]any{"type": "integer", "format": "int64"},
+					"swap_percent":     map[string]any{"type": "number"},
+					"disk_used_bytes":  map[string]any{"type": "integer", "format": "int64"},
+					"disk_total_bytes": map[string]any{"type": "integer", "format": "int64"},
+					"disk_free_bytes":  map[string]any{"type": "integer", "format": "int64"},
+					"os_uptime_sec":    map[string]any{"type": "integer", "format": "int64"},
+					"xray_uptime_sec":  map[string]any{"type": "integer", "format": "int64"},
+					"engine_status":    map[string]any{"type": "object"},
+				}),
+				"XrayMetricsSnapshot": objSchema(map[string]any{
+					"node_id":      map[string]any{"type": "integer", "format": "int64"},
+					"node_name":    map[string]any{"type": "string"},
+					"core":         map[string]any{"type": "object"},
+					"inbounds":     map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+					"outbounds":    map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+					"collected_at": map[string]any{"type": "string", "format": "date-time"},
 				}),
 				"ClusterInfoResponse": objSchema(map[string]any{
 					"version":             map[string]any{"type": "string", "example": config.Version},
@@ -927,13 +1064,18 @@ func BuildOpenAPISpec() map[string]any {
 				"InboundSummary": objSchema(map[string]any{
 					"id":             map[string]any{"type": "integer", "format": "int64"},
 					"tag":            map[string]any{"type": "string"},
+					"remark":         map[string]any{"type": "string"},
 					"protocol":       map[string]any{"type": "string"},
 					"engine":         map[string]any{"type": "string"},
 					"node_id":        map[string]any{"type": "integer", "format": "int64"},
 					"node_name":      map[string]any{"type": "string"},
 					"listen_port":    map[string]any{"type": "integer"},
+					"sub_order":      map[string]any{"type": "integer"},
+					"rx_rate":        map[string]any{"type": "integer", "format": "int64"},
+					"tx_rate":        map[string]any{"type": "integer", "format": "int64"},
 					"enabled":        map[string]any{"type": "boolean"},
 					"client_count":   map[string]any{"type": "integer"},
+					"client_stats":   map[string]any{"type": "object"},
 					"active_clients": map[string]any{"type": "integer"},
 				}, "id", "tag", "protocol", "node_id", "listen_port", "enabled"),
 				"Client": objSchema(map[string]any{

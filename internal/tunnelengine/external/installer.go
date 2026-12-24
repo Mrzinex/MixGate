@@ -38,6 +38,11 @@ var (
 		"objects.githubusercontent.com":        true,
 		"release-assets.githubusercontent.com": true,
 	}
+	RatholeV050SHA256 = map[string]string{
+		"rathole-x86_64-unknown-linux-gnu.zip":       "3e7d0d0f365120cd3cd351d147d1a12ee960c8068b464d4dd533a3821873b80e",
+		"rathole-aarch64-unknown-linux-musl.zip":     "fa4a6fc63d86f8f1faa7c103a845e4715ce79a048455c0eec897b27237576564",
+		"rathole-armv7-unknown-linux-musleabihf.zip": "e8662d80d2cc9acc5f8f4d8a1c1a5ff7717b2fa71919a405d0eed8b64c8c1d88",
+	}
 )
 
 type InstallOptions struct {
@@ -48,6 +53,7 @@ type InstallOptions struct {
 	GOARCH            string
 	AllowTestBaseURL  string
 	GitHubAPIBaseURL  string
+	ExpectedSHA256    string
 	StreamTimeout     time.Duration
 	StallTimeout      time.Duration
 	RetryBaseDelay    time.Duration
@@ -126,6 +132,17 @@ func RatholeAssetName(goarch string) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported architecture for rathole: %s", goarch)
 	}
+}
+
+func RatholeExpectedSHA256(dlURL, goarch string) string {
+	if !strings.Contains(dlURL, "/v"+DefaultRatholeVersion+"/") {
+		return ""
+	}
+	asset, err := RatholeAssetName(goarch)
+	if err != nil {
+		return ""
+	}
+	return RatholeV050SHA256[asset]
 }
 
 func GOSTAssetName(ver, goarch string) (string, error) {
@@ -523,10 +540,19 @@ func InstallEngine(ctx context.Context, enginesDir, engine, targetVer string, op
 		if dlRes != nil {
 			if hdrSHA := strings.TrimSpace(dlRes.Headers.Get("X-Artifact-SHA256")); hdrSHA != "" {
 				if cleanSHA, vErr := selfupdate.ValidateSHA256(hdrSHA); vErr == nil && dlRes.SHA256Hex != cleanSHA {
+					gotSHA := dlRes.SHA256Hex
 					_ = os.Remove(dlRes.TempPath)
 					dlRes = nil
-					masterErr = fmt.Errorf("master relay sha256 mismatch: expected %s got %s", cleanSHA, dlRes.SHA256Hex)
+					masterErr = fmt.Errorf("master relay sha256 mismatch: expected %s got %s", cleanSHA, gotSHA)
 				}
+			}
+		}
+		if dlRes != nil && opts != nil && strings.TrimSpace(opts.ExpectedSHA256) != "" {
+			if cleanSHA, vErr := selfupdate.ValidateSHA256(opts.ExpectedSHA256); vErr == nil && dlRes.SHA256Hex != cleanSHA {
+				gotSHA := dlRes.SHA256Hex
+				_ = os.Remove(dlRes.TempPath)
+				dlRes = nil
+				masterErr = fmt.Errorf("master relay sha256 mismatch: expected %s got %s", cleanSHA, gotSHA)
 			}
 		}
 	}
@@ -540,12 +566,19 @@ func InstallEngine(ctx context.Context, enginesDir, engine, targetVer string, op
 		if err := ValidateTrustedURL(dlURL, allowTest); err != nil {
 			return models.TunnelEngineInfo{Path: targetPath, Error: err.Error()}, err
 		}
+		expectedSHA := ""
+		if opts != nil && strings.TrimSpace(opts.ExpectedSHA256) != "" {
+			expectedSHA = strings.TrimSpace(opts.ExpectedSHA256)
+		} else if eng == "rathole" && allowTest == "" {
+			expectedSHA = RatholeExpectedSHA256(dlURL, goarch)
+		}
 		var directErr error
 		dlRes, directErr = selfupdate.DownloadToTempFileWithRetry(ctx, selfupdate.DownloadOptions{
 			URL:            dlURL,
 			Client:         client,
 			TempPattern:    "mixgate-eng-*." + archiveType,
 			MaxBytes:       128 << 20,
+			ExpectedSHA256: expectedSHA,
 			UserAgent:      "MixGate/" + version.Version,
 			StreamTimeout:  streamTimeout,
 			StallTimeout:   stallTimeout,

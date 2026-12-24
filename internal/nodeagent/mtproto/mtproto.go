@@ -53,6 +53,37 @@ func GenerateBareSecret() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
+func IsValidHostname(host string) bool {
+	h := strings.TrimSpace(host)
+	if len(h) == 0 || len(h) > 253 {
+		return false
+	}
+	if strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") {
+		return false
+	}
+	labels := strings.Split(h, ".")
+	hasAlpha := false
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			switch {
+			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+				hasAlpha = true
+			case c >= '0' && c <= '9', c == '-':
+			default:
+				return false
+			}
+		}
+	}
+	return hasAlpha
+}
+
 func BuildFakeTLSSecret(bareSecret, domain string) (string, error) {
 	bare := strings.ToLower(strings.TrimSpace(bareSecret))
 	if len(bare) != 32 {
@@ -64,6 +95,9 @@ func BuildFakeTLSSecret(bareSecret, domain string) (string, error) {
 	d := strings.ToLower(strings.TrimSpace(domain))
 	if d == "" {
 		d = "cloudflare.com"
+	}
+	if !IsValidHostname(d) {
+		return "", fmt.Errorf("invalid MTProto Fake-TLS domain: %q", d)
 	}
 	full := "ee" + bare + hex.EncodeToString([]byte(d))
 	if _, err := mtglib.ParseSecret(full); err != nil {
@@ -86,27 +120,78 @@ func GenerateFakeTLSSecret(decoyDomain string) (string, error) {
 	return full, err
 }
 
-func ExtractBareSecret(fullSecret string) string {
-	s := strings.ToLower(strings.TrimSpace(fullSecret))
-	if strings.HasPrefix(s, "ee") && len(s) >= 34 {
-		return s[2:34]
+func ParseSecretFormat(secret string) (kind string, bare string, domain string, err error) {
+	s := strings.ToLower(strings.TrimSpace(secret))
+	if s == "" {
+		return "", "", "", errors.New("invalid MTProto secret format: secret is empty")
 	}
 	if len(s) == 32 {
-		return s
+		if _, decErr := hex.DecodeString(s); decErr != nil {
+			return "", "", "", fmt.Errorf("invalid hex in MTProto secret: %w", decErr)
+		}
+		return "standard", s, "", nil
 	}
-	return ""
+	if len(s) == 34 && strings.HasPrefix(s, "dd") {
+		if _, decErr := hex.DecodeString(s); decErr != nil {
+			return "", "", "", fmt.Errorf("invalid hex in MTProto secret: %w", decErr)
+		}
+		return "dd", s[2:34], "", nil
+	}
+	if len(s) > 34 && len(s)%2 == 0 && strings.HasPrefix(s, "ee") {
+		if _, decErr := hex.DecodeString(s); decErr != nil {
+			return "", "", "", fmt.Errorf("invalid hex in MTProto secret: %w", decErr)
+		}
+		domainBytes, decErr := hex.DecodeString(s[34:])
+		if decErr != nil || !IsValidHostname(string(domainBytes)) {
+			return "", "", "", errors.New("invalid MTProto Fake-TLS secret format: invalid SNI domain")
+		}
+		if _, parseErr := mtglib.ParseSecret(s); parseErr != nil {
+			return "", "", "", fmt.Errorf("mtglib secret validation failed: %w", parseErr)
+		}
+		return "ee", s[2:34], string(domainBytes), nil
+	}
+	return "", "", "", errors.New("invalid MTProto secret format: expected 32-hex standard, dd+32-hex padded, or ee+32-hex+domain-hex Fake-TLS")
+}
+
+func ValidateSecret(secret string) error {
+	_, _, _, err := ParseSecretFormat(secret)
+	return err
+}
+
+func ExtractBareSecret(fullSecret string) string {
+	_, bare, _, err := ParseSecretFormat(fullSecret)
+	if err != nil {
+		return ""
+	}
+	return bare
+}
+
+func XrayUserSecret(secret string) (string, error) {
+	_, bare, _, err := ParseSecretFormat(secret)
+	if err != nil {
+		return "", err
+	}
+	return bare, nil
+}
+
+func NormalizeToFakeTLS(secret, fallbackDomain string) (string, error) {
+	kind, bare, _, err := ParseSecretFormat(secret)
+	if err != nil {
+		return "", err
+	}
+	if kind == "ee" {
+		return strings.ToLower(strings.TrimSpace(secret)), nil
+	}
+	return BuildFakeTLSSecret(bare, fallbackDomain)
 }
 
 func ValidateFakeTLSSecret(secret string) error {
-	s := strings.ToLower(strings.TrimSpace(secret))
-	if !strings.HasPrefix(s, "ee") || len(s) < 36 || len(s)%2 != 0 {
+	kind, _, _, err := ParseSecretFormat(secret)
+	if err != nil {
+		return err
+	}
+	if kind != "ee" {
 		return errors.New("invalid MTProto Fake-TLS secret format")
-	}
-	if _, err := hex.DecodeString(s); err != nil {
-		return fmt.Errorf("invalid hex in MTProto secret: %w", err)
-	}
-	if _, err := mtglib.ParseSecret(s); err != nil {
-		return fmt.Errorf("mtglib secret validation failed: %w", err)
 	}
 	return nil
 }
@@ -644,10 +729,13 @@ func resolveDecoyDomain(s InboundSettings) string {
 }
 
 func resolveFullSecret(s InboundSettings) string {
-	if strings.TrimSpace(s.Secret) != "" {
-		return strings.ToLower(strings.TrimSpace(s.Secret))
+	if raw := strings.TrimSpace(s.Secret); raw != "" {
+		if normalized, err := NormalizeToFakeTLS(raw, resolveDecoyDomain(s)); err == nil {
+			return normalized
+		}
+		return strings.ToLower(raw)
 	}
-	if s.BareSecret != "" {
+	if strings.TrimSpace(s.BareSecret) != "" {
 		if full, err := BuildFakeTLSSecret(s.BareSecret, resolveDecoyDomain(s)); err == nil {
 			return full
 		}

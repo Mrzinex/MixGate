@@ -5,23 +5,13 @@ package telemetry
 import (
 	"bufio"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
-
-type Snapshot struct {
-	CPUUsage       float64
-	RAMUsage       float64
-	DiskUsage      float64
-	NetRxRate      int64
-	NetTxRate      int64
-	UptimeSec      int64
-	TCPConnections int
-	UDPConnections int
-}
 
 type Collector struct {
 	mu           sync.Mutex
@@ -41,10 +31,25 @@ func (c *Collector) Sample() Snapshot {
 	defer c.mu.Unlock()
 
 	now := time.Now()
+	cores, threads, ghz := readCPUTopology()
+	ramUsed, ramTotal, ramPct, swapUsed, swapTotal, swapPct := readMemAndSwap()
+	diskUsed, diskTotal, diskFree, diskPct := readDiskStats("/")
+
 	snap := Snapshot{
 		CPUUsage:       c.readCPU(),
-		RAMUsage:       readRAM(),
-		DiskUsage:      readDisk("/"),
+		CPUCores:       cores,
+		CPUThreads:     threads,
+		CPUGHz:         ghz,
+		RAMUsage:       ramPct,
+		RAMUsedBytes:   ramUsed,
+		RAMTotalBytes:  ramTotal,
+		SwapUsage:      swapPct,
+		SwapUsedBytes:  swapUsed,
+		SwapTotalBytes: swapTotal,
+		DiskUsage:      diskPct,
+		DiskUsedBytes:  diskUsed,
+		DiskTotalBytes: diskTotal,
+		DiskFreeBytes:  diskFree,
 		UptimeSec:      readUptimeSec(),
 		TCPConnections: readProcNetTCPCount("/proc/net/tcp") + readProcNetTCPCount("/proc/net/tcp6"),
 		UDPConnections: readProcNetUDPCount("/proc/net/udp") + readProcNetUDPCount("/proc/net/udp6"),
@@ -69,32 +74,20 @@ func (c *Collector) Sample() Snapshot {
 }
 
 func (c *Collector) readCPU() float64 {
-	f, err := os.Open("/proc/stat")
+	raw, err := os.ReadFile("/proc/stat")
 	if err != nil {
 		return 0
 	}
-	defer f.Close()
-
-	scanner := bufio.NewScanner(f)
-	if !scanner.Scan() {
+	idle, total, ok := ParseCPUStat(string(raw))
+	if !ok {
 		return 0
-	}
-	fields := strings.Fields(scanner.Text())
-	if len(fields) < 5 || fields[0] != "cpu" {
-		return 0
-	}
-	var total, idle uint64
-	for i := 1; i < len(fields); i++ {
-		val, err := strconv.ParseUint(fields[i], 10, 64)
-		if err != nil {
-			continue
-		}
-		total += val
-		if i == 4 || i == 5 {
-			idle += val
-		}
 	}
 	if c.prevCPUTotal == 0 {
+		c.prevCPUTotal = total
+		c.prevCPUIdle = idle
+		return 0
+	}
+	if total < c.prevCPUTotal || idle < c.prevCPUIdle {
 		c.prevCPUTotal = total
 		c.prevCPUIdle = idle
 		return 0
@@ -103,53 +96,63 @@ func (c *Collector) readCPU() float64 {
 	deltaIdle := idle - c.prevCPUIdle
 	c.prevCPUTotal = total
 	c.prevCPUIdle = idle
-	if deltaTotal == 0 {
+	if deltaTotal == 0 || deltaIdle >= deltaTotal {
 		return 0
 	}
 	return float64(deltaTotal-deltaIdle) / float64(deltaTotal) * 100.0
 }
 
-func readRAM() float64 {
-	f, err := os.Open("/proc/meminfo")
+func readCPUTopology() (int, int, float64) {
+	raw, err := os.ReadFile("/proc/cpuinfo")
+	maxFreqRaw, _ := os.ReadFile("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
+	if len(maxFreqRaw) == 0 {
+		maxFreqRaw, _ = os.ReadFile("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+	}
 	if err != nil {
-		return 0
+		n := runtime.NumCPU()
+		return n, n, 0
 	}
-	defer f.Close()
-
-	var total, available uint64
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "MemTotal:") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				total, _ = strconv.ParseUint(fields[1], 10, 64)
-			}
-		} else if strings.HasPrefix(line, "MemAvailable:") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				available, _ = strconv.ParseUint(fields[1], 10, 64)
-			}
-		}
+	cores, threads, ghz := ParseCPUInfo(string(raw), string(maxFreqRaw))
+	if threads <= 0 {
+		threads = runtime.NumCPU()
 	}
-	if total == 0 {
-		return 0
+	if cores <= 0 {
+		cores = threads
 	}
-	used := total - available
-	return float64(used) / float64(total) * 100.0
+	return cores, threads, ghz
 }
 
-func readDisk(path string) float64 {
+func readMemAndSwap() (int64, int64, float64, int64, int64, float64) {
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, 0, 0, 0, 0, 0
+	}
+	return ParseMemInfo(string(raw))
+}
+
+func readDiskStats(path string) (used int64, total int64, free int64, pct float64) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {
-		return 0
+		return 0, 0, 0, 0
 	}
-	total := st.Blocks * uint64(st.Bsize)
-	free := st.Bavail * uint64(st.Bsize)
-	if total == 0 {
-		return 0
+	bsize := uint64(st.Bsize)
+	if st.Frsize > 0 {
+		bsize = uint64(st.Frsize)
 	}
-	return float64(total-free) / float64(total) * 100.0
+	totalU := st.Blocks * bsize
+	freeU := st.Bavail * bsize
+	if totalU == 0 {
+		return 0, 0, 0, 0
+	}
+	var usedU uint64
+	if totalU > freeU {
+		usedU = totalU - freeU
+	}
+	total = int64(totalU)
+	free = int64(freeU)
+	used = int64(usedU)
+	pct = float64(usedU) / float64(totalU) * 100.0
+	return used, total, free, pct
 }
 
 func readNetBytes() (uint64, uint64) {
@@ -193,15 +196,7 @@ func readUptimeSec() int64 {
 	if err != nil {
 		return 0
 	}
-	fields := strings.Fields(string(raw))
-	if len(fields) == 0 {
-		return 0
-	}
-	sec, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil || sec < 0 {
-		return 0
-	}
-	return int64(sec)
+	return ParseUptime(string(raw))
 }
 
 func readProcNetTCPCount(path string) int {

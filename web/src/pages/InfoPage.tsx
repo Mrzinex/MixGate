@@ -34,17 +34,19 @@ import {
   WifiHigh,
 } from '@phosphor-icons/react';
 import type { Icon } from '@phosphor-icons/react';
+import type { ComponentType } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import { cn, formatBytes } from '../lib/utils';
-import type { Admin, NodeServer, ReleaseEntry, TunnelItem } from '../types';
+import type { Admin, NodeServer, ReleaseEntry, TelemetryWindow, TunnelItem } from '../types';
 import { Badge, Button, Input, Modal } from '../components/ui/Primitives';
 import { Select } from '../components/ui/Select';
+import { CloneIcon, ConfigCodeIcon, MetricsChartIcon, SwapLayersIcon } from '../components/icons';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
-type MetricKey = 'network' | 'sockets' | 'online';
+type MetricKey = 'network' | 'sockets' | 'online' | 'resources';
 
 function formatLocalTime(iso: string): string {
   if (!iso) return '';
@@ -105,14 +107,26 @@ function Led({ tone, pulse = false }: { tone: Tone; pulse?: boolean }) {
   );
 }
 
-function Ring({ label, value, icon: IconCmp, sub }: { label: string; value: number; icon: Icon; sub: string }) {
+function Ring({
+  label,
+  value,
+  icon: IconCmp,
+  sub,
+  muted,
+}: {
+  label: string;
+  value: number;
+  icon: Icon | ComponentType<{ size?: number; className?: string }>;
+  sub: string;
+  muted?: boolean;
+}) {
   const pct = clampPct(value);
-  const size = 92;
-  const stroke = 8;
+  const size = 80;
+  const stroke = 7;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   return (
-    <div className="flex min-w-0 flex-col items-center gap-2">
+    <div className="flex min-w-0 flex-col items-center gap-1.5">
       <div className="relative" style={{ width: size, height: size }}>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} style={{ stroke: 'rgb(var(--divider))' }} />
@@ -124,23 +138,25 @@ function Ring({ label, value, icon: IconCmp, sub }: { label: string; value: numb
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeDasharray={c}
-            strokeDashoffset={c - (c * pct) / 100}
+            strokeDashoffset={muted ? c : c - (c * pct) / 100}
             style={{ stroke: loadTone(pct), transition: 'stroke-dashoffset 700ms cubic-bezier(0.22, 1, 0.36, 1), stroke 300ms' }}
           />
         </svg>
         <div dir="ltr" className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-[22px] font-bold leading-none tabular-nums text-ink">
-            {pct}
-            <span className="text-[11px] font-semibold text-inkMuted">%</span>
+          <span className={cn('text-[19px] font-bold leading-none tabular-nums', muted ? 'text-inkMuted' : 'text-ink')}>
+            {muted ? '—' : pct}
+            {!muted && <span className="text-[10px] font-semibold text-inkMuted">%</span>}
           </span>
         </div>
       </div>
-      <div className="flex flex-col items-center gap-0.5">
+      <div className="flex max-w-full flex-col items-center gap-0.5 text-center">
         <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
-          <IconCmp size={13} weight="bold" className="text-inkMuted" />
+          <IconCmp size={13} className="shrink-0 text-inkMuted" />
           {label}
         </span>
-        <span className="text-[10px] text-inkMuted">{sub}</span>
+        <span dir="ltr" className="max-w-full truncate font-mono text-[10px] text-inkMuted" title={sub}>
+          {sub}
+        </span>
       </div>
     </div>
   );
@@ -199,6 +215,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const isSuper = !currentAdmin || currentAdmin.role === 'super_admin';
   const [expandedNode, setExpandedNode] = useState<number | null>(null);
   const [metric, setMetric] = useState<MetricKey>('network');
+  const [windowRange, setWindowRange] = useState<TelemetryWindow>('10m');
+
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [configNodeId, setConfigNodeId] = useState<string>('');
+  const [configCopied, setConfigCopied] = useState(false);
+  const [metricsModalOpen, setMetricsModalOpen] = useState(false);
+  const [metricsNodeId, setMetricsNodeId] = useState<string>('');
 
   const [opsFeedback, setOpsFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -217,9 +240,25 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const [versionApplying, setVersionApplying] = useState(false);
 
   const infoQuery = useQuery({
-    queryKey: ['dashboard-info'],
-    queryFn: api.dashboardInfo,
+    queryKey: ['dashboard-info', windowRange],
+    queryFn: () => api.dashboardInfo(windowRange),
     refetchInterval: 10000,
+  });
+
+  const activeConfigNodeId = Number(configNodeId) || 0;
+  const xrayConfigQuery = useQuery({
+    queryKey: ['node-xray-config', activeConfigNodeId],
+    queryFn: () => api.getNodeXrayConfig(activeConfigNodeId),
+    enabled: configModalOpen && activeConfigNodeId > 0,
+    staleTime: 10_000,
+  });
+
+  const activeMetricsNodeId = Number(metricsNodeId) || 0;
+  const xrayMetricsQuery = useQuery({
+    queryKey: ['node-xray-metrics', activeMetricsNodeId],
+    queryFn: () => api.getNodeXrayMetrics(activeMetricsNodeId),
+    enabled: metricsModalOpen && activeMetricsNodeId > 0,
+    refetchInterval: metricsModalOpen ? 5000 : false,
   });
 
   const releasesQuery = useQuery({
@@ -407,6 +446,10 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       tcp: pt.tcp_connections ?? 0,
       udp: pt.udp_connections ?? 0,
       online: pt.online_clients ?? 0,
+      cpu: Number((pt.cpu_usage ?? 0).toFixed(1)),
+      ram: Number((pt.ram_usage ?? 0).toFixed(1)),
+      swap: Number((pt.swap_usage ?? 0).toFixed(1)),
+      disk: Number((pt.disk_usage ?? 0).toFixed(1)),
     }));
   }, [data?.live_metrics, data?.traffic_timeline]);
   const lastPoint = chartData.length > 0 ? chartData[chartData.length - 1] : null;
@@ -417,6 +460,17 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const tunnels = data?.tunnels ?? [];
   const nodePanels = data?.node_panels ?? [];
   const topClients = data?.top_clients ?? [];
+
+  useEffect(() => {
+    if (vpnNodes.length === 0) return;
+    const defaultId = String((vpnNodes.find((n) => n.status === 'online') ?? vpnNodes[0]).id);
+    if (!configNodeId || !vpnNodes.some((n) => String(n.id) === configNodeId)) {
+      setConfigNodeId(defaultId);
+    }
+    if (!metricsNodeId || !vpnNodes.some((n) => String(n.id) === metricsNodeId)) {
+      setMetricsNodeId(defaultId);
+    }
+  }, [vpnNodes, configNodeId, metricsNodeId]);
 
   const avgRttForMixel = (nodeId: number): number | null => {
     const owned = tunnels.filter((tun) => tun.iran_node_id === nodeId && tun.enabled && tun.latency_ms > 0);
@@ -434,6 +488,47 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const avgOf = (pick: (n: NodeServer) => number) =>
     onlineNodes.length === 0 ? 0 : onlineNodes.reduce((acc, n) => acc + (pick(n) || 0), 0) / onlineNodes.length;
   const ringSub = `${t.info.avgNodesPrefix} ${onlineNodes.length} ${onlineNodes.length === 1 ? t.info.nodeUnit : t.info.nodesUnit}`;
+
+  const totalCpuCores = onlineNodes.reduce((acc, n) => acc + (n.cpu_cores || n.engine_status?.cpu_cores || 0), 0);
+  const totalCpuThreads = onlineNodes.reduce((acc, n) => acc + (n.cpu_threads || n.engine_status?.cpu_threads || 0), 0);
+  const ghzNodes = onlineNodes.filter((n) => (n.cpu_ghz || n.engine_status?.cpu_ghz || 0) > 0);
+  const avgCpuGhz =
+    ghzNodes.length > 0
+      ? ghzNodes.reduce((acc, n) => acc + (n.cpu_ghz || n.engine_status?.cpu_ghz || 0), 0) / ghzNodes.length
+      : 0;
+  const cpuSub =
+    totalCpuCores > 0 || totalCpuThreads > 0
+      ? `${totalCpuCores || totalCpuThreads}C/${totalCpuThreads || totalCpuCores}T${avgCpuGhz > 0 ? ` · ${avgCpuGhz.toFixed(2)} GHz` : ''}`
+      : ringSub;
+
+  const totalRamUsed = onlineNodes.reduce((acc, n) => acc + (n.ram_used_bytes || n.engine_status?.ram_used_bytes || 0), 0);
+  const totalRamBytes = onlineNodes.reduce((acc, n) => acc + (n.ram_total_bytes || n.engine_status?.ram_total_bytes || 0), 0);
+  const ramSub = totalRamBytes > 0 ? `${formatBytes(totalRamUsed)} / ${formatBytes(totalRamBytes)}` : ringSub;
+
+  const totalSwapUsed = onlineNodes.reduce((acc, n) => acc + (n.swap_used_bytes || n.engine_status?.swap_used_bytes || 0), 0);
+  const totalSwapBytes = onlineNodes.reduce((acc, n) => acc + (n.swap_total_bytes || n.engine_status?.swap_total_bytes || 0), 0);
+  const swapPct =
+    totalSwapBytes > 0
+      ? (totalSwapUsed / totalSwapBytes) * 100
+      : avgOf((n) => n.swap_percent || n.engine_status?.swap_percent || 0);
+  const swapSub = totalSwapBytes > 0 ? `${formatBytes(totalSwapUsed)} / ${formatBytes(totalSwapBytes)}` : t.info.swapOff;
+
+  const totalDiskUsed = onlineNodes.reduce((acc, n) => acc + (n.disk_used_bytes || n.engine_status?.disk_used_bytes || 0), 0);
+  const totalDiskBytes = onlineNodes.reduce((acc, n) => acc + (n.disk_total_bytes || n.engine_status?.disk_total_bytes || 0), 0);
+  const totalDiskFree = onlineNodes.reduce((acc, n) => acc + (n.disk_free_bytes || n.engine_status?.disk_free_bytes || 0), 0);
+  const diskSub =
+    totalDiskBytes > 0
+      ? `${formatBytes(totalDiskUsed)} / ${formatBytes(totalDiskBytes)} · ${formatBytes(totalDiskFree)} ${t.info.freeLabel}`
+      : ringSub;
+
+  const maxOsUptimeSec = onlineNodes.reduce(
+    (max, n) => Math.max(max, n.os_uptime_sec || n.engine_status?.os_uptime_sec || n.engine_status?.uptime_sec || 0),
+    0,
+  );
+  const maxXrayUptimeSec = onlineNodes.reduce(
+    (max, n) => Math.max(max, n.xray_uptime_sec || n.engine_status?.xray_uptime_sec || 0),
+    0,
+  );
 
   const kpis: { label: string; value: string; icon: Icon; tone: 'accent' | 'ok' | 'warn'; live?: boolean }[] = [
     { label: t.info.totalUsers, value: String(data?.total_users ?? 0), icon: Users, tone: 'accent' },
@@ -475,6 +570,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       sub: t.info.rightNow,
       icon: Users,
     },
+    {
+      key: 'resources',
+      label: t.info.tabResourceLoad,
+      value: `${clampPct(avgOf((n) => n.cpu_usage))}%`,
+      sub: `RAM ${clampPct(avgOf((n) => n.ram_usage))}% · DISK ${clampPct(avgOf((n) => n.disk_usage))}%`,
+      icon: Cpu,
+    },
   ];
 
   const series =
@@ -488,7 +590,22 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             { key: 'tcp', name: 'TCP', color: 'var(--accent-primary)' },
             { key: 'udp', name: 'UDP', color: '#10B981' },
           ]
-        : [{ key: 'online', name: t.info.onlineUsers, color: 'var(--accent-primary)' }];
+        : metric === 'resources'
+          ? [
+              { key: 'cpu', name: `${t.info.cpu} (%)`, color: 'var(--accent-primary)' },
+              { key: 'ram', name: `${t.info.ram} (%)`, color: '#10B981' },
+              { key: 'swap', name: `${t.info.swap} (%)`, color: '#F59E0B' },
+              { key: 'disk', name: `${t.info.disk} (%)`, color: '#8B5CF6' },
+            ]
+          : [{ key: 'online', name: t.info.onlineUsers, color: 'var(--accent-primary)' }];
+
+  const windowOptions: { value: TelemetryWindow; label: string }[] = [
+    { value: '2m', label: t.info.window2m },
+    { value: '10m', label: t.info.window10m },
+    { value: '30m', label: t.info.window30m },
+    { value: '1h', label: t.info.window1h },
+    { value: '24h', label: t.info.window24h },
+  ];
 
   const tunnelsUp = tunnels.filter((x) => x.status === 'up').length;
 
@@ -637,9 +754,12 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           )}
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-4">
+        <div className={cn('mt-3 grid gap-4', (node.swap_total_bytes ?? 0) > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
           <SharpBar label={t.info.cpu} value={node.cpu_usage} />
           <SharpBar label={t.info.ram} value={node.ram_usage} />
+          {(node.swap_total_bytes ?? 0) > 0 && (
+            <SharpBar label={t.info.swap} value={node.swap_percent ?? 0} />
+          )}
           <SharpBar label={t.info.disk} value={node.disk_usage} />
         </div>
 
@@ -723,6 +843,29 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 px-2">
+          {vpnNodes.length > 0 && (
+            <>
+              <button
+                type="button"
+                className={stripActionCls}
+                onClick={() => {
+                  setConfigCopied(false);
+                  setConfigModalOpen(true);
+                }}
+              >
+                <ConfigCodeIcon size={14} />
+                {t.info.configBtn}
+              </button>
+              <button
+                type="button"
+                className={stripActionCls}
+                onClick={() => setMetricsModalOpen(true)}
+              >
+                <MetricsChartIcon size={14} />
+                {t.info.xrayMetricsBtn}
+              </button>
+            </>
+          )}
           <button type="button" className={stripActionCls} onClick={() => infoQuery.refetch()} disabled={infoQuery.isFetching}>
             <ArrowsClockwise size={13} weight="bold" className={infoQuery.isFetching ? 'animate-spin' : undefined} />
             {t.refresh}
@@ -781,10 +924,11 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="mg-glass flex min-w-0 flex-col rounded-[22px] p-5 xl:col-span-5">
-          <div className="grid grid-cols-3 gap-2">
-            <Ring label={t.info.cpu} value={avgOf((n) => n.cpu_usage)} icon={Cpu} sub={ringSub} />
-            <Ring label={t.info.ram} value={avgOf((n) => n.ram_usage)} icon={Memory} sub={ringSub} />
-            <Ring label={t.info.disk} value={avgOf((n) => n.disk_usage)} icon={HardDrive} sub={ringSub} />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-2">
+            <Ring label={t.info.cpu} value={avgOf((n) => n.cpu_usage)} icon={Cpu} sub={cpuSub} />
+            <Ring label={t.info.ram} value={avgOf((n) => n.ram_usage)} icon={Memory} sub={ramSub} />
+            <Ring label={t.info.swap} value={swapPct} icon={SwapLayersIcon} sub={swapSub} muted={totalSwapBytes === 0 && swapPct === 0} />
+            <Ring label={t.info.disk} value={avgOf((n) => n.disk_usage)} icon={HardDrive} sub={diskSub} />
           </div>
           <div className="mt-5 grid flex-1 grid-cols-2 border-t border-hairline">
             {kpis.map((kpi, idx) => (
@@ -812,7 +956,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
         </div>
 
         <div className="mg-glass flex min-w-0 flex-col rounded-[22px] p-5 xl:col-span-7">
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {metricTabs.map((tab) => {
               const active = metric === tab.key;
               const TabIcon = tab.icon;
@@ -834,7 +978,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   <span dir="ltr" className="font-mono text-[18px] font-semibold leading-tight tabular-nums text-ink">
                     {tab.value}
                   </span>
-                  <span dir="ltr" className="font-mono text-[10px] tabular-nums text-inkMuted">
+                  <span dir="ltr" className="max-w-full truncate font-mono text-[10px] tabular-nums text-inkMuted">
                     {tab.sub}
                   </span>
                 </button>
@@ -843,13 +987,22 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           </div>
 
           <div className="mg-sharp mt-3 flex-1 p-3">
-            <div className="mb-2 flex flex-wrap items-center gap-3 text-[11px] text-inkMuted">
-              {series.map((s) => (
-                <span key={s.key} className="flex items-center gap-1.5">
-                  <span className="h-[3px] w-3" style={{ background: s.color }} />
-                  {s.name}
-                </span>
-              ))}
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-inkMuted">
+              <div className="flex flex-wrap items-center gap-3">
+                {series.map((s) => (
+                  <span key={s.key} className="flex items-center gap-1.5">
+                    <span className="h-[3px] w-3" style={{ background: s.color }} />
+                    {s.name}
+                  </span>
+                ))}
+              </div>
+              <div className="w-28 shrink-0">
+                <Select
+                  value={windowRange}
+                  onChange={(v) => setWindowRange(v as TelemetryWindow)}
+                  options={windowOptions}
+                />
+              </div>
             </div>
             <div dir="ltr" className="h-64 w-full xl:h-72">
               {chartData.length > 0 ? (
@@ -1089,6 +1242,304 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           </div>
         </div>
       )}
+
+      <div className="mg-sharp flex flex-wrap items-stretch text-xs">
+        <StripCell>
+          <Clock size={13} weight="duotone" className="text-inkMuted" />
+          <span className="text-inkMuted">{t.info.osUptime}</span>
+          <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+            {formatUptime(maxOsUptimeSec)}
+          </span>
+        </StripCell>
+        <StripCell>
+          <ShieldCheck size={13} weight="duotone" className="text-inkMuted" />
+          <span className="text-inkMuted">{t.info.xrayUptime}</span>
+          <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+            {formatUptime(maxXrayUptimeSec)}
+          </span>
+        </StripCell>
+        <StripCell>
+          <Memory size={13} weight="duotone" className="text-inkMuted" />
+          <span className="text-inkMuted">{t.info.panelRam}</span>
+          <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+            {formatBytes(data?.panel_ram_bytes ?? 0)}
+          </span>
+        </StripCell>
+        <StripCell>
+          <Cpu size={13} weight="duotone" className="text-inkMuted" />
+          <span className="text-inkMuted">{t.info.goroutines}</span>
+          <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
+            {data?.panel_goroutines ?? 0}
+          </span>
+        </StripCell>
+      </div>
+
+      <Modal
+        open={configModalOpen}
+        title={t.info.configModalTitle}
+        onClose={() => setConfigModalOpen(false)}
+        size="xl"
+      >
+        <div className="space-y-3.5">
+          {vpnNodes.length === 0 ? (
+            <div className="py-8 text-center text-xs text-inkMuted">{t.info.configNoNodes}</div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="w-60">
+                  <Select
+                    value={configNodeId}
+                    onChange={setConfigNodeId}
+                    options={vpnNodes.map((n) => ({
+                      value: String(n.id),
+                      label: `${n.name} (${n.status})`,
+                    }))}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="amber">{t.info.configRedactedBadge}</Badge>
+                  {xrayConfigQuery.data && (
+                    <Badge tone={xrayConfigQuery.data.source === 'agent' ? 'emerald' : 'neutral'}>
+                      {xrayConfigQuery.data.source === 'agent'
+                        ? t.info.configSourceAgent
+                        : t.info.configSourceRendered}
+                    </Badge>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!xrayConfigQuery.data?.config_json}
+                    onClick={async () => {
+                      if (!xrayConfigQuery.data?.config_json) return;
+                      await navigator.clipboard.writeText(xrayConfigQuery.data.config_json);
+                      setConfigCopied(true);
+                      setTimeout(() => setConfigCopied(false), 1800);
+                    }}
+                  >
+                    {configCopied ? <Check size={14} weight="bold" /> : <CloneIcon size={14} />}
+                    {configCopied ? t.copied : t.copy}
+                  </Button>
+                </div>
+              </div>
+
+              {xrayConfigQuery.isLoading ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-xs text-inkMuted">
+                  <CircleNotch size={16} weight="bold" className="animate-spin" />
+                  {t.loading}
+                </div>
+              ) : xrayConfigQuery.isError ? (
+                <div className="mg-sharp border-bad/30 bg-bad/10 p-3 text-xs text-bad">
+                  {xrayConfigQuery.error instanceof ApiError
+                    ? xrayConfigQuery.error.message
+                    : t.info.configLoadError}
+                </div>
+              ) : (
+                <pre
+                  dir="ltr"
+                  className="mg-sharp max-h-[60vh] overflow-auto bg-subtle p-3.5 font-mono text-[11px] leading-relaxed text-inkSecondary"
+                >
+                  {xrayConfigQuery.data?.config_json || '{}'}
+                </pre>
+              )}
+            </>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={metricsModalOpen}
+        title={t.info.xrayMetricsModalTitle}
+        onClose={() => setMetricsModalOpen(false)}
+        size="xl"
+      >
+        <div className="space-y-4">
+          {vpnNodes.length === 0 ? (
+            <div className="py-8 text-center text-xs text-inkMuted">{t.info.configNoNodes}</div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="w-60">
+                  <Select
+                    value={metricsNodeId}
+                    onChange={setMetricsNodeId}
+                    options={vpnNodes.map((n) => ({
+                      value: String(n.id),
+                      label: `${n.name} (${n.status})`,
+                    }))}
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={xrayMetricsQuery.isFetching}
+                  onClick={() => xrayMetricsQuery.refetch()}
+                >
+                  <ArrowsClockwise
+                    size={13}
+                    weight="bold"
+                    className={xrayMetricsQuery.isFetching ? 'animate-spin' : undefined}
+                  />
+                  {t.refresh}
+                </Button>
+              </div>
+
+              {xrayMetricsQuery.isLoading ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-xs text-inkMuted">
+                  <CircleNotch size={16} weight="bold" className="animate-spin" />
+                  {t.loading}
+                </div>
+              ) : xrayMetricsQuery.isError ? (
+                <div className="mg-sharp border-bad/30 bg-bad/10 p-3 text-xs text-bad">
+                  {xrayMetricsQuery.error instanceof ApiError
+                    ? xrayMetricsQuery.error.message
+                    : t.noData}
+                </div>
+              ) : xrayMetricsQuery.data ? (
+                <div className="space-y-4">
+                  <div>
+                    <div className="mb-2 text-xs font-semibold text-ink">{t.info.xrayCoreStats}</div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.status}</div>
+                        <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-ink">
+                          <Led tone={xrayMetricsQuery.data.core.running ? 'ok' : 'bad'} pulse={xrayMetricsQuery.data.core.running} />
+                          {xrayMetricsQuery.data.core.running ? t.info.running : t.info.stopped}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.info.xrayUptime}</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {formatUptime(xrayMetricsQuery.data.core.uptime_sec)}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.info.goroutines}</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {xrayMetricsQuery.data.core.goroutines}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.info.xrayHeapAlloc}</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {formatBytes(xrayMetricsQuery.data.core.alloc_bytes)}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.info.xraySysMem}</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {formatBytes(xrayMetricsQuery.data.core.sys_bytes)}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.info.xrayGcCycles}</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {xrayMetricsQuery.data.core.num_gc}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">{t.info.xrayLiveObjects}</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {xrayMetricsQuery.data.core.live_objects}
+                        </div>
+                      </div>
+                      <div className="mg-sharp p-2.5">
+                        <div className="text-[10px] text-inkMuted">Xray</div>
+                        <div dir="ltr" className="mt-1 font-mono text-xs font-semibold text-ink">
+                          {xrayMetricsQuery.data.core.version || '-'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-2 text-xs font-semibold text-ink">{t.info.xrayInboundCounters}</div>
+                    {xrayMetricsQuery.data.inbounds.length === 0 ? (
+                      <div className="mg-sharp py-4 text-center text-xs text-inkMuted">{t.info.xrayNoCounters}</div>
+                    ) : (
+                      <div className="mg-sharp overflow-x-auto">
+                        <table className="w-full text-start text-xs">
+                          <thead className="border-b border-hairline bg-subtle text-[10px] uppercase text-inkMuted">
+                            <tr>
+                              <th className="px-3 py-2 text-start">{t.info.colTag}</th>
+                              <th className="px-3 py-2 text-start">{t.info.colProtocol}</th>
+                              <th className="px-3 py-2 text-end">{t.info.colUplink}</th>
+                              <th className="px-3 py-2 text-end">{t.info.colDownlink}</th>
+                              <th className="px-3 py-2 text-end">{t.info.colLiveRate}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-hairline">
+                            {xrayMetricsQuery.data.inbounds.map((row) => (
+                              <tr key={row.tag}>
+                                <td dir="ltr" className="px-3 py-2 font-mono font-semibold text-ink">{row.tag}</td>
+                                <td dir="ltr" className="px-3 py-2 font-mono uppercase text-inkSecondary">
+                                  {row.protocol || '-'}{row.port ? ` :${row.port}` : ''}
+                                </td>
+                                <td dir="ltr" className="px-3 py-2 text-end font-mono tabular-nums text-inkSecondary">
+                                  {formatBytes(row.uplink_bytes)}
+                                </td>
+                                <td dir="ltr" className="px-3 py-2 text-end font-mono tabular-nums text-ink">
+                                  {formatBytes(row.downlink_bytes)}
+                                </td>
+                                <td dir="ltr" className="px-3 py-2 text-end font-mono text-[11px] tabular-nums">
+                                  <span className="text-inkSecondary">↑ {formatBytes(row.tx_rate)}/s</span>
+                                  <span className="mx-1 text-inkMuted">·</span>
+                                  <span className="text-ok">↓ {formatBytes(row.rx_rate)}/s</span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="mb-2 text-xs font-semibold text-ink">{t.info.xrayOutboundCounters}</div>
+                    {xrayMetricsQuery.data.outbounds.length === 0 ? (
+                      <div className="mg-sharp py-4 text-center text-xs text-inkMuted">{t.info.xrayNoCounters}</div>
+                    ) : (
+                      <div className="mg-sharp overflow-x-auto">
+                        <table className="w-full text-start text-xs">
+                          <thead className="border-b border-hairline bg-subtle text-[10px] uppercase text-inkMuted">
+                            <tr>
+                              <th className="px-3 py-2 text-start">{t.info.colTag}</th>
+                              <th className="px-3 py-2 text-start">{t.info.colProtocol}</th>
+                              <th className="px-3 py-2 text-end">{t.info.colUplink}</th>
+                              <th className="px-3 py-2 text-end">{t.info.colDownlink}</th>
+                              <th className="px-3 py-2 text-end">{t.info.colLiveRate}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-hairline">
+                            {xrayMetricsQuery.data.outbounds.map((row) => (
+                              <tr key={row.tag}>
+                                <td dir="ltr" className="px-3 py-2 font-mono font-semibold text-ink">{row.tag}</td>
+                                <td dir="ltr" className="px-3 py-2 font-mono uppercase text-inkSecondary">
+                                  {row.protocol || '-'}
+                                </td>
+                                <td dir="ltr" className="px-3 py-2 text-end font-mono tabular-nums text-inkSecondary">
+                                  {formatBytes(row.uplink_bytes)}
+                                </td>
+                                <td dir="ltr" className="px-3 py-2 text-end font-mono tabular-nums text-ink">
+                                  {formatBytes(row.downlink_bytes)}
+                                </td>
+                                <td dir="ltr" className="px-3 py-2 text-end font-mono text-[11px] tabular-nums">
+                                  <span className="text-inkSecondary">↑ {formatBytes(row.tx_rate)}/s</span>
+                                  <span className="mx-1 text-inkMuted">·</span>
+                                  <span className="text-ok">↓ {formatBytes(row.rx_rate)}/s</span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      </Modal>
 
       <Modal
         open={panelVersionModalOpen}

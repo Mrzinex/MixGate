@@ -31,6 +31,7 @@ import type {
   NodePanelTLSMode,
   NodePanelType,
   NodeServer,
+  NodeXrayConfigResponse,
   NotificationLogItem,
   OpenAPISpec,
   Outbound,
@@ -45,6 +46,7 @@ import type {
   SubTemplateState,
   SystemReleasesResponse,
   TelegramSettings,
+  TelemetryWindow,
   TestOutboundResponse,
   ThreeXUIAPIGeneration,
   TOTPSetupResponse,
@@ -59,6 +61,7 @@ import type {
   WARPMode,
   WebhookItem,
   WhitelistMode,
+  XrayMetricsSnapshot,
 } from '../types';
 
 let cachedCsrfToken = '';
@@ -353,7 +356,16 @@ export const api = {
     return request<{ logs: AuditLog[]; total: number }>(`/api/audit-logs?${qs.toString()}`);
   },
 
-  dashboardInfo: () => request<DashboardInfo>('/api/dashboard/info'),
+  dashboardInfo: (window?: TelemetryWindow) =>
+    request<DashboardInfo>(
+      window ? `/api/dashboard/info?window=${encodeURIComponent(window)}` : '/api/dashboard/info',
+    ),
+
+  getNodeXrayConfig: (nodeId: number) =>
+    request<NodeXrayConfigResponse>(`/api/nodes/${nodeId}/xray-config`),
+
+  getNodeXrayMetrics: (nodeId: number) =>
+    request<XrayMetricsSnapshot>(`/api/nodes/${nodeId}/xray-metrics`),
 
   listNodes: () => request<{ nodes: NodeServer[]; master_version?: string }>('/api/nodes'),
 
@@ -402,6 +414,7 @@ export const api = {
     remark?: string;
     protocol: InboundProtocol;
     listen_port: number;
+    sub_order?: number;
     settings: Record<string, unknown>;
     accept_proxy_protocol?: boolean;
     total_bytes?: number;
@@ -421,6 +434,7 @@ export const api = {
       remark?: string;
       protocol?: InboundProtocol;
       listen_port?: number;
+      sub_order?: number;
       settings?: Record<string, unknown>;
       accept_proxy_protocol?: boolean;
       total_bytes?: number;
@@ -432,6 +446,26 @@ export const api = {
     request<{ inbound: Inbound }>(`/api/inbounds/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    }),
+
+  cloneInbound: (id: number) =>
+    request<{ inbound: Inbound }>(`/api/inbounds/${id}/clone`, {
+      method: 'POST',
+    }),
+
+  bulkInboundAction: (payload: {
+    action: 'enable' | 'disable' | 'reset_traffic';
+    inbound_ids: number[];
+  }) =>
+    request<{ action: string; affected: number }>('/api/inbounds/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  exportInboundLinks: (payload?: { node_id?: number; inbound_ids?: number[] }) =>
+    request<{ links: string[]; count: number }>('/api/inbounds/export-links', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
     }),
 
   resetInboundTraffic: (id: number) =>

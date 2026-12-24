@@ -363,6 +363,7 @@ func scanNode(scanner rowScanner) (*models.Node, error) {
 	if engJSON != "" {
 		_ = json.Unmarshal([]byte(engJSON), &n.EngineStatus)
 	}
+	hydrateNodeMetricsFromEngineStatus(&n)
 	if errLogJSON != "" {
 		_ = json.Unmarshal([]byte(errLogJSON), &n.ErrorLogs)
 	}
@@ -370,4 +371,166 @@ func scanNode(scanner rowScanner) (*models.Node, error) {
 		n.ErrorLogs = []string{}
 	}
 	return &n, nil
+}
+
+func hydrateNodeMetricsFromEngineStatus(n *models.Node) {
+	if n == nil {
+		return
+	}
+	es := n.EngineStatus
+	n.CPUCores = es.CPUCores
+	n.CPUThreads = es.CPUThreads
+	n.CPUGHz = es.CPUGHz
+	n.RAMUsedBytes = es.RAMUsedBytes
+	n.RAMTotalBytes = es.RAMTotalBytes
+	n.SwapUsedBytes = es.SwapUsedBytes
+	n.SwapTotalBytes = es.SwapTotalBytes
+	n.SwapPercent = es.SwapPercent
+	n.DiskUsedBytes = es.DiskUsedBytes
+	n.DiskTotalBytes = es.DiskTotalBytes
+	n.DiskFreeBytes = es.DiskFreeBytes
+	if es.OSUptimeSec > 0 {
+		n.OSUptimeSec = es.OSUptimeSec
+	} else {
+		n.OSUptimeSec = es.UptimeSec
+	}
+	n.XrayUptimeSec = es.XrayUptimeSec
+}
+
+func (s *Store) InsertTelemetrySnapshot(ctx context.Context, recordedUnix int64, pt models.TrafficPoint) error {
+	ts := pt.Timestamp
+	if ts == "" {
+		ts = time.Unix(recordedUnix, 0).UTC().Format(time.RFC3339)
+	}
+	_, err := s.exec(ctx, `
+		INSERT INTO telemetry_snapshots (
+			recorded_at_unix, recorded_at, cpu_usage, ram_usage, swap_usage, disk_usage,
+			rx_bytes, tx_bytes, tcp_connections, udp_connections, online_clients
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, recordedUnix, ts, pt.CPUUsage, pt.RAMUsage, pt.SwapUsage, pt.DiskUsage,
+		pt.RxBytes, pt.TxBytes, pt.TCPConnections, pt.UDPConnections, pt.OnlineClients)
+	return err
+}
+
+func (s *Store) PruneTelemetrySnapshots(ctx context.Context, cutoffUnix int64) error {
+	_, err := s.exec(ctx, "DELETE FROM telemetry_snapshots WHERE recorded_at_unix < ?", cutoffUnix)
+	return err
+}
+
+func (s *Store) ListTelemetrySnapshotsWindow(ctx context.Context, sinceUnix int64, bucketSec int64) ([]models.TrafficPoint, error) {
+	if bucketSec <= 0 {
+		bucketSec = 10
+	}
+	rows, err := s.query(ctx, `
+		SELECT
+			recorded_at_unix, recorded_at,
+			cpu_usage, ram_usage, swap_usage, disk_usage,
+			rx_bytes, tx_bytes, tcp_connections, udp_connections, online_clients
+		FROM telemetry_snapshots
+		WHERE recorded_at_unix >= ?
+		ORDER BY recorded_at_unix ASC, id ASC
+	`, sinceUnix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type rawSnap struct {
+		unix int64
+		pt   models.TrafficPoint
+	}
+	rawList := make([]rawSnap, 0, 128)
+	for rows.Next() {
+		var item rawSnap
+		if err := rows.Scan(
+			&item.unix, &item.pt.Timestamp,
+			&item.pt.CPUUsage, &item.pt.RAMUsage, &item.pt.SwapUsage, &item.pt.DiskUsage,
+			&item.pt.RxBytes, &item.pt.TxBytes, &item.pt.TCPConnections, &item.pt.UDPConnections, &item.pt.OnlineClients,
+		); err != nil {
+			return nil, err
+		}
+		rawList = append(rawList, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(rawList) == 0 {
+		return []models.TrafficPoint{}, nil
+	}
+	if bucketSec <= 10 {
+		out := make([]models.TrafficPoint, len(rawList))
+		for i := range rawList {
+			out[i] = rawList[i].pt
+		}
+		return out, nil
+	}
+
+	type bucketAcc struct {
+		key       int64
+		lastTS    string
+		count     int64
+		cpuSum    float64
+		ramSum    float64
+		swapSum   float64
+		diskSum   float64
+		rxSum     int64
+		txSum     int64
+		tcpSum    int64
+		udpSum    int64
+		onlineMax int
+	}
+
+	buckets := make([]bucketAcc, 0, 120)
+	for _, r := range rawList {
+		bKey := (r.unix / bucketSec) * bucketSec
+		if len(buckets) == 0 || buckets[len(buckets)-1].key != bKey {
+			buckets = append(buckets, bucketAcc{
+				key:       bKey,
+				lastTS:    r.pt.Timestamp,
+				count:     1,
+				cpuSum:    r.pt.CPUUsage,
+				ramSum:    r.pt.RAMUsage,
+				swapSum:   r.pt.SwapUsage,
+				diskSum:   r.pt.DiskUsage,
+				rxSum:     r.pt.RxBytes,
+				txSum:     r.pt.TxBytes,
+				tcpSum:    int64(r.pt.TCPConnections),
+				udpSum:    int64(r.pt.UDPConnections),
+				onlineMax: r.pt.OnlineClients,
+			})
+			continue
+		}
+		cur := &buckets[len(buckets)-1]
+		cur.lastTS = r.pt.Timestamp
+		cur.count++
+		cur.cpuSum += r.pt.CPUUsage
+		cur.ramSum += r.pt.RAMUsage
+		cur.swapSum += r.pt.SwapUsage
+		cur.diskSum += r.pt.DiskUsage
+		cur.rxSum += r.pt.RxBytes
+		cur.txSum += r.pt.TxBytes
+		cur.tcpSum += int64(r.pt.TCPConnections)
+		cur.udpSum += int64(r.pt.UDPConnections)
+		if r.pt.OnlineClients > cur.onlineMax {
+			cur.onlineMax = r.pt.OnlineClients
+		}
+	}
+
+	out := make([]models.TrafficPoint, len(buckets))
+	for i, b := range buckets {
+		cnt := float64(b.count)
+		out[i] = models.TrafficPoint{
+			Timestamp:      b.lastTS,
+			CPUUsage:       b.cpuSum / cnt,
+			RAMUsage:       b.ramSum / cnt,
+			SwapUsage:      b.swapSum / cnt,
+			DiskUsage:      b.diskSum / cnt,
+			RxBytes:        b.rxSum / b.count,
+			TxBytes:        b.txSum / b.count,
+			TCPConnections: int(b.tcpSum / b.count),
+			UDPConnections: int(b.udpSum / b.count),
+			OnlineClients:  b.onlineMax,
+		}
+	}
+	return out, nil
 }

@@ -269,6 +269,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/nodes/xray-version-all", superOnly(s.handleSetAllNodesXrayVersion))
 	mux.Handle("POST /api/nodes/{id}/update", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleUpdateNode))
 	mux.Handle("POST /api/nodes/{id}/xray-version", superOnly(s.handleSetNodeXrayVersion))
+	mux.Handle("GET /api/nodes/{id}/xray-config", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanViewStats || p.CanManageNodes || p.CanManageInbounds
+	}, s.handleGetNodeXrayConfig))
+	mux.Handle("GET /api/nodes/{id}/xray-metrics", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanViewStats || p.CanManageNodes || p.CanManageInbounds
+	}, s.handleGetNodeXrayMetrics))
 	mux.Handle("POST /api/nodes/{id}/engines/install", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleInstallNodeEngine))
 	mux.Handle("POST /api/nodes/{id}/restart-engine", withPerm(func(p models.AdminPermissions) bool { return p.CanManageNodes }, s.handleRestartNodeEngine))
 	mux.Handle("DELETE /api/nodes/{id}", superOnly(s.handleDeleteNode))
@@ -280,7 +286,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PATCH /api/inbounds/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleUpdateInbound))
 	mux.Handle("PUT /api/inbounds/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleUpdateInbound))
 	mux.Handle("DELETE /api/inbounds/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleDeleteInbound))
+	mux.Handle("POST /api/inbounds/{id}/clone", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleCloneInbound))
 	mux.Handle("POST /api/inbounds/{id}/reset-traffic", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleResetInboundTraffic))
+	mux.Handle("POST /api/inbounds/bulk", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleBulkInboundAction))
+	mux.Handle("GET /api/inbounds/export-links", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanManageInbounds || p.CanCreateClient || p.CanEditClient || p.CanViewStats
+	}, s.handleExportInboundLinks))
+	mux.Handle("POST /api/inbounds/export-links", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanManageInbounds || p.CanCreateClient || p.CanEditClient || p.CanViewStats
+	}, s.handleExportInboundLinks))
 	mux.Handle("POST /api/inbounds/keygen", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleKeygen))
 	mux.Handle("POST /api/inbounds/probe-reality", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleProbeReality))
 
