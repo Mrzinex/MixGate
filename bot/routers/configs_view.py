@@ -146,6 +146,7 @@ from services.panel_api import (
     get_order_admin_hwid_cap,
     get_order_client_email,
     get_sub_base_url,
+    _decode_inbound_settings,
 )
 
 
@@ -200,20 +201,6 @@ def _get_wireguard_fallback_hosts(
             _push_candidate(link, prefer_ip=False)
 
     return ip_hosts + domain_hosts
-
-
-def _decode_inbound_settings(inbound: dict) -> dict:
-    settings = inbound.get("settings", {})
-    if isinstance(settings, str):
-        try:
-            settings = json.loads(settings)
-        except json.JSONDecodeError as e:
-            raise RuntimeError(
-                f"تنظیمات اینباند {inbound.get('id')} قابل خواندن نیست"
-            ) from e
-    if not isinstance(settings, dict):
-        raise RuntimeError(f"تنظیمات اینباند {inbound.get('id')} معتبر نیست")
-    return settings
 
 
 async def _get_order_wireguard_clients(order_id: int, force_refresh: bool = False) -> list:

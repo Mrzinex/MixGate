@@ -735,6 +735,7 @@ ExecStart=%s %s
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+Environment=MPLCONFIGDIR=%s
 
 [Install]
 WantedBy=multi-user.target
@@ -744,6 +745,7 @@ WantedBy=multi-user.target
 		filepath.Join(m.installDir, EnvFilename),
 		filepath.Join(m.installDir, ".venv", "bin", "python"),
 		filepath.Join(m.installDir, "main.py"),
+		filepath.Join(m.installDir, "data", ".matplotlib"),
 	)
 }
 
@@ -818,6 +820,7 @@ func (m *Manager) runInstallJob(cfg InstallConfig) {
 		m.appendLog("ERROR: " + jobErr.Error())
 		return
 	}
+	_ = os.MkdirAll(filepath.Join(m.installDir, "data", ".matplotlib"), 0o755)
 
 	m.setStep("Creating Python virtual environment")
 	venvDir := filepath.Join(m.installDir, ".venv")
@@ -958,6 +961,7 @@ func (m *Manager) runUpdateJob() {
 		m.appendLog("ERROR: " + jobErr.Error())
 		return
 	}
+	_ = os.MkdirAll(filepath.Join(m.installDir, "data", ".matplotlib"), 0o755)
 
 	pipBin := filepath.Join(m.installDir, ".venv", "bin", "pip")
 	reqFile := filepath.Join(m.installDir, "requirements.txt")

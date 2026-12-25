@@ -1,8 +1,10 @@
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import unquote, urlsplit
 
 import aiohttp
 
@@ -617,4 +619,43 @@ async def panel_get_online_clients() -> List[str]:
 
 async def panel_get_last_online_map() -> Dict[str, Any]:
     return {}
+
+
+def _decode_inbound_settings(inbound: dict) -> dict:
+    if not isinstance(inbound, dict):
+        raise RuntimeError("تنظیمات اینباند معتبر نیست")
+    settings = inbound.get("settings", {})
+    if settings is None:
+        return {}
+    if isinstance(settings, str):
+        raw = settings.strip()
+        if not raw:
+            return {}
+        try:
+            settings = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(
+                f"تنظیمات اینباند {inbound.get('id')} قابل خواندن نیست"
+            ) from e
+    if not isinstance(settings, dict):
+        raise RuntimeError(f"تنظیمات اینباند {inbound.get('id')} معتبر نیست")
+    return settings
+
+
+def _subscription_id_from_link(link: Any) -> Optional[str]:
+    if not isinstance(link, str):
+        return None
+    raw = link.strip()
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw)
+        if parts.scheme not in ("http", "https"):
+            return None
+        segments = [seg for seg in parts.path.split("/") if seg]
+        if not segments:
+            return None
+        return unquote(segments[-1]).strip() or None
+    except Exception:
+        return None
 

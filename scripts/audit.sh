@@ -165,11 +165,123 @@ if errors:
     for err in errors:
         print(f"PYTHON 3.10 VIOLATION: {err}")
     sys.exit(1)
+
+module_files = {}
+for p in sorted(root.rglob("*.py")):
+    rel = p.relative_to(root).with_suffix("")
+    parts = list(rel.parts)
+    mod = ".".join(parts[:-1]) if parts[-1] == "__init__" else ".".join(parts)
+    if mod:
+        module_files[mod] = p
+
+def collect_exports(path):
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(path), feature_version=(3, 10))
+    names = set()
+    star_imports = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                for sub in ast.walk(t):
+                    if isinstance(sub, ast.Name):
+                        names.add(sub.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    if node.module:
+                        star_imports.append(node.module)
+                else:
+                    names.add(alias.asname or alias.name)
+        elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For)):
+            for sub in ast.walk(node):
+                if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    names.add(sub.name)
+                elif isinstance(sub, ast.Assign):
+                    for t in sub.targets:
+                        if isinstance(t, ast.Name):
+                            names.add(t.id)
+                elif isinstance(sub, ast.AnnAssign) and isinstance(sub.target, ast.Name):
+                    names.add(sub.target.id)
+                elif isinstance(sub, ast.Import):
+                    for alias in sub.names:
+                        names.add(alias.asname or alias.name.split(".")[0])
+                elif isinstance(sub, ast.ImportFrom):
+                    for alias in sub.names:
+                        if alias.name == "*":
+                            if sub.module:
+                                star_imports.append(sub.module)
+                        else:
+                            names.add(alias.asname or alias.name)
+    return names, star_imports
+
+exports = {}
+stars = {}
+for mod, path in module_files.items():
+    ex, st = collect_exports(path)
+    exports[mod] = ex
+    stars[mod] = st
+
+changed = True
+while changed:
+    changed = False
+    for mod, st_list in stars.items():
+        for target in st_list:
+            if target in exports:
+                before = len(exports[mod])
+                exports[mod] |= exports[target]
+                if len(exports[mod]) > before:
+                    changed = True
+
+def resolve_module(cur_mod, cur_is_pkg, level, mod_name):
+    if level == 0:
+        return mod_name or ""
+    parts = cur_mod.split(".") if cur_mod else []
+    if not cur_is_pkg and parts:
+        parts = parts[:-1]
+    up = level - 1
+    if up > len(parts):
+        return ""
+    base = parts[:len(parts) - up] if up > 0 else parts
+    if mod_name:
+        base = base + mod_name.split(".")
+    return ".".join(base)
+
+top_pkgs = {m.split(".")[0] for m in module_files}
+import_errors = []
+for mod, path in sorted(module_files.items()):
+    is_pkg = path.name == "__init__.py"
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(path), feature_version=(3, 10))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            target = resolve_module(mod, is_pkg, node.level, node.module)
+            if target not in module_files:
+                if node.level > 0 or (target and target.split(".")[0] in top_pkgs):
+                    import_errors.append(f"{path}:{node.lineno}: local module '{target}' not found")
+                continue
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                submod = f"{target}.{alias.name}"
+                if alias.name not in exports[target] and submod not in module_files:
+                    import_errors.append(f"{path}:{node.lineno}: cannot import '{alias.name}' from '{target}'")
+
+if import_errors:
+    for err in import_errors:
+        print(f"BOT IMPORT VIOLATION: {err}")
+    sys.exit(1)
 PYEOF
   then
-    echo "PASS: All bundled bot/*.py files passed Python 3.10 AST & f-string validation."
+    echo "PASS: All bundled bot/*.py files passed Python 3.10 AST, f-string & internal import validation."
   else
-    echo "FAILED: Bundled bot/*.py files failed Python 3.10 compatibility check."
+    echo "FAILED: Bundled bot/*.py files failed Python 3.10 / internal import check."
     FAILURES=$((FAILURES + 1))
   fi
 }

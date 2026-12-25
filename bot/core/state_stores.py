@@ -7,6 +7,7 @@ Global in-memory stores and TTL-backed temporary dictionary stores.
 from typing import Any
 from time import monotonic
 from collections.abc import MutableMapping
+from utils.states import FSMStateManager
 
 
 class TempStore(MutableMapping):
@@ -97,20 +98,11 @@ class BoundedTTLCache(dict):
         super().__setitem__(key, value)
 
 
-# Singletons used across inbound selection and admin flows
 TEMP_INBOUND_SELECTION: TempStore = TempStore(ttl=900)
 INBOUND_BACK_DATA: TempStore = TempStore(ttl=900)
 USER_INBOUND_SELECTION: dict[str, Any] = {}
 USER_TEST_SETTINGS: dict[str, Any] = {}
 CONFIG_LINKS_CACHE: dict[int, dict] = BoundedTTLCache(maxsize=1000)
 _tg_user_cache: dict[int, tuple[float, dict]] = BoundedTTLCache(maxsize=2000)
-
-
-
-def __getattr__(name: str) -> Any:
-    """Lazy compatibility export for user_states without creating startup circular imports."""
-    if name == "user_states":
-        from user_manager import user_states
-        return user_states
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+user_states: FSMStateManager = FSMStateManager()
 

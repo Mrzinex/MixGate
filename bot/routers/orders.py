@@ -18,7 +18,7 @@ import html
 import json
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Optional, List, Dict, Any, Tuple, Union
 from urllib.parse import unquote, urlsplit
@@ -91,7 +91,7 @@ from routers.shop import (
 )
 from routers.admin_test import save_user_inbound_selection
 from services.panel_api import (
-    _api_request,
+    panel_update_client_fields,
     panel_get_client_info,
     get_client_inbounds,
     panel_detach_inbounds,
@@ -491,37 +491,25 @@ async def extend_service(
         final_ip_limit = new_ip_limit if new_ip_limit is not None else current_ip_limit
         logger.info(f"👤 New IP limit: {final_ip_limit if final_ip_limit > 0 else 'unlimited'}")
         
-        update_data = {
-            "email": email,
-            "totalGB": new_volume_bytes,
-            "expiryTime": new_expiry,
-            "enable": True,
-            "tgId": client_info.get('tgId', 0),
-            "subId": client_info.get('subId', email),
-            "flow": client_info.get('flow', ''),
-            "limitIp": final_ip_limit,
-            "limitHwid": client_info.get('limitHwid', 0),
-            "comment": client_info.get('comment', ''),
-            "resetStrategy": client_info.get('resetStrategy', 'no_reset')
-        }
-        client_uuid = client_info.get('uuid') or client_info.get('id')
-        if isinstance(client_uuid, str) and client_uuid:
-            update_data["id"] = client_uuid
-
         logger.info("📤 Sending UPDATE request to the panel...")
-        logger.info(f"   🌐 URL: {MIXGATE_URL}/panel/api/clients/update/{email}")
         logger.info(f"   📝 Data: {'unlimited' if new_volume_bytes == 0 else f'{new_volume_gb:.2f}GB'}")
         logger.info(f"   👤 IP limit: {final_ip_limit if final_ip_limit > 0 else 'unlimited'}")
 
-        data = await _api_request(
-            "POST",
-            f"/panel/api/clients/update/{email}",
-            json=update_data,
-            timeout=aiohttp.ClientTimeout(total=15),
+        expiry_iso = (
+            datetime.fromtimestamp(new_expiry / 1000.0, tz=timezone.utc).isoformat()
+            if new_expiry > 0
+            else None
         )
-        logger.info(f"📥 UPDATE response: {'success' if data and data.get('success') else 'failed'}")
-        if not data or not data.get("success"):
-            logger.error(f"❌ UPDATE failed: {(data or {}).get('msg', 'Unknown error')}")
+        ok, update_res = await panel_update_client_fields(
+            email,
+            traffic_limit_bytes=int(new_volume_bytes),
+            expiry_time=expiry_iso,
+            max_devices=int(final_ip_limit),
+            enabled=True,
+        )
+        logger.info(f"📥 UPDATE response: {'success' if ok else 'failed'}")
+        if not ok:
+            logger.error(f"❌ UPDATE failed: {(update_res or {}).get('error', 'Unknown error')}")
             return False
 
         logger.info("✅ UPDATE completed successfully")

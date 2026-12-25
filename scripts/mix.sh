@@ -242,7 +242,7 @@ install_bot_prerequisites() {
 
 write_bot_systemd_unit() {
   ensure_mixgate_user
-  mkdir -p "${BOT_DIR}"
+  mkdir -p "${BOT_DIR}/data/.matplotlib"
   chown -R mixgate:mixgate "${BOT_DIR}"
   cat > "${BOT_SERVICE_FILE}" <<EOF
 [Unit]
@@ -261,6 +261,7 @@ ExecStart=${BOT_DIR}/.venv/bin/python ${BOT_DIR}/main.py
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+Environment=MPLCONFIGDIR=${BOT_DIR}/data/.matplotlib
 
 [Install]
 WantedBy=multi-user.target

@@ -52,8 +52,8 @@ ADMIN_ID_INT: int = get_admin_id_int()
 # ═══════════════════════════════════════════════════════════
 
 from utils.states import FSMStateManager, UserStateProxy
+from core.state_stores import user_states
 
-user_states: FSMStateManager = FSMStateManager()
 logger.info("user_states FSM manager initialized")
 
 from core.save_scheduler import schedule_save, schedule_file_save
