@@ -1206,15 +1206,27 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
     } else if (nodeId.startsWith('panel:')) {
       const panelId = Number(nodeId.slice(6));
       const targetPanel = (nodePanelsQuery.data?.panels ?? []).find((p) => p.id === panelId);
-      if (!targetPanel || targetPanel.panel_type !== 'mixgate') {
-        setFormError(t.inbounds.thirdPartyReadOnlyHint);
+      if (!targetPanel) {
+        setFormError('Target panel not found');
         setActiveTab('basic');
         return;
       }
-      if (targetPanel.permission_level !== 'full_control') {
+      if (targetPanel.panel_type === 'mixgate' && targetPanel.permission_level !== 'full_control') {
         setFormError(t.inbounds.fedFullControlRequired);
         setActiveTab('basic');
         return;
+      }
+      if (targetPanel.panel_type === '3xui') {
+        if (targetPanel.permission_level === 'read_only') {
+          setFormError(t.inbounds.thirdPartyReadOnlyHint);
+          setActiveTab('basic');
+          return;
+        }
+        if (!is3xUISupportedProtocol(protocol)) {
+          setFormError(t.inbounds.threeXUIUnsupportedProto);
+          setActiveTab('basic');
+          return;
+        }
       }
       createRemoteMutation.mutate({
         panelId,
@@ -1253,12 +1265,26 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
     return <Badge tone="neutral">{t.inbounds.engineClassicVPN}</Badge>;
   };
 
+  const is3xUISupportedProtocol = (p: InboundProtocol) =>
+    p !== 'wireguard' && p !== 'amneziawg' && p !== 'l2tp_ipsec' && p !== 'ikev2' && p !== 'openvpn';
+
   const nodes = (nodesQuery.data?.nodes ?? []).filter((n) => n.node_role !== 'mixel');
   const allNodePanels = nodePanelsQuery.data?.panels ?? [];
   const mixgatePanels = allNodePanels.filter((p) => p.panel_type === 'mixgate' && p.enabled);
-  const thirdPartyPanels = allNodePanels.filter((p) => p.panel_type !== 'mixgate' && p.enabled);
+  const threeXUIPanels = allNodePanels.filter((p) => p.panel_type === '3xui' && p.enabled);
   const selectedFilterPanel = allNodePanels.find((p) => p.id === selectedFilterPanelId) ?? null;
   const selectedModalPanel = allNodePanels.find((p) => p.id === selectedModalPanelId) ?? null;
+  const canManageSelectedFilterPanel = Boolean(
+    selectedFilterPanel &&
+      canManage &&
+      (selectedFilterPanel.panel_type === '3xui'
+        ? selectedFilterPanel.permission_level !== 'read_only'
+        : selectedFilterPanel.permission_level === 'full_control'),
+  );
+  const modalTarget3xUIUnsupported = Boolean(
+    (selectedModalPanel?.panel_type === '3xui' || editingRemote?.panel.panel_type === '3xui') &&
+      !is3xUISupportedProtocol(protocol),
+  );
   const remoteEligibleNodes = (remoteNodesQuery.data?.nodes ?? []).filter((n) => n.node_role !== 'mixel');
   const rawRemoteInbounds = remoteInboundsQuery.data?.inbounds ?? [];
   const remoteInbounds = useMemo(() => {
@@ -1306,16 +1332,20 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         ),
       });
     }
-    for (const p of thirdPartyPanels) {
+    for (const p of threeXUIPanels) {
       opts.push({
         value: `panel:${p.id}`,
         label: p.name,
-        description: `${p.public_host || p.base_url} · ${t.inbounds.thirdPartyReadOnly}`,
-        rightSlot: <Badge tone="neutral">{t.inbounds.readOnlyBadge}</Badge>,
+        description: `${p.public_host || p.base_url} (${p.status})`,
+        rightSlot: (
+          <Badge tone={p.permission_level === 'read_only' ? 'neutral' : 'emerald'}>
+            {p.permission_level === 'read_only' ? t.inbounds.readOnlyBadge : t.inbounds.badge3xUI}
+          </Badge>
+        ),
       });
     }
     return opts;
-  }, [nodes, mixgatePanels, thirdPartyPanels, t]);
+  }, [nodes, mixgatePanels, threeXUIPanels, t]);
 
   const rawInbounds = inboundsQuery.data?.inbounds ?? [];
   const inbounds = useMemo(() => {
@@ -1466,6 +1496,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   label: p.name,
                   rightSlot: <Badge tone="indigo">{t.inbounds.badgeMixGatePanel}</Badge>,
                 })),
+                ...threeXUIPanels.map((p) => ({
+                  value: `panel:${p.id}`,
+                  label: p.name,
+                  rightSlot: <Badge tone="emerald">{t.inbounds.badge3xUI}</Badge>,
+                })),
               ]}
             />
           </div>
@@ -1545,10 +1580,12 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         <div className="mg-sharp overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-sharp)] bg-inset px-4 py-2.5">
             <div className="flex items-center gap-2 text-xs">
-              <Badge tone="indigo">{t.inbounds.badgeMixGatePanel}</Badge>
+              <Badge tone={selectedFilterPanel.panel_type === '3xui' ? 'emerald' : 'indigo'}>
+                {selectedFilterPanel.panel_type === '3xui' ? t.inbounds.badge3xUI : t.inbounds.badgeMixGatePanel}
+              </Badge>
               <span className="font-semibold text-ink">{selectedFilterPanel.name}</span>
               <span className="font-mono text-[11px] text-inkMuted">{selectedFilterPanel.public_host || selectedFilterPanel.base_url}</span>
-              {selectedFilterPanel.permission_level !== 'full_control' && (
+              {!canManageSelectedFilterPanel && (
                 <Badge tone="amber">{t.inbounds.readOnlyBadge}</Badge>
               )}
             </div>
@@ -1595,7 +1632,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       </Badge>
                     </td>
                     <td className="px-4 text-end">
-                      {canManage && selectedFilterPanel.permission_level === 'full_control' && (
+                      {canManageSelectedFilterPanel && (
                         <div className="inline-flex items-center gap-1">
                           <Switch
                             checked={rinb.enabled}
@@ -1964,6 +2001,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   updateMutation.isPending ||
                   createRemoteMutation.isPending ||
                   updateRemoteMutation.isPending ||
+                  modalTarget3xUIUnsupported ||
                   (protocol === 'amneziawg' && awgErrors.length > 0)
                 }
               >
@@ -2039,8 +2077,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       placeholder="--"
                       options={targetNodeOptions}
                     />
-                    {selectedModalPanel && selectedModalPanel.panel_type !== 'mixgate' && (
+                    {selectedModalPanel && selectedModalPanel.panel_type === '3xui' && selectedModalPanel.permission_level === 'read_only' && (
                       <p className="mt-1 text-[11px] text-warn">{t.inbounds.thirdPartyReadOnlyHint}</p>
+                    )}
+                    {modalTarget3xUIUnsupported && (
+                      <p className="mt-1 text-[11px] text-warn">{t.inbounds.threeXUIUnsupportedProto}</p>
                     )}
                     {selectedModalPanel && selectedModalPanel.panel_type === 'mixgate' && selectedModalPanel.permission_level !== 'full_control' && (
                       <p className="mt-1 text-[11px] text-warn">{t.inbounds.fedFullControlRequired}</p>

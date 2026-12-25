@@ -585,8 +585,12 @@ func (s *Server) handleNodePanelCreateInbound(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	if panel.PermissionLevel != models.PermFullControl {
-		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to create remote inbounds")
+	if panel.PanelType == models.PanelTypeMixGate && panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "mixgate federated panel permission_level must be full_control to create remote inbounds")
+		return
+	}
+	if panel.PanelType == models.PanelType3xUI && panel.PermissionLevel == models.PermReadOnly {
+		writeError(w, http.StatusForbidden, "3x-ui panel is read_only")
 		return
 	}
 
@@ -597,6 +601,9 @@ func (s *Server) handleNodePanelCreateInbound(w http.ResponseWriter, r *http.Req
 		Protocol       string          `json:"protocol"`
 		ListenPort     int             `json:"listen_port"`
 		Port           int             `json:"port"`
+		Listen         string          `json:"listen"`
+		TotalBytes     int64           `json:"total_bytes"`
+		ExpiryTime     int64           `json:"expiry_time"`
 		Settings       json.RawMessage `json:"settings"`
 		StreamSettings string          `json:"stream_settings"`
 		Enabled        *bool           `json:"enabled"`
@@ -639,6 +646,9 @@ func (s *Server) handleNodePanelCreateInbound(w http.ResponseWriter, r *http.Req
 			writeRemoteErr(w, err)
 			return
 		}
+		if list, lErr := client.ListInbounds(r.Context()); lErr == nil {
+			_ = s.store.UpdateNodePanelTelemetry(r.Context(), panel.ID, models.PanelStatusOnline, panel.DetectedVersion, "", panel.CPUUsage, panel.RAMUsage, panel.OnlineClients, len(list), "")
+		}
 		writeJSON(w, http.StatusCreated, map[string]any{"inbound": created})
 		return
 	}
@@ -652,30 +662,37 @@ func (s *Server) handleNodePanelCreateInbound(w http.ResponseWriter, r *http.Req
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	settingsStr := `{"clients":[],"decryption":"none"}`
-	if len(req.Settings) > 0 {
-		settingsStr = string(req.Settings)
-	}
-	streamStr := req.StreamSettings
-	if strings.TrimSpace(streamStr) == "" {
-		streamStr = `{"network":"tcp","security":"none"}`
-	}
 	remark := strings.TrimSpace(req.Remark)
 	if remark == "" {
 		remark = strings.TrimSpace(req.Tag)
 	}
-	created, err := client.AddInbound(r.Context(), threexui.AddInboundRequest{
-		Remark:         remark,
-		Enable:         enabled,
-		Port:           port,
-		Protocol:       req.Protocol,
-		Settings:       settingsStr,
-		StreamSettings: streamStr,
-		Sniffing:       `{"enabled":true,"destOverride":["http","tls","quic"]}`,
-	})
+	expiryMs := req.ExpiryTime
+	if expiryMs > 0 && expiryMs < 1_000_000_000_000 {
+		expiryMs = expiryMs * 1000
+	}
+	payload, err := threexui.BuildInboundPayload(
+		req.Protocol,
+		remark,
+		port,
+		req.Listen,
+		req.TotalBytes,
+		expiryMs,
+		enabled,
+		req.Settings,
+		req.StreamSettings,
+		"",
+	)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	created, err := client.AddInbound(r.Context(), payload)
 	if err != nil {
 		writeRemoteErr(w, err)
 		return
+	}
+	if list, lErr := client.ListInbounds(r.Context()); lErr == nil {
+		_ = s.store.UpdateNodePanelTelemetry(r.Context(), panel.ID, models.PanelStatusOnline, panel.DetectedVersion, "", panel.CPUUsage, panel.RAMUsage, panel.OnlineClients, len(list), "")
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"inbound": created})
 }
@@ -685,12 +702,12 @@ func (s *Server) handleNodePanelUpdateInbound(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	if panel.PanelType != models.PanelTypeMixGate {
-		writeError(w, http.StatusBadRequest, "remote inbound editing is only supported on federated MixGate panels")
+	if panel.PanelType == models.PanelTypeMixGate && panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to update remote inbounds")
 		return
 	}
-	if panel.PermissionLevel != models.PermFullControl {
-		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to update remote inbounds")
+	if panel.PanelType == models.PanelType3xUI && panel.PermissionLevel == models.PermReadOnly {
+		writeError(w, http.StatusForbidden, "3x-ui panel is read_only")
 		return
 	}
 	inboundID, err := strconv.ParseInt(r.PathValue("inboundId"), 10, 64)
@@ -699,13 +716,17 @@ func (s *Server) handleNodePanelUpdateInbound(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var req struct {
-		Tag        string          `json:"tag"`
-		Remark     *string         `json:"remark"`
-		Protocol   string          `json:"protocol"`
-		ListenPort int             `json:"listen_port"`
-		Port       int             `json:"port"`
-		Settings   json.RawMessage `json:"settings"`
-		Enabled    *bool           `json:"enabled"`
+		Tag            string          `json:"tag"`
+		Remark         *string         `json:"remark"`
+		Protocol       string          `json:"protocol"`
+		ListenPort     int             `json:"listen_port"`
+		Port           int             `json:"port"`
+		Listen         string          `json:"listen"`
+		TotalBytes     *int64          `json:"total_bytes"`
+		ExpiryTime     *int64          `json:"expiry_time"`
+		Settings       json.RawMessage `json:"settings"`
+		StreamSettings string          `json:"stream_settings"`
+		Enabled        *bool           `json:"enabled"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid inbound update payload")
@@ -715,19 +736,98 @@ func (s *Server) handleNodePanelUpdateInbound(w http.ResponseWriter, r *http.Req
 	if port == 0 {
 		port = req.Port
 	}
-	client, err := s.newMixGateClient(panel, creds)
+
+	if panel.PanelType == models.PanelTypeMixGate {
+		client, err := s.newMixGateClient(panel, creds)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		updated, err := client.UpdateInbound(r.Context(), inboundID, mixgatefed.CreateInboundRequest{
+			Tag:        strings.TrimSpace(req.Tag),
+			Remark:     req.Remark,
+			Protocol:   strings.TrimSpace(req.Protocol),
+			ListenPort: port,
+			Settings:   req.Settings,
+			Enabled:    req.Enabled,
+		})
+		if err != nil {
+			writeRemoteErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"inbound": updated})
+		return
+	}
+
+	client, err := s.new3xUIClient(panel, creds)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	updated, err := client.UpdateInbound(r.Context(), inboundID, mixgatefed.CreateInboundRequest{
-		Tag:        strings.TrimSpace(req.Tag),
-		Remark:     req.Remark,
-		Protocol:   strings.TrimSpace(req.Protocol),
-		ListenPort: port,
-		Settings:   req.Settings,
-		Enabled:    req.Enabled,
-	})
+	existing, err := client.GetInbound(r.Context(), inboundID)
+	if err != nil {
+		writeRemoteErr(w, err)
+		return
+	}
+	proto := strings.TrimSpace(req.Protocol)
+	if proto == "" {
+		proto = existing.Protocol
+	}
+	remark := existing.Remark
+	if req.Remark != nil && strings.TrimSpace(*req.Remark) != "" {
+		remark = strings.TrimSpace(*req.Remark)
+	} else if strings.TrimSpace(req.Tag) != "" {
+		remark = strings.TrimSpace(req.Tag)
+	}
+	if port == 0 {
+		port = existing.Port
+	}
+	listen := strings.TrimSpace(req.Listen)
+	if listen == "" {
+		listen = existing.Listen
+	}
+	totalBytes := existing.Total
+	if req.TotalBytes != nil {
+		totalBytes = *req.TotalBytes
+	}
+	expiryMs := existing.ExpiryTime
+	if req.ExpiryTime != nil {
+		v := *req.ExpiryTime
+		if v > 0 && v < 1_000_000_000_000 {
+			v = v * 1000
+		}
+		expiryMs = v
+	}
+	enabled := existing.Enable
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	streamStr := strings.TrimSpace(req.StreamSettings)
+	if streamStr == "" && len(req.Settings) == 0 {
+		streamStr = existing.StreamSettings
+	}
+	payload, err := threexui.BuildInboundPayload(
+		proto,
+		remark,
+		port,
+		listen,
+		totalBytes,
+		expiryMs,
+		enabled,
+		req.Settings,
+		streamStr,
+		existing.Settings,
+	)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	payload.Up = existing.Up
+	payload.Down = existing.Down
+	if strings.TrimSpace(existing.Sniffing) != "" {
+		payload.Sniffing = existing.Sniffing
+	}
+	updated, err := client.UpdateInbound(r.Context(), inboundID, payload)
 	if err != nil {
 		writeRemoteErr(w, err)
 		return
@@ -740,12 +840,12 @@ func (s *Server) handleNodePanelToggleInbound(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	if panel.PanelType != models.PanelTypeMixGate {
-		writeError(w, http.StatusBadRequest, "remote inbound toggle is only supported on federated MixGate panels")
+	if panel.PanelType == models.PanelTypeMixGate && panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to toggle remote inbounds")
 		return
 	}
-	if panel.PermissionLevel != models.PermFullControl {
-		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to toggle remote inbounds")
+	if panel.PanelType == models.PanelType3xUI && panel.PermissionLevel == models.PermReadOnly {
+		writeError(w, http.StatusForbidden, "3x-ui panel is read_only")
 		return
 	}
 	inboundID, err := strconv.ParseInt(r.PathValue("inboundId"), 10, 64)
@@ -753,17 +853,51 @@ func (s *Server) handleNodePanelToggleInbound(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "invalid inbound id")
 		return
 	}
-	client, err := s.newMixGateClient(panel, creds)
+	if panel.PanelType == models.PanelTypeMixGate {
+		client, err := s.newMixGateClient(panel, creds)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		enabled, err := client.ToggleInbound(r.Context(), inboundID)
+		if err != nil {
+			writeRemoteErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled})
+		return
+	}
+
+	client, err := s.new3xUIClient(panel, creds)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	enabled, err := client.ToggleInbound(r.Context(), inboundID)
+	existing, err := client.GetInbound(r.Context(), inboundID)
 	if err != nil {
 		writeRemoteErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled})
+	nextEnable := !existing.Enable
+	_, err = client.UpdateInbound(r.Context(), inboundID, threexui.AddInboundRequest{
+		Up:             existing.Up,
+		Down:           existing.Down,
+		Total:          existing.Total,
+		Remark:         existing.Remark,
+		Enable:         nextEnable,
+		ExpiryTime:     existing.ExpiryTime,
+		Listen:         existing.Listen,
+		Port:           existing.Port,
+		Protocol:       existing.Protocol,
+		Settings:       existing.Settings,
+		StreamSettings: existing.StreamSettings,
+		Sniffing:       existing.Sniffing,
+	})
+	if err != nil {
+		writeRemoteErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": nextEnable})
 }
 
 func (s *Server) handleNodePanelDeleteInbound(w http.ResponseWriter, r *http.Request) {
@@ -771,12 +905,12 @@ func (s *Server) handleNodePanelDeleteInbound(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	if panel.PanelType != models.PanelTypeMixGate {
-		writeError(w, http.StatusBadRequest, "remote inbound deletion is only supported on federated MixGate panels")
+	if panel.PanelType == models.PanelTypeMixGate && panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to delete remote inbounds")
 		return
 	}
-	if panel.PermissionLevel != models.PermFullControl {
-		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to delete remote inbounds")
+	if panel.PanelType == models.PanelType3xUI && panel.PermissionLevel == models.PermReadOnly {
+		writeError(w, http.StatusForbidden, "3x-ui panel is read_only")
 		return
 	}
 	inboundID, err := strconv.ParseInt(r.PathValue("inboundId"), 10, 64)
@@ -784,7 +918,24 @@ func (s *Server) handleNodePanelDeleteInbound(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "invalid inbound id")
 		return
 	}
-	client, err := s.newMixGateClient(panel, creds)
+	if panel.PanelType == models.PanelTypeMixGate {
+		client, err := s.newMixGateClient(panel, creds)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := client.DeleteInbound(r.Context(), inboundID); err != nil {
+			writeRemoteErr(w, err)
+			return
+		}
+		if list, lErr := client.ListInbounds(r.Context()); lErr == nil {
+			_ = s.store.UpdateNodePanelTelemetry(r.Context(), panel.ID, models.PanelStatusOnline, panel.DetectedVersion, "", panel.CPUUsage, panel.RAMUsage, panel.OnlineClients, len(list), "")
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
+		return
+	}
+
+	client, err := s.new3xUIClient(panel, creds)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -792,6 +943,9 @@ func (s *Server) handleNodePanelDeleteInbound(w http.ResponseWriter, r *http.Req
 	if err := client.DeleteInbound(r.Context(), inboundID); err != nil {
 		writeRemoteErr(w, err)
 		return
+	}
+	if list, lErr := client.ListInbounds(r.Context()); lErr == nil {
+		_ = s.store.UpdateNodePanelTelemetry(r.Context(), panel.ID, models.PanelStatusOnline, panel.DetectedVersion, "", panel.CPUUsage, panel.RAMUsage, panel.OnlineClients, len(list), "")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }

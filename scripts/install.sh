@@ -444,11 +444,13 @@ configure_mixgate_sudoers() {
   tmp_sudoers="$(mktemp)"
   cat > "${tmp_sudoers}" <<EOF
 Defaults:mixgate !requiretty
-mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload, ${APPLY_UPDATE_HELPER} /var/lib/mixgate/tmp/.mixgate-master-update-*.tmp
+mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload, ${APPLY_UPDATE_HELPER} *
 EOF
+  chown root:root "${tmp_sudoers}"
   chmod 0440 "${tmp_sudoers}"
   if visudo -cf "${tmp_sudoers}" >/dev/null 2>&1; then
     mv -f "${tmp_sudoers}" "${sudoers_file}"
+    chown root:root "${sudoers_file}"
     chmod 0440 "${sudoers_file}"
   else
     rm -f "${tmp_sudoers}"

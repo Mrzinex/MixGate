@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Key, Lock, User } from '../components/icons';
-import { BrandLogo } from '../components/BrandLogo';
+import { MixGateLogo } from '../components/MixGateLogo';
 import { GithubIcon } from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { getBasePath } from '../lib/basePath';
@@ -63,7 +63,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
       <div className="w-full max-w-[380px]">
         <div className="mb-6 text-center">
           <div className="mg-glass mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-[20px]">
-            <BrandLogo className="h-8 w-8" />
+            <MixGateLogo size={36} className="h-9 w-9" />
           </div>
           <h1 className="text-[22px] font-semibold tracking-tight text-ink">{t.appName}</h1>
           <p className="mt-1 text-xs text-inkMuted">

@@ -321,11 +321,13 @@ configure_mixgate_sudoers() {
   tmp_sudoers="$(mktemp)"
   cat > "${tmp_sudoers}" <<EOF
 Defaults:mixgate !requiretty
-mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload, ${APPLY_UPDATE_HELPER} /var/lib/mixgate/tmp/.mixgate-master-update-*.tmp
+mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload, ${APPLY_UPDATE_HELPER} *
 EOF
+  chown root:root "${tmp_sudoers}"
   chmod 0440 "${tmp_sudoers}"
   if visudo -cf "${tmp_sudoers}" >/dev/null 2>&1; then
     mv -f "${tmp_sudoers}" "${sudoers_file}"
+    chown root:root "${sudoers_file}"
     chmod 0440 "${sudoers_file}"
   else
     rm -f "${tmp_sudoers}"
@@ -405,6 +407,8 @@ prepare_bot_environment() {
 
 option_prepare_bot_service() {
   log_info "Preparing Telegram Sales Bot prerequisites and systemd service unit..."
+  install_apply_update_helper
+  configure_mixgate_sudoers
   prepare_bot_environment
   log_ok "mixgate-bot.service and Python 3 venv prerequisites are ready."
 }
@@ -459,6 +463,8 @@ atomic_upgrade_tag() {
   install -m 0755 "${tmp_dir}/mix.sh" "${CLI_PATH}"
   ln -sf "${CLI_PATH}" "${CLI_ALIAS}"
 
+  install_apply_update_helper
+  configure_mixgate_sudoers
   prepare_bot_environment
 
   if systemctl list-unit-files | grep -q "^${SERVICE_NAME}"; then

@@ -602,6 +602,216 @@ func (c *Client) AddInbound(ctx context.Context, req AddInboundRequest) (*Inboun
 	return &inb, nil
 }
 
+func (c *Client) UpdateInbound(ctx context.Context, id int64, req AddInboundRequest) (*Inbound, error) {
+	raw, err := c.doRequest(ctx, http.MethodPost, fmt.Sprintf("/panel/api/inbounds/update/%d", id), req)
+	if err != nil {
+		return nil, err
+	}
+	var inb Inbound
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &inb)
+	}
+	return &inb, nil
+}
+
+func (c *Client) DeleteInbound(ctx context.Context, id int64) error {
+	_, err := c.doRequest(ctx, http.MethodPost, fmt.Sprintf("/panel/api/inbounds/del/%d", id), nil)
+	return err
+}
+
+func IsSupported3xUIProtocol(proto string) bool {
+	switch strings.ToLower(strings.TrimSpace(proto)) {
+	case "vless", "vmess", "trojan", "shadowsocks", "socks", "socks5", "http", "dokodemo", "dokodemo-door", "hysteria2", "mtproto":
+		return true
+	default:
+		return false
+	}
+}
+
+func Normalize3xUIProtocol(proto string) string {
+	switch strings.ToLower(strings.TrimSpace(proto)) {
+	case "socks5":
+		return "socks"
+	case "dokodemo":
+		return "dokodemo-door"
+	default:
+		return strings.ToLower(strings.TrimSpace(proto))
+	}
+}
+
+func BuildInboundPayload(
+	protocol string,
+	remark string,
+	port int,
+	listen string,
+	totalBytes int64,
+	expiryTimeMs int64,
+	enable bool,
+	rawSettings json.RawMessage,
+	rawStreamSettings string,
+	existingSettings string,
+) (AddInboundRequest, error) {
+	if !IsSupported3xUIProtocol(protocol) {
+		return AddInboundRequest{}, fmt.Errorf("protocol %q is not supported on 3x-UI panels; use an Xray protocol (vless, vmess, trojan, shadowsocks, socks5, http, dokodemo)", protocol)
+	}
+	normProto := Normalize3xUIProtocol(protocol)
+	if port < 1 || port > 65535 {
+		return AddInboundRequest{}, errors.New("port must be between 1 and 65535")
+	}
+
+	var parsed map[string]any
+	if len(rawSettings) > 0 {
+		_ = json.Unmarshal(rawSettings, &parsed)
+	}
+	if parsed == nil {
+		parsed = map[string]any{}
+	}
+
+	existingClients := []any{}
+	if strings.TrimSpace(existingSettings) != "" {
+		var ex map[string]any
+		if json.Unmarshal([]byte(existingSettings), &ex) == nil {
+			if cl, ok := ex["clients"].([]any); ok {
+				existingClients = cl
+			}
+		}
+	}
+
+	settingsObj := map[string]any{}
+	if _, already3x := parsed["clients"]; already3x {
+		settingsObj = parsed
+		if normProto == "vless" {
+			if fb, ok := settingsObj["fallbacks"].([]any); ok && len(fb) == 0 {
+				delete(settingsObj, "fallbacks")
+			}
+		}
+	} else {
+		switch normProto {
+		case "vless":
+			decryption := "none"
+			if d, ok := parsed["decryption"].(string); ok && strings.TrimSpace(d) != "" {
+				decryption = strings.TrimSpace(d)
+			}
+			settingsObj["clients"] = existingClients
+			settingsObj["decryption"] = decryption
+		case "vmess":
+			settingsObj["clients"] = existingClients
+		case "trojan":
+			settingsObj["clients"] = existingClients
+		case "shadowsocks":
+			method := "2022-blake3-aes-128-gcm"
+			if m, ok := parsed["method"].(string); ok && strings.TrimSpace(m) != "" {
+				method = strings.TrimSpace(m)
+			}
+			settingsObj["method"] = method
+			if pw, ok := parsed["password"].(string); ok && strings.TrimSpace(pw) != "" {
+				settingsObj["password"] = strings.TrimSpace(pw)
+			}
+			settingsObj["network"] = "tcp,udp"
+			if nw, ok := parsed["network"].(string); ok && strings.TrimSpace(nw) != "" {
+				settingsObj["network"] = strings.TrimSpace(nw)
+			}
+			settingsObj["clients"] = existingClients
+		default:
+			settingsObj["clients"] = existingClients
+		}
+	}
+
+	if listen == "" {
+		if l, ok := parsed["listen_ip"].(string); ok {
+			listen = strings.TrimSpace(l)
+		}
+	}
+
+	streamStr := strings.TrimSpace(rawStreamSettings)
+	if streamStr == "" {
+		network := "tcp"
+		if nw, ok := parsed["network"].(string); ok && strings.TrimSpace(nw) != "" {
+			n := strings.ToLower(strings.TrimSpace(nw))
+			if n == "raw" {
+				n = "tcp"
+			}
+			network = n
+		}
+		security := "none"
+		if sec, ok := parsed["security"].(string); ok && strings.TrimSpace(sec) != "" {
+			security = strings.ToLower(strings.TrimSpace(sec))
+		}
+		streamObj := map[string]any{
+			"network":  network,
+			"security": security,
+		}
+		if security == "reality" {
+			rs := map[string]any{}
+			if dest, ok := parsed["reality_dest"].(string); ok && dest != "" {
+				rs["dest"] = dest
+				rs["target"] = dest
+			}
+			if sns, ok := parsed["reality_server_names"]; ok {
+				rs["serverNames"] = sns
+			}
+			if pk, ok := parsed["reality_private_key"].(string); ok && pk != "" {
+				rs["privateKey"] = pk
+			}
+			if sids, ok := parsed["reality_short_ids"]; ok {
+				rs["shortIds"] = sids
+			}
+			streamObj["realitySettings"] = rs
+		} else if security == "tls" {
+			ts := map[string]any{}
+			if sn, ok := parsed["tls_server_name"].(string); ok && sn != "" {
+				ts["serverName"] = sn
+			}
+			streamObj["tlsSettings"] = ts
+		}
+		if network == "ws" {
+			ws := map[string]any{"path": "/"}
+			if p, ok := parsed["http_path"].(string); ok && p != "" {
+				ws["path"] = p
+			}
+			if h, ok := parsed["http_host"].(string); ok && h != "" {
+				ws["host"] = h
+			}
+			streamObj["wsSettings"] = ws
+		} else if network == "grpc" {
+			gs := map[string]any{"serviceName": "grpc"}
+			if sn, ok := parsed["grpc_service_name"].(string); ok && sn != "" {
+				gs["serviceName"] = sn
+			}
+			streamObj["grpcSettings"] = gs
+		} else if network == "xhttp" {
+			xh := map[string]any{"path": "/"}
+			if p, ok := parsed["http_path"].(string); ok && p != "" {
+				xh["path"] = p
+			}
+			streamObj["xhttpSettings"] = xh
+		}
+		if b, err := json.Marshal(streamObj); err == nil {
+			streamStr = string(b)
+		} else {
+			streamStr = `{"network":"tcp","security":"none"}`
+		}
+	}
+
+	settingsBytes, err := json.Marshal(settingsObj)
+	if err != nil {
+		return AddInboundRequest{}, fmt.Errorf("encode 3x-ui settings: %w", err)
+	}
+
+	return AddInboundRequest{
+		Total:          totalBytes,
+		Remark:         strings.TrimSpace(remark),
+		Enable:         enable,
+		ExpiryTime:     expiryTimeMs,
+		Listen:         listen,
+		Port:           port,
+		Protocol:       normProto,
+		Settings:       string(settingsBytes),
+		StreamSettings: streamStr,
+		Sniffing:       `{"enabled":true,"destOverride":["http","tls","quic"],"metadataOnly":false,"routeOnly":false}`,
+	}, nil
+}
+
 func (c *Client) GetOnlineClients(ctx context.Context) ([]string, error) {
 	raw, err := c.doRequest(ctx, http.MethodPost, "/panel/api/inbounds/onlines", nil)
 	if err != nil {

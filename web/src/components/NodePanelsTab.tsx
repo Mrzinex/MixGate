@@ -85,7 +85,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
   const [pTotpSecret, setPTotpSecret] = useState('');
   const [pTlsMode, setPTlsMode] = useState<NodePanelTLSMode>('verify');
   const [pPinnedSha256, setPPinnedSha256] = useState('');
-  const [pPermLevel, setPPermLevel] = useState<FederationPermissionLevel>('client_management');
+  const [pPermLevel, setPPermLevel] = useState<FederationPermissionLevel>('full_control');
   const [pApiGen, setPApiGen] = useState<ThreeXUIAPIGeneration>('auto');
   const [pEnabled, setPEnabled] = useState(true);
   const [pError, setPError] = useState('');
@@ -149,7 +149,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
     setPTotpSecret('');
     setPTlsMode('verify');
     setPPinnedSha256('');
-    setPPermLevel('client_management');
+    setPPermLevel('full_control');
     setPApiGen('auto');
     setPEnabled(true);
     setPError('');
@@ -416,9 +416,12 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
     [localClients, t],
   );
 
-  const permBadge = (level: FederationPermissionLevel) => {
-    if (level === 'full_control') return <Badge tone="emerald">{t.nodes.permFullControl}</Badge>;
-    if (level === 'client_management') return <Badge tone="amber">{t.nodes.permClientMgmt}</Badge>;
+  const permBadge = (level: FederationPermissionLevel, panelType?: string) => {
+    if (level === 'full_control') return <Badge tone="emerald">{t.nodes.permFullMgmt}</Badge>;
+    if (level === 'client_management') {
+      if (panelType === '3xui') return <Badge tone="emerald">{t.nodes.permFullMgmt}</Badge>;
+      return <Badge tone="amber">{t.nodes.permClientMgmt}</Badge>;
+    }
     return <Badge tone="neutral">{t.nodes.permReadOnly}</Badge>;
   };
 
@@ -464,7 +467,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                               ? `3x-ui${panel.api_generation === 'v3_modern' ? ' v3' : panel.api_generation === 'v2_legacy' ? ' v2' : ''}`
                               : 'MixGate'}
                           </Badge>
-                          {permBadge(panel.permission_level)}
+                          {permBadge(panel.permission_level, panel.panel_type)}
                         </div>
                         <div dir="ltr" className="truncate font-mono text-xs text-inkMuted">
                           {panel.base_url}
@@ -1025,7 +1028,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
         footer={
           <div className="flex w-full items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {explorerPanel && permBadge(explorerPanel.permission_level)}
+              {explorerPanel && permBadge(explorerPanel.permission_level, explorerPanel.panel_type)}
             </div>
             <Button size="sm" variant="secondary" onClick={() => setExplorerPanel(null)}>
               {t.close}

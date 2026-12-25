@@ -26,7 +26,7 @@ import type { Admin } from '../types';
 import { useI18n } from '../i18n/I18nContext';
 import { canAccessSection, type SectionKey } from '../lib/permissions';
 import { cn } from '../lib/utils';
-import { BrandLogo } from './BrandLogo';
+import { MixGateLogo } from './MixGateLogo';
 import { Tooltip } from './ui/Tooltip';
 
 interface LayoutProps {
@@ -221,8 +221,8 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-glass)] px-4">
         <div className="flex items-center gap-2.5">
-          <div className="mg-sharp flex h-8 w-8 items-center justify-center rounded-[9px]">
-            <BrandLogo className="h-5 w-5" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-[9px]">
+            <MixGateLogo size={26} className="h-[26px] w-[26px]" />
           </div>
           <span className="text-[15px] font-semibold tracking-tight text-ink">{t.appName}</span>
         </div>
