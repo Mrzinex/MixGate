@@ -16,6 +16,7 @@ SERVICE_FILE="/etc/systemd/system/mixgate.service"
 NODE_SERVICE_FILE="/etc/systemd/system/node_mix.service"
 BOT_DIR="/opt/mixgate-bot"
 BOT_SERVICE_FILE="/etc/systemd/system/mixgate-bot.service"
+APPLY_UPDATE_HELPER="/usr/local/libexec/mixgate-apply-update"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -360,6 +361,78 @@ EOF
   chmod 0644 "${rules_file}"
 }
 
+install_apply_update_helper() {
+  mkdir -p /usr/local/libexec "${DATA_DIR}/tmp"
+  chown mixgate:mixgate "${DATA_DIR}/tmp"
+  chmod 0700 "${DATA_DIR}/tmp"
+  printf '%s\n' '#!/usr/bin/env bash' > "${APPLY_UPDATE_HELPER}"
+  cat >> "${APPLY_UPDATE_HELPER}" <<'EOF'
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: mixgate-apply-update <staged-binary-path>" >&2
+  exit 1
+fi
+
+STAGED_BIN="$1"
+STAGING_DIR="/var/lib/mixgate/tmp"
+TARGET_BIN="/usr/local/bin/mixgate-master"
+
+if [[ -z "${STAGED_BIN}" || "${STAGED_BIN}" == *".."* ]]; then
+  echo "invalid staged binary path" >&2
+  exit 1
+fi
+
+if [[ -L "${STAGED_BIN}" || ! -f "${STAGED_BIN}" || ! -s "${STAGED_BIN}" ]]; then
+  echo "staged binary must be a non-empty regular file" >&2
+  exit 1
+fi
+
+STAGING_REAL="$(readlink -f -- "${STAGING_DIR}")"
+RESOLVED_BIN="$(readlink -f -- "${STAGED_BIN}")"
+if [[ -z "${STAGING_REAL}" || -z "${RESOLVED_BIN}" ]]; then
+  echo "failed to resolve staging paths" >&2
+  exit 1
+fi
+
+if [[ "$(dirname -- "${RESOLVED_BIN}")" != "${STAGING_REAL}" ]]; then
+  echo "staged binary must reside directly inside ${STAGING_DIR}" >&2
+  exit 1
+fi
+
+BASE_NAME="$(basename -- "${RESOLVED_BIN}")"
+if [[ ! "${BASE_NAME}" =~ ^\.mixgate-master-update-[A-Za-z0-9._-]+\.tmp$ ]]; then
+  echo "unexpected staged binary filename: ${BASE_NAME}" >&2
+  exit 1
+fi
+
+ELF_MAGIC="$(od -An -tx1 -N4 -- "${RESOLVED_BIN}" | tr -d ' \n\r\t')"
+if [[ "${ELF_MAGIC}" != "7f454c46" ]]; then
+  echo "staged binary is not a valid ELF executable" >&2
+  exit 1
+fi
+
+if [[ -f "${TARGET_BIN}" ]]; then
+  cp -f -- "${TARGET_BIN}" "${TARGET_BIN}.bak"
+  chown root:root "${TARGET_BIN}.bak"
+  chmod 0755 "${TARGET_BIN}.bak"
+fi
+
+TMP_DEST="/usr/local/bin/.mixgate-master.apply.$$"
+trap 'rm -f -- "${TMP_DEST}"' EXIT
+install -o root -g root -m 0755 -- "${RESOLVED_BIN}" "${TMP_DEST}"
+mv -f -- "${TMP_DEST}" "${TARGET_BIN}"
+trap - EXIT
+rm -f -- "${RESOLVED_BIN}"
+
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet mixgate.service 2>/dev/null; then
+  systemctl --no-block restart mixgate.service
+fi
+EOF
+  chown root:root "${APPLY_UPDATE_HELPER}"
+  chmod 0755 "${APPLY_UPDATE_HELPER}"
+}
+
 configure_mixgate_sudoers() {
   local sudoers_file="/etc/sudoers.d/mixgate"
   local tmp_sudoers nginx_bin systemctl_bin
@@ -371,7 +444,7 @@ configure_mixgate_sudoers() {
   tmp_sudoers="$(mktemp)"
   cat > "${tmp_sudoers}" <<EOF
 Defaults:mixgate !requiretty
-mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload
+mixgate ALL=(root) NOPASSWD: ${nginx_bin} -t, ${systemctl_bin} reload nginx, ${systemctl_bin} start mixgate-bot, ${systemctl_bin} stop mixgate-bot, ${systemctl_bin} restart mixgate-bot, ${systemctl_bin} enable mixgate-bot, ${systemctl_bin} disable mixgate-bot, ${systemctl_bin} daemon-reload, ${APPLY_UPDATE_HELPER} /var/lib/mixgate/tmp/.mixgate-master-update-*.tmp
 EOF
   chmod 0440 "${tmp_sudoers}"
   if visudo -cf "${tmp_sudoers}" >/dev/null 2>&1; then
@@ -454,6 +527,7 @@ write_systemd_unit() {
     ln -sf /etc/nginx/sites-available/mixgate.conf /etc/nginx/sites-enabled/mixgate.conf
   fi
 
+  install_apply_update_helper
   configure_mixgate_sudoers
   configure_mixgate_polkit
   install_bot_prerequisites

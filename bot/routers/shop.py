@@ -23,6 +23,13 @@ from aiogram.types import (
 from aiogram.enums import ParseMode
 
 from config import ADMIN_ID
+from services.panel_api import (
+    get_category_panel_type,
+    get_category_wg_config_file,
+    get_order_panel_type,
+    wg_create_order_peer,
+    wg_get_live_client_and_traffic,
+)
 from core.state_stores import (
     user_states,
     USER_INBOUND_SELECTION,

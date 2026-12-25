@@ -53,6 +53,8 @@ from services.panel_api import (
     panel_create_client,
     panel_get_client_info,
     panel_get_client_traffic,
+    wg_create_order_peer as _wg_create_order_peer,
+    get_order_wg_config_file as _wg_cfg_for_order,
     panel_reset_client_traffic,
     panel_update_client_fields,
     panel_get_client_online_status,

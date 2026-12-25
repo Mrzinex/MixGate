@@ -3481,6 +3481,12 @@ from services.panel_api import (
     panel_reset_client_traffic,
     test_panel_connection,
     get_panel_status,
+    resolve_panel_server_info,
+    _rotate_panel_client_identity,
+    get_category_wg_config_file,
+    get_order_wg_config_file,
+    wg_rotate_order_peer,
+    wg_fetch_order_models,
     panel_get_client_links,
 )
 CONNECTOR = None
@@ -8979,7 +8985,6 @@ async def main():
         logger.info("=" * 60)
     
     try:
-        import sys
         sys.setrecursionlimit(10000)
         logger.info('Recursion limit increased to 10000')
         

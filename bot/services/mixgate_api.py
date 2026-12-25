@@ -218,6 +218,15 @@ class MixGateClient:
         groups = data.get("groups")
         return groups if isinstance(groups, list) else []
 
+    async def list_nodes(self) -> List[Dict[str, Any]]:
+        data = await self._request("GET", "/api/v1/nodes")
+        out: List[Dict[str, Any]] = []
+        for key in ("node_mix", "mixel", "nodes"):
+            items = data.get(key)
+            if isinstance(items, list):
+                out.extend(item for item in items if isinstance(item, dict))
+        return out
+
     async def list_clients(
         self,
         *,

@@ -486,7 +486,7 @@ async def _get_cached_config_links(order_id: int, force_refresh: bool = False):
     links = []
 
     if email and is_mixgate_configured():
-        raw_links = await panel_get_client_links(email)
+        raw_links, _sub_url, _wg_conf = await panel_get_client_links(email)
         if raw_links:
             for link in raw_links:
                 if isinstance(link, str) and (
@@ -988,8 +988,7 @@ async def send_config_with_qr_option(
         initial_orders.add(order_id)
 
     order = orders.get(str(order_id))
-    pass
-    if order and False:
+    if False:
         await wg_deliver_config(bot, chat_id, order_id, lang=lang, premium_emoji_fn=premium_emoji)
         return
     is_test = _is_test_order(order)
@@ -1580,7 +1579,7 @@ async def show_wireguard_config(callback: CallbackQuery):
     order = orders.get(str(order_id))
     pass
 
-    if order and order.get("user_id") == user_id and False:
+    if False:
         config_text = await wg_ensure_conf_text(order_id, order=order, force_refresh=True)
         if not config_text:
             await callback.answer(t('wireguard_config_not_found_f_fba79541b5', lang), show_alert=True)
@@ -1677,7 +1676,7 @@ async def send_wireguard_config_file(callback: CallbackQuery):
     order_id = int(callback.data.split("_")[2])
     order = orders.get(str(order_id))
     pass
-    if order and order.get("user_id") == user_id and False:
+    if False:
         sent_msg = await wg_send_conf_document(
             get_bot(),
             callback.message.chat.id,

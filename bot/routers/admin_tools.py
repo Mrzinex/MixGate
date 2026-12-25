@@ -192,13 +192,6 @@ async def close_chat(*args, **kwargs):
         return await main.close_chat(*args, **kwargs)
 
 
-async def test_panel_connection(*args, **kwargs):
-    import main
-    if hasattr(main, "test_panel_connection"):
-        return await main.test_panel_connection(*args, **kwargs)
-    return {}
-
-
 def build_sub_link_from_client(*args, **kwargs):
     import main
     if hasattr(main, "build_sub_link_from_client"):
@@ -250,7 +243,6 @@ def format_ticket_user_details(*args, **kwargs):
 from services.panel_api import (
     test_panel_connection,
     panel_get_inbounds,
-    test_panel_connection,
     ensure_sub_base_url,
     get_sub_base_url,
     panel_delete_client,
@@ -1046,7 +1038,8 @@ async def admin_test_panel(callback: CallbackQuery):
     
     lang = get_user(callback.from_user.id).get('lang', 'fa')
     await callback.message.edit_text(t('i18n_testing_connection', lang))
-    panel_result = await test_panel_connection()
+    panel_ok, panel_msg, panel_details = await test_panel_connection()
+    panel_details = panel_details if isinstance(panel_details, dict) else {}
     dns_targets = [
         ('Google DNS', '8.8.8.8'),
         ('Cloudflare DNS', '1.1.1.1'),
@@ -1091,18 +1084,18 @@ async def admin_test_panel(callback: CallbackQuery):
     text += t('status_2e5ef52720', lang, fa_parts=lambda: (f"{t('i18n_status_active', lang) if panel_enabled else t('i18n_status_inactive', lang)}",), en_parts=lambda: (f"{t('i18n_status_active', lang) if panel_enabled else t('i18n_status_inactive', lang)}",))
 
     if panel_enabled:
-        ping_display = f"{panel_result['ping']}ms" if panel_result['ping'] is not None else "❌"
+        panel_ping = panel_details.get('latency_ms')
+        ping_display = f"{panel_ping}ms" if panel_ping is not None else "❌"
         text += t('ping_5cdf6bfeca', lang, fa_parts=lambda: (f'{ping_display}',), en_parts=lambda: (f'{ping_display}',))
 
-        text += t('login_d10a75bf05', lang, fa_parts=lambda: (f"{('✅' if panel_result['login'] else '❌')}",), en_parts=lambda: (f"{('✅' if panel_result['login'] else '❌')}",))
-        if panel_result['login']:
-            text += t('inbounds_c9ab901235', lang, fa_parts=lambda: (f"{panel_result['inbounds']}",), en_parts=lambda: (f"{panel_result['inbounds']}",))
-        if panel_result['error']:
-            text += f"⚠️ {panel_result['error']}\n"
+        text += t('login_d10a75bf05', lang, fa_parts=lambda: (f"{('✅' if panel_ok else '❌')}",), en_parts=lambda: (f"{('✅' if panel_ok else '❌')}",))
+        if panel_ok:
+            inbounds_cnt = panel_details.get('inbounds_count', 0)
+            text += t('inbounds_c9ab901235', lang, fa_parts=lambda: (f"{inbounds_cnt}",), en_parts=lambda: (f"{inbounds_cnt}",))
+        elif panel_msg:
+            text += f"⚠️ {html.escape(str(panel_msg))}\n"
         text += "\n"
 
-    from config import is_mixgate_configured
-    pass
     if False:
         wg_res = await wg_test_connection()
         wg_ping = f"{wg_res['ping']}ms" if wg_res.get('ping') is not None else "❌"

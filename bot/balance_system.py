@@ -25,6 +25,7 @@ from aiogram.enums import ParseMode
 from utils.guards import admin_only
 from utils.helpers import safe_answer
 from utils.payment_guard import order_guard, payment_guard, PaymentInProgressError
+from services.panel_api import get_category_panel_type, get_category_wg_config_file
 
 
 def _cancel_balance_sms_reservation_safe(order_id: int) -> None:

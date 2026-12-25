@@ -237,3 +237,106 @@ func TestApplyUpdateMasterRelayFirstAndStallRetry(t *testing.T) {
 		t.Fatalf("expected direct GitHub fallback to be invoked")
 	}
 }
+
+func TestApplyUpdateNonRootStagesOutsideExeDirAndInvokesHelper(t *testing.T) {
+	payload := append([]byte{0x7f, 'E', 'L', 'F'}, []byte("mixgate-v0.9.5-elf-payload")...)
+	sumBytes := sha256.Sum256(payload)
+	validSHA := hex.EncodeToString(sumBytes[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v0.9.5/mixgate-master-linux-amd64" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	exeDir := t.TempDir()
+	exePath := filepath.Join(exeDir, "mixgate-master")
+	if err := os.WriteFile(exePath, []byte("old-root-owned-binary"), 0o755); err != nil {
+		t.Fatalf("write exe: %v", err)
+	}
+	stagingDir := filepath.Join(t.TempDir(), "mixgate-staging")
+
+	var capturedName string
+	var capturedArgs []string
+	var stagedExistsDuringHelper bool
+	var stagedDirMatches bool
+
+	err := ApplyUpdate(context.Background(), UpdateOptions{
+		BinaryName:     "mixgate-master",
+		TargetVersion:  "v0.9.5",
+		ExpectedSHA256: validSHA,
+		ExecutablePath: exePath,
+		StagingDir:     stagingDir,
+		ReleaseBaseURL: srv.URL,
+		GOARCH:         "amd64",
+		HTTPClient:     srv.Client(),
+		IsNonRoot:      func() bool { return true },
+		ExecCommand: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			capturedName = name
+			capturedArgs = append([]string(nil), args...)
+			if len(args) == 3 {
+				stagedPath := args[2]
+				if filepath.Dir(stagedPath) == stagingDir {
+					stagedDirMatches = true
+				}
+				if data, readErr := os.ReadFile(stagedPath); readErr == nil && string(data) == string(payload) {
+					stagedExistsDuringHelper = true
+				}
+				_ = os.Remove(stagedPath)
+			}
+			return []byte("ok"), nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("ApplyUpdate non-root failed: %v", err)
+	}
+
+	if capturedName != "sudo" {
+		t.Fatalf("expected sudo invocation, got %q", capturedName)
+	}
+	if len(capturedArgs) != 3 || capturedArgs[0] != "-n" || capturedArgs[1] != DefaultApplyHelperPath {
+		t.Fatalf("unexpected helper args: %v", capturedArgs)
+	}
+	if !stagedDirMatches || !stagedExistsDuringHelper {
+		t.Fatalf("expected staged binary to reside in %s with verified payload during helper call, got args=%v", stagingDir, capturedArgs)
+	}
+
+	entries, err := os.ReadDir(exeDir)
+	if err != nil {
+		t.Fatalf("readdir exeDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "mixgate-master" {
+		t.Fatalf("expected no temp files created in exeDir, found: %v", entries)
+	}
+
+	var failedStagedPath string
+	err = ApplyUpdate(context.Background(), UpdateOptions{
+		BinaryName:     "mixgate-master",
+		TargetVersion:  "v0.9.5",
+		ExpectedSHA256: validSHA,
+		ExecutablePath: exePath,
+		StagingDir:     stagingDir,
+		ReleaseBaseURL: srv.URL,
+		GOARCH:         "amd64",
+		HTTPClient:     srv.Client(),
+		IsNonRoot:      func() bool { return true },
+		ExecCommand: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if len(args) == 3 {
+				failedStagedPath = args[2]
+			}
+			return []byte("sudo: a password is required"), fmt.Errorf("exit status 1")
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "privileged apply helper") {
+		t.Fatalf("expected privileged helper error, got: %v", err)
+	}
+	if failedStagedPath != "" {
+		if _, statErr := os.Stat(failedStagedPath); !os.IsNotExist(statErr) {
+			t.Fatalf("expected staged binary to be cleaned up after helper failure: %s", failedStagedPath)
+		}
+	}
+}

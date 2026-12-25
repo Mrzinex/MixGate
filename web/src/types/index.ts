@@ -866,13 +866,7 @@ export interface UnifiedRemoteClient {
   enabled: boolean;
 }
 
-export type SubTheme =
-  | 'linear-dark'
-  | 'swiss-light'
-  | 'ios-card'
-  | 'slate-emerald'
-  | 'terminal-mono'
-  | 'obsidian-warm';
+export type SubTheme = 'bento' | 'glass' | 'minimal' | 'mobile_app';
 
 export interface SubTemplateState {
   enabled: boolean;

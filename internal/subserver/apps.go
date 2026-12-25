@@ -17,7 +17,7 @@ type OSApps struct {
 func DownloadHub() []OSApps {
 	return []OSApps{
 		{Key: "android", Label: "Android", Apps: []AppLink{
-			{Name: "v2rayNG", URL: "https://github.com/2dust/v2rayNG/releases/latest", Note: "Xray"},
+			{Name: "V2rayNG", URL: "https://github.com/2dust/v2rayNG/releases/latest", Note: "Xray"},
 			{Name: "Hiddify", URL: "https://github.com/hiddify/hiddify-app/releases/latest", Note: "Universal"},
 			{Name: "Happ", URL: "https://play.google.com/store/apps/details?id=com.happproxy", Note: "Xray"},
 			{Name: "WireGuard", URL: "https://play.google.com/store/apps/details?id=com.wireguard.android", Note: "WireGuard"},

@@ -51,6 +51,12 @@ from core.state_stores import (
     user_states,
     USER_INBOUND_SELECTION,
 )
+from services.panel_api import (
+    find_category_by_id,
+    get_category_panel_type,
+    get_category_wg_config_file,
+    wg_create_order_peer,
+)
 from database import (
     users,
     orders,
@@ -1699,10 +1705,9 @@ async def pay_card(callback: CallbackQuery):
                                     parent_order_id=extend_order_id,
                                     is_extend=True)
                         if is_ready_package:
-                            pass
-                            _ext_cat_obj = _find_cat_ext(category_id)
-                            _ext_panel = full_state.get('panel_type') or (_get_cat_panel_ext(_ext_cat_obj) if _ext_cat_obj else 'mixgate')
-                            _ext_wg_cfg = full_state.get('wg_config_file') or (_get_cat_wg_ext(_ext_cat_obj) if _ext_panel == 'mixgate_wg' else None)
+                            _ext_cat_obj = find_category_by_id(category_id)
+                            _ext_panel = full_state.get('panel_type') or (get_category_panel_type(_ext_cat_obj) if _ext_cat_obj else 'mixgate')
+                            _ext_wg_cfg = full_state.get('wg_config_file') or (get_category_wg_config_file(_ext_cat_obj) if _ext_panel == 'mixgate_wg' else None)
                             update_order(order_id,
                                         category_id=category_id,
                                         category_name=category_name,

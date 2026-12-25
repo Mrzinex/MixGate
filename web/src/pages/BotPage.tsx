@@ -330,12 +330,11 @@ export function BotPage() {
                 {t.bot.installDesc}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {status && status.state !== 'not_installed' && stateBadge()}
-              <Badge tone="neutral">
-                {t.bot.poweredBy}
-              </Badge>
-            </div>
+            {status && status.state !== 'not_installed' && (
+              <div className="flex flex-wrap items-center gap-2">
+                {stateBadge()}
+              </div>
+            )}
           </div>
 
           <form onSubmit={handleInstall} className="mt-5 space-y-4">

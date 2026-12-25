@@ -42,7 +42,7 @@ from database import (
     users,
 )
 from db_storage import DATA_DIR
-from text_utils import parse_tehran_datetime
+from text_utils import TEHRAN_TZ, parse_tehran_datetime
 
 logger = logging.getLogger(__name__)
 

@@ -2,14 +2,8 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/hex"
-	"encoding/pem"
 	"errors"
-	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -17,6 +11,7 @@ import (
 	"mixgate/internal/crypto"
 	"mixgate/internal/middleware"
 	"mixgate/internal/models"
+	"mixgate/internal/nginxmgr"
 	"mixgate/internal/publicapi"
 )
 
@@ -58,49 +53,13 @@ func (s *Server) resolveLocalMixGateEndpoint(ctx context.Context) (baseURL strin
 		panelPort = 8080
 	}
 	panelDomain := strings.TrimSpace(s.store.GetSettingOrDefault(ctx, "panel_domain", s.cfg.PanelDomain))
-
-	if sslCfg.Mode == "" || strings.EqualFold(sslCfg.Mode, "off") {
-		return fmt.Sprintf("http://127.0.0.1:%d", panelPort), "", ""
-	}
-
-	host := panelDomain
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	if panelPort == 443 {
-		baseURL = "https://" + host
-	} else {
-		baseURL = fmt.Sprintf("https://%s:%d", host, panelPort)
-	}
-
-	certPath := strings.TrimSpace(sslCfg.CertPath)
-	if certPath != "" {
-		if fp := certFileSHA256(certPath); fp != "" {
-			if host == "127.0.0.1" {
-				fingerprint = fp
-			} else {
-				caCert = certPath
-			}
-		}
-	}
-	return baseURL, caCert, fingerprint
-}
-
-func certFileSHA256(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return ""
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(cert.Raw)
-	return hex.EncodeToString(sum[:])
+	return botlauncher.ResolveLocalPanelEndpoint(
+		panelPort,
+		panelDomain,
+		sslCfg.Mode,
+		sslCfg.CertPath,
+		nginxmgr.IsNginxHTTPProxyActive(),
+	)
 }
 
 func (s *Server) provisionBotAPIKey(ctx context.Context, adminID int64, rotate bool) (string, error) {

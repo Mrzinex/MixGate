@@ -396,8 +396,8 @@ async def send_health_report(chat_id: int, bot: Optional[Bot] = None) -> None:
     panel_status = ("🔴 Inactive" if lang == "en" else "🔴 غیرفعال")
     if is_mixgate_configured():
         try:
-            cookie = await test_panel_connection()
-            if cookie:
+            panel_ok, _, _ = await test_panel_connection()
+            if panel_ok:
                 panel_status = ("🟢 Active" if lang == "en" else "🟢 فعال")
         except Exception:
             panel_status = ("🔴 Connection Error" if lang == "en" else "🔴 خطا در اتصال")
@@ -583,8 +583,8 @@ async def send_weekly_detailed_report(chat_id: int, bot: Optional[Bot] = None) -
 
     if is_mixgate_configured():
         try:
-            cookie = await test_panel_connection()
-            if cookie:
+            panel_ok, _, _ = await test_panel_connection()
+            if panel_ok:
                 panel_active = True
                 panel_status = ("🟢 Active" if lang == "en" else "🟢 فعال")
                 inbounds = await panel_get_inbounds()

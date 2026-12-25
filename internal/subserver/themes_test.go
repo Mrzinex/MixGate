@@ -10,21 +10,21 @@ import (
 
 func TestNormalizeThemeLegacyMapping(t *testing.T) {
 	cases := map[string]string{
-		"liquid-glass":  ThemeLinearDark,
-		"aurora-neon":   ThemeSlateEmerald,
-		"cyber-grid":    ThemeTerminalMono,
-		"minimal-pearl": ThemeSwissLight,
-		"obsidian-gold": ThemeObsidianWarm,
-		"sunset-wave":   ThemeIOSCard,
-		"carbon_dark":   ThemeObsidianWarm,
-		"carbon-dark":   ThemeObsidianWarm,
-		"emerald_glass": ThemeLinearDark,
-		"emerald-glass": ThemeLinearDark,
-		"minimal_light": ThemeSwissLight,
-		"minimal-light": ThemeSwissLight,
-		"  Liquid-Glass ": ThemeLinearDark,
-		"":               ThemeLinearDark,
-		"unknown":        ThemeLinearDark,
+		"liquid-glass":    ThemeGlass,
+		"aurora-neon":     ThemeGlass,
+		"cyber-grid":      ThemeBento,
+		"minimal-pearl":   ThemeMinimal,
+		"obsidian-gold":   ThemeBento,
+		"sunset-wave":     ThemeMobileApp,
+		"linear-dark":     ThemeBento,
+		"swiss-light":     ThemeMinimal,
+		"ios-card":        ThemeMobileApp,
+		"emerald-glass":   ThemeGlass,
+		"minimal_light":   ThemeMinimal,
+		"  Liquid-Glass ": ThemeGlass,
+		"MOBILE_APP":      ThemeMobileApp,
+		"":                ThemeBento,
+		"unknown":         ThemeBento,
 	}
 	for in, want := range cases {
 		if got := NormalizeTheme(in); got != want {
@@ -33,54 +33,136 @@ func TestNormalizeThemeLegacyMapping(t *testing.T) {
 	}
 }
 
-func TestIsValidThemeNewKeysOnly(t *testing.T) {
-	if len(BuiltinThemes) != 6 {
-		t.Fatalf("expected 6 builtin themes, got %d", len(BuiltinThemes))
+func TestIsValidThemeKeysOnly(t *testing.T) {
+	if len(BuiltinThemes) != 4 {
+		t.Fatalf("expected 4 builtin templates, got %d", len(BuiltinThemes))
 	}
 	for _, key := range BuiltinThemes {
-		if !IsValidTheme(key) {
-			t.Fatalf("theme %q should be valid", key)
-		}
-		if NormalizeTheme(key) != key {
-			t.Fatalf("theme %q should normalize to itself", key)
+		if !IsValidTheme(key) || NormalizeTheme(key) != key {
+			t.Fatalf("template %q must be valid and stable", key)
 		}
 	}
-	for _, legacy := range []string{"liquid-glass", "cyber-grid", "custom", ""} {
+	for _, legacy := range []string{"liquid-glass", "linear-dark", "custom", ""} {
 		if IsValidTheme(legacy) {
 			t.Fatalf("theme %q should not be valid", legacy)
 		}
 	}
-	if NormalizeTheme("nope") != "linear-dark" {
-		t.Fatal("default theme must be linear-dark")
+}
+
+func fullItems() []models.ExportedConfigItem {
+	return []models.ExportedConfigItem{
+		{Label: "VLESS-Reality", Protocol: "vless", ShareURI: "vless://uuid-1@example.com:443?security=reality&type=tcp#VLESS-1"},
+		{Label: "VMess-WS", Protocol: "vmess", ShareURI: "vmess://eyJ2IjoiMiIsIm5ldCI6IndzIn0="},
+		{Label: "Trojan-TLS", Protocol: "trojan", ShareURI: "trojan://pass@example.com:443#Trojan-1"},
+		sampleWireGuardItem(),
+		{Label: "TG-1", Protocol: "mtproto", ShareURI: "tg://proxy?server=1.2.3.4&port=443&secret=ee1234"},
 	}
 }
 
-func TestBuiltinThemesRender(t *testing.T) {
+func TestAllTemplatesRenderValidHTML(t *testing.T) {
 	expiry := time.Now().UTC().Add(48 * time.Hour)
-	client := &models.Client{
-		EmailOrName:       "alice",
-		SubToken:          "tok123",
-		Enabled:           true,
-		TrafficLimitBytes: 10 << 30,
-		TrafficUsedBytes:  3 << 30,
-		MaxDevices:        2,
-		ExpiryTime:        &expiry,
-	}
+	limited := &models.Client{EmailOrName: "alice", SubToken: "tok123", Enabled: true, TrafficLimitBytes: 10 << 30, TrafficUsedBytes: 3 << 30, MaxDevices: 2, ExpiryTime: &expiry}
+	unlimited := &models.Client{EmailOrName: "سارا", SubToken: "tok456", Enabled: true, MaxDevices: 1}
 	for _, theme := range BuiltinThemes {
-		pv := buildPageViewFromData("https://sub.example.com/sub/tok123", client, nil, ViewSettings{Theme: theme})
-		html, err := renderBuiltinHTML(pv)
+		for name, c := range map[string]*models.Client{"limited": limited, "unlimited": unlimited} {
+			pv := buildPageViewFromData("https://sub.example.com/sub/"+c.SubToken, c, fullItems(), ViewSettings{Theme: theme, BrandTitle: "Acme", SupportURL: "https://t.me/support"})
+			html, err := renderBuiltinHTML(pv)
+			if err != nil {
+				t.Fatalf("%s/%s: render failed: %v", theme, name, err)
+			}
+			for _, want := range []string{
+				`data-theme="` + theme + `"`,
+				"mg-qr-modal", "mg-toast", "lang-toggle", "mode-toggle", "prefers-reduced-motion",
+				"v2rayng://install-config?", "hiddify://import/", "streisand://import/", "v2box://install-sub?", "happ://add/", "clash://install-config?",
+				"data-os-tab=\"ios\"", "data-os-tab=\"android\"", "data-os-tab=\"windows\"", "data-os-tab=\"macos\"", "data-os-tab=\"linux\"",
+				`data-acc-group="v2ray"`, `data-acc-group="wireguard"`, `data-acc-group="mtproto"`,
+				"VLESS · Reality", "VMess · WS", ">Trojan<", "203.0.113.10:51820",
+				"/wg/0.conf", "tg://proxy?", "Acme", "https://t.me/support", "mg_sub_mode", "mg_sub_lang", `"{n}"`,
+			} {
+				if !strings.Contains(html, want) {
+					t.Fatalf("%s/%s: output missing %q", theme, name, want)
+				}
+			}
+			for _, bad := range []string{"<!--", "cdn.", "googleapis", "unpkg", "jsdelivr", "<select", "<script src", "<link "} {
+				if strings.Contains(html, bad) {
+					t.Fatalf("%s/%s: output must not contain %q", theme, name, bad)
+				}
+			}
+			if name == "limited" && !strings.Contains(html, "mg-countdown") {
+				t.Fatalf("%s: expiry countdown missing", theme)
+			}
+			if name == "unlimited" {
+				for _, want := range []string{"∞", `data-i18n="never"`} {
+					if !strings.Contains(html, want) {
+						t.Fatalf("%s: unlimited output missing %q", theme, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestTemplatesAreStructurallyDistinct(t *testing.T) {
+	c := &models.Client{EmailOrName: "bob", SubToken: "tok", Enabled: true, MaxDevices: 1}
+	markers := map[string]string{
+		ThemeBento:     `class="bento"`,
+		ThemeGlass:     `class="aurora"`,
+		ThemeMinimal:   `class="sw-wrap"`,
+		ThemeMobileApp: `class="m-dock"`,
+	}
+	for theme, marker := range markers {
+		html, err := renderBuiltinHTML(buildPageViewFromData("https://s.example/sub/tok", c, fullItems(), ViewSettings{Theme: theme}))
 		if err != nil {
-			t.Fatalf("%s: render failed: %v", theme, err)
+			t.Fatalf("%s: %v", theme, err)
 		}
-		for _, want := range []string{"data-theme=\"" + theme + "\"", "ring-fill", "mg-countdown", "mg-qr-modal", "V2rayNG", "prefers-reduced-motion"} {
-			if !strings.Contains(html, want) {
-				t.Fatalf("%s: output missing %q", theme, want)
+		if !strings.Contains(html, marker) {
+			t.Fatalf("%s: missing structural marker %q", theme, marker)
+		}
+		for other, m := range markers {
+			if other != theme && strings.Contains(html, m) {
+				t.Fatalf("%s leaks structure of %s", theme, other)
 			}
 		}
-		for _, bad := range []string{"box-shadow:0 0", "filter:blur", "class=\"orb", "<!--", "aurora-ribbon", "cyber-plane"} {
-			if strings.Contains(html, bad) {
-				t.Fatalf("%s: output must not contain %q", theme, bad)
-			}
+	}
+}
+
+func TestExpiryStates(t *testing.T) {
+	now := time.Now().UTC()
+	soon := now.Add(30 * time.Hour)
+	past := now.Add(-time.Hour)
+	cases := []struct {
+		name   string
+		client models.Client
+		kind   string
+	}{
+		{"days", models.Client{EmailOrName: "a", Enabled: true, ExpiryTime: &soon}, "days"},
+		{"expired", models.Client{EmailOrName: "a", Enabled: true, ExpiryTime: &past}, "expired"},
+		{"never", models.Client{EmailOrName: "a", Enabled: true}, "never"},
+	}
+	for _, tc := range cases {
+		c := tc.client
+		pv := buildPageViewFromData("https://s/sub/x", &c, nil, ViewSettings{})
+		if pv.ExpiryKind != tc.kind {
+			t.Fatalf("%s: ExpiryKind = %q, want %q", tc.name, pv.ExpiryKind, tc.kind)
+		}
+		if _, err := renderBuiltinHTML(pv); err != nil {
+			t.Fatalf("%s: render failed: %v", tc.name, err)
+		}
+	}
+}
+
+func TestProtoBadge(t *testing.T) {
+	cases := []struct{ kind, uri, want string }{
+		{"vless", "vless://u@h:443?security=reality", "VLESS · Reality"},
+		{"vless", "vless://u@h:443?type=ws&security=tls", "VLESS · WS"},
+		{"vless", "vless://u@h:443?security=tls", "VLESS · TLS"},
+		{"vmess", "vmess://eyJ2IjoiMiIsIm5ldCI6IndzIn0=", "VMess · WS"},
+		{"trojan", "trojan://p@h:443", "Trojan"},
+		{"hy2", "hy2://p@h:443", "Hysteria2"},
+	}
+	for _, tc := range cases {
+		if got := protoBadge(tc.kind, tc.uri); got != tc.want {
+			t.Fatalf("protoBadge(%q) = %q, want %q", tc.uri, got, tc.want)
 		}
 	}
 }

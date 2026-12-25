@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -503,11 +504,17 @@ func (s *Server) handleChangePanelVersion(w http.ResponseWriter, r *http.Request
 		direction = "reinstall"
 	}
 
+	stagingDir := ""
+	if s.cfg != nil && strings.TrimSpace(s.cfg.DataDir) != "" {
+		stagingDir = filepath.Join(strings.TrimSpace(s.cfg.DataDir), "tmp")
+	}
+
 	if err := selfupdate.ApplyUpdate(r.Context(), selfupdate.UpdateOptions{
 		BinaryName:     "mixgate-master",
 		TargetVersion:  targetVer,
 		ExpectedSHA256: expectedSHA,
 		MenuScriptPath: "/usr/local/bin/mix",
+		StagingDir:     stagingDir,
 		ReleaseBaseURL: dlBase,
 		HTTPClient:     streamClient,
 	}); err != nil {

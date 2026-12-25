@@ -36,6 +36,7 @@ import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { ACCENT_PRESETS, THEME_PRESETS, type ThemeId, useTheme } from '../theme/ThemeContext';
 import { cn } from '../lib/utils';
+import { SubTemplateThumb } from '../components/SubTemplateThumb';
 import type { Admin, SSLMode, SubTheme, TelegramSettings } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
 import { Switch, Tabs } from '../components/ui/Controls';
@@ -146,7 +147,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   const [remarkModel, setRemarkModel] = useState('-ie');
   const [remarkPreset, setRemarkPreset] = useState('-ie');
 
-  const [subTheme, setSubTheme] = useState<SubTheme>('linear-dark');
+  const [subTheme, setSubTheme] = useState<SubTheme>('bento');
   const [subBrandTitle, setSubBrandTitle] = useState('MixGate');
   const [subSupportUrl, setSubSupportUrl] = useState('');
   const [subAnnouncement, setSubAnnouncement] = useState('');
@@ -155,7 +156,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   const [hasCustomSaved, setHasCustomSaved] = useState(false);
   const [subTemplateBusy, setSubTemplateBusy] = useState(false);
   const [subPreviewOpen, setSubPreviewOpen] = useState(false);
-  const [subPreviewTheme, setSubPreviewTheme] = useState<string>('linear-dark');
+  const [subPreviewTheme, setSubPreviewTheme] = useState<string>('bento');
   const [subPreviewLang, setSubPreviewLang] = useState<'en' | 'fa'>('en');
   const [subPreviewViewport, setSubPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [subPreviewSrcDoc, setSubPreviewSrcDoc] = useState<string | null>(null);
@@ -291,26 +292,30 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     setPanelEnabled(s.panel_enabled);
     const rawTheme = (s.sub_theme || '').toLowerCase();
     const themeMap: Record<string, SubTheme> = {
-      'linear-dark': 'linear-dark',
-      'swiss-light': 'swiss-light',
-      'ios-card': 'ios-card',
-      'slate-emerald': 'slate-emerald',
-      'terminal-mono': 'terminal-mono',
-      'obsidian-warm': 'obsidian-warm',
-      'liquid-glass': 'linear-dark',
-      'minimal-pearl': 'swiss-light',
-      'sunset-wave': 'ios-card',
-      'aurora-neon': 'slate-emerald',
-      'cyber-grid': 'terminal-mono',
-      'obsidian-gold': 'obsidian-warm',
-      emerald_glass: 'linear-dark',
-      'emerald-glass': 'linear-dark',
-      minimal_light: 'swiss-light',
-      'minimal-light': 'swiss-light',
-      carbon_dark: 'obsidian-warm',
-      'carbon-dark': 'obsidian-warm',
+      bento: 'bento',
+      glass: 'glass',
+      minimal: 'minimal',
+      mobile_app: 'mobile_app',
+      'linear-dark': 'bento',
+      'slate-emerald': 'bento',
+      'terminal-mono': 'bento',
+      'obsidian-warm': 'bento',
+      'cyber-grid': 'bento',
+      'obsidian-gold': 'bento',
+      carbon_dark: 'bento',
+      'carbon-dark': 'bento',
+      'liquid-glass': 'glass',
+      'aurora-neon': 'glass',
+      emerald_glass: 'glass',
+      'emerald-glass': 'glass',
+      'swiss-light': 'minimal',
+      'minimal-pearl': 'minimal',
+      minimal_light: 'minimal',
+      'minimal-light': 'minimal',
+      'ios-card': 'mobile_app',
+      'sunset-wave': 'mobile_app',
     };
-    const normalizedTheme: SubTheme = themeMap[rawTheme] ?? 'linear-dark';
+    const normalizedTheme: SubTheme = themeMap[rawTheme] ?? 'bento';
     setSubTheme(normalizedTheme);
     setSubBrandTitle(s.sub_brand_title || 'MixGate');
     setSubSupportUrl(s.sub_support_url || '');
@@ -636,41 +641,11 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     setSubPreviewOpen(true);
   };
 
-  const SUB_THEMES: {
-    id: SubTheme;
-    swatch: string;
-    dot: string;
-  }[] = [
-    {
-      id: 'linear-dark',
-      swatch: 'bg-[#09090B] text-[#F4F4F5] border-[#242429]',
-      dot: 'bg-[#10B981]',
-    },
-    {
-      id: 'swiss-light',
-      swatch: 'bg-[#FFFFFF] text-[#09090B] border-[#E4E4E7]',
-      dot: 'bg-[#09090B]',
-    },
-    {
-      id: 'ios-card',
-      swatch: 'bg-[#F2F2F7] text-[#1C1C1E] border-[#D1D1D6]',
-      dot: 'bg-[#007AFF]',
-    },
-    {
-      id: 'slate-emerald',
-      swatch: 'bg-[#0F1115] text-[#F1F5F9] border-[#222630]',
-      dot: 'bg-[#10B981]',
-    },
-    {
-      id: 'terminal-mono',
-      swatch: 'bg-[#0A0A0A] text-[#EDEDED] border-[#262626] font-mono',
-      dot: 'bg-[#EDEDED]',
-    },
-    {
-      id: 'obsidian-warm',
-      swatch: 'bg-[#121110] text-[#F5F2EB] border-[#292623]',
-      dot: 'bg-[#D6A85A]',
-    },
+  const SUB_THEMES: { id: SubTheme }[] = [
+    { id: 'bento' },
+    { id: 'glass' },
+    { id: 'minimal' },
+    { id: 'mobile_app' },
   ];
 
   const TEMPLATE_VARS = [
@@ -1717,64 +1692,54 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 </Button>
               </div>
 
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {SUB_THEMES.map((th) => {
                   const selected = !subCustomMode && subTheme === th.id;
                   const meta = t.settings.subThemes[th.id];
                   return (
-                    <button
+                    <div
                       key={th.id}
-                      type="button"
-                      onClick={() => {
-                        setSubCustomMode(false);
-                        setSubTheme(th.id);
-                      }}
                       className={cn(
-                        'group relative flex flex-col justify-between rounded-[6px] border p-3.5 text-start transition-colors',
-                        th.swatch,
-                        selected ? 'ring-2 ring-accent' : 'hover:opacity-95',
+                        'group flex flex-col gap-3 rounded-[8px] border bg-inset p-3 transition-colors',
+                        selected ? 'border-accent ring-2 ring-accent/60' : 'border-hairline hover:border-hairlineHover',
                       )}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-xs font-semibold">
-                          <span className={cn('h-2 w-2 rounded-full', th.dot)} />
-                          {meta.name}
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <span className="rounded-[3px] border border-current/20 px-1.5 py-0.5 text-[10px] font-medium opacity-75">
-                            {meta.badge}
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setSubCustomMode(false);
+                          setSubTheme(th.id);
+                        }}
+                        className="flex flex-col gap-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <SubTemplateThumb template={th.id} />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-ink">{meta.name}</span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="rounded-[3px] border border-hairline px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                              {meta.badge}
+                            </span>
+                            {selected && <Check size={14} className="text-accent" />}
                           </span>
-                          {selected && <Check size={14} className="text-accent" />}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-[11px] leading-relaxed opacity-75">
-                        {meta.desc}
-                      </p>
-                      <div className="mt-3 flex items-center justify-between text-[10px] opacity-70">
-                        <span dir="ltr" className="font-mono">
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-muted">{meta.desc}</p>
+                      </button>
+                      <div className="mt-auto flex items-center justify-between gap-2">
+                        <span dir="ltr" className="font-mono text-[10px] text-muted">
                           {th.id}
                         </span>
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            openSubPreview(th.id, false);
-                          }}
-                          onKeyDown={(ev) => {
-                            if (ev.key === 'Enter' || ev.key === ' ') {
-                              ev.stopPropagation();
-                              ev.preventDefault();
-                              openSubPreview(th.id, false);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 underline hover:opacity-100"
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openSubPreview(th.id, false)}
                         >
                           <Eye size={12} />
                           {t.preview}
-                        </span>
+                        </Button>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
 
@@ -1782,7 +1747,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   type="button"
                   onClick={() => setSubCustomMode(true)}
                   className={cn(
-                    'mg-sharp flex flex-col justify-between border-dashed p-3.5 text-start transition-colors sm:col-span-2 lg:col-span-3',
+                    'mg-sharp flex flex-col justify-between border-dashed p-3.5 text-start transition-colors sm:col-span-2 xl:col-span-4',
                     subCustomMode
                       ? 'border-accent bg-accent/10 ring-1 ring-accent'
                       : 'bg-inset hover:border-hairlineHover',

@@ -26,6 +26,12 @@ from aiogram.filters import Command
 from aiogram.enums import ParseMode
 
 from config import ADMIN_ID, is_mixgate_configured, SUPPORT_USERNAME
+from services.panel_api import (
+    find_category_by_id,
+    get_category_wg_config_file,
+    wg_get_configs,
+    wg_normalize_config_file,
+)
 from db_storage import DATA_DIR, save_json, DB_FILES
 from database import (
     users,
@@ -2116,7 +2122,6 @@ async def admin_category_add_process(message: Message):
                 'step': 'panel_select',
                 'category_data': category_data,
             }
-            from config import is_mixgate_configured
             sanaei_state = ("🟢 فعال" if lang == "fa" else "🟢 Active") if is_mixgate_configured() else ("⚪ غیرفعال" if lang == "fa" else "⚪ Disabled")
             wg_state = ("🟢 فعال" if lang == "fa" else "🟢 Active") if False else ("⚪ غیرفعال" if lang == "fa" else "⚪ Disabled")
             prompt_text = (

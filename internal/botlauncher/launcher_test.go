@@ -535,3 +535,156 @@ func TestSystemctlFallsBackToSudoWhenDirectFails(t *testing.T) {
 		t.Fatalf("expected direct systemctl attempt before sudo -n fallback, got: %v", cmds)
 	}
 }
+
+func extractBotUnitTemplate(t *testing.T, scriptPath string) string {
+	t.Helper()
+	raw, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", scriptPath, err)
+	}
+	content := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	fnIdx := strings.Index(content, "write_bot_systemd_unit()")
+	if fnIdx < 0 {
+		t.Fatalf("write_bot_systemd_unit() not found in %s", scriptPath)
+	}
+	rest := content[fnIdx:]
+	marker := "cat > \"${BOT_SERVICE_FILE}\" <<EOF\n"
+	start := strings.Index(rest, marker)
+	if start < 0 {
+		t.Fatalf("unit heredoc start not found in %s", scriptPath)
+	}
+	body := rest[start+len(marker):]
+	end := strings.Index(body, "\nEOF\n")
+	if end < 0 {
+		t.Fatalf("unit heredoc end not found in %s", scriptPath)
+	}
+	rendered := body[:end+1]
+	return strings.ReplaceAll(rendered, "${BOT_DIR}", DefaultInstallDir)
+}
+
+func TestBotServiceUnitMatchesMixAndInstallScriptsByteForByte(t *testing.T) {
+	mgr := NewManager(Options{InstallDir: DefaultInstallDir})
+	want := mgr.renderUnitFile()
+
+	for _, rel := range []string{
+		filepath.Join("..", "..", "scripts", "mix.sh"),
+		filepath.Join("..", "..", "scripts", "install.sh"),
+	} {
+		got := extractBotUnitTemplate(t, rel)
+		if got != want {
+			t.Fatalf("unit template mismatch between botlauncher and %s:\n--- got ---\n%q\n--- want ---\n%q", rel, got, want)
+		}
+	}
+
+	mixRaw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "mix.sh"))
+	if err != nil {
+		t.Fatalf("read mix.sh: %v", err)
+	}
+	mixStr := strings.ReplaceAll(string(mixRaw), "\r\n", "\n")
+	upIdx := strings.Index(mixStr, "atomic_upgrade_tag()")
+	if upIdx < 0 {
+		t.Fatalf("atomic_upgrade_tag() not found in scripts/mix.sh")
+	}
+	upEnd := strings.Index(mixStr[upIdx:], "\n}\n")
+	if upEnd < 0 {
+		t.Fatalf("atomic_upgrade_tag() closing brace not found in scripts/mix.sh")
+	}
+	upgradeBody := mixStr[upIdx : upIdx+upEnd]
+	if !strings.Contains(upgradeBody, "prepare_bot_environment") {
+		t.Fatalf("expected atomic_upgrade_tag() in scripts/mix.sh to invoke prepare_bot_environment")
+	}
+}
+
+func TestResolveLocalPanelEndpointSchemeMatching(t *testing.T) {
+	cases := []struct {
+		name           string
+		panelPort      int
+		panelDomain    string
+		sslMode        string
+		certPath       string
+		nginxProxyHTTP bool
+		wantURL        string
+	}{
+		{
+			name:           "ssl_mode none uses http",
+			panelPort:      2053,
+			panelDomain:    "panel.example.com",
+			sslMode:        "none",
+			certPath:       "/etc/ssl/panel.crt",
+			nginxProxyHTTP: false,
+			wantURL:        "http://127.0.0.1:2053",
+		},
+		{
+			name:           "ssl_mode empty uses http",
+			panelPort:      8080,
+			panelDomain:    "",
+			sslMode:        "",
+			certPath:       "",
+			nginxProxyHTTP: false,
+			wantURL:        "http://127.0.0.1:8080",
+		},
+		{
+			name:           "ssl_mode off uses http",
+			panelPort:      2053,
+			panelDomain:    "panel.example.com",
+			sslMode:        "off",
+			certPath:       "",
+			nginxProxyHTTP: false,
+			wantURL:        "http://127.0.0.1:2053",
+		},
+		{
+			name:           "nginx TLS proxy in front of plain HTTP master uses http",
+			panelPort:      2053,
+			panelDomain:    "panel.example.com",
+			sslMode:        "acme",
+			certPath:       "/etc/letsencrypt/live/panel.example.com/fullchain.pem",
+			nginxProxyHTTP: true,
+			wantURL:        "http://127.0.0.1:2053",
+		},
+		{
+			name:           "direct master TLS without domain uses https on loopback",
+			panelPort:      2053,
+			panelDomain:    "",
+			sslMode:        "custom",
+			certPath:       "",
+			nginxProxyHTTP: false,
+			wantURL:        "https://127.0.0.1:2053",
+		},
+		{
+			name:           "direct master TLS with domain on custom port uses https",
+			panelPort:      8443,
+			panelDomain:    "panel.example.com",
+			sslMode:        "acme",
+			certPath:       "",
+			nginxProxyHTTP: false,
+			wantURL:        "https://panel.example.com:8443",
+		},
+		{
+			name:           "direct master TLS with domain on 443 omits port",
+			panelPort:      443,
+			panelDomain:    "panel.example.com",
+			sslMode:        "upload",
+			certPath:       "",
+			nginxProxyHTTP: false,
+			wantURL:        "https://panel.example.com",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotURL, gotCA, gotFP := ResolveLocalPanelEndpoint(
+				tc.panelPort,
+				tc.panelDomain,
+				tc.sslMode,
+				tc.certPath,
+				tc.nginxProxyHTTP,
+			)
+			if gotURL != tc.wantURL {
+				t.Fatalf("got URL %q, want %q", gotURL, tc.wantURL)
+			}
+			if strings.HasPrefix(tc.wantURL, "http://") && (gotCA != "" || gotFP != "") {
+				t.Fatalf("expected empty TLS credentials for plain HTTP endpoint, got ca=%q fp=%q", gotCA, gotFP)
+			}
+		})
+	}
+}

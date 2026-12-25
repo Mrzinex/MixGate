@@ -25,25 +25,34 @@ import matplotlib.font_manager as fm
 import matplotlib.ft2font as ft2font
 import numpy as np
 import qrcode
-from matplotlib import _text_helpers
-from matplotlib.backends.backend_pdf import (
-    PdfPages,
-    RendererPdf,
-    _get_link_annotation,
-)
+from matplotlib.backends.backend_pdf import PdfPages, RendererPdf
 from matplotlib.figure import Figure
-from matplotlib.font_manager import FontPath
 from matplotlib.patches import Circle, FancyBboxPatch, Polygon, Rectangle
 
 try:
+    from matplotlib import _text_helpers
+except ImportError:
+    _text_helpers = None
+
+try:
+    from matplotlib.backends.backend_pdf import _get_link_annotation
+except ImportError:
+    _get_link_annotation = None
+
+try:
+    from matplotlib.font_manager import FontPath
+except ImportError:
+    FontPath = None
+
+try:
     from fontTools.ttLib import TTFont
-except ImportError:  # pragma: no cover
+except ImportError:
     TTFont = None
 
 try:
     import arabic_reshaper
     from bidi.algorithm import get_display
-except ImportError:  # pragma: no cover
+except ImportError:
     arabic_reshaper = None
     get_display = None
 
@@ -234,25 +243,32 @@ def _render_text(text: Any, rtl: Optional[bool] = None, max_len: Optional[int] =
 
 @contextmanager
 def _fixed_pdf_subset_kerning():
-    """
-    رفع باگ کرنینگ متون فارسی/نیم‌فاصله در Matplotlib backend_pdf هنگام تغییر subset فونت.
-    همیشه زیر قفل _PDF_RENDER_LOCK اجرا می‌شود تا ترد-سیف باشد.
-    """
     orig_draw_text = RendererPdf.draw_text
-    if getattr(orig_draw_text, "_velora_patched", False):
+    if (
+        getattr(orig_draw_text, "_velora_patched", False)
+        or FontPath is None
+        or _text_helpers is None
+        or _get_link_annotation is None
+        or not hasattr(RendererPdf, "_encode_glyphs")
+    ):
         yield
         return
 
     Op = mpl.backends.backend_pdf.Op
 
     def patched_draw_text(self, gc, x, y, s, prop, angle, ismath=False, mtext=None):
-        if ismath or mpl.rcParams["pdf.use14corefonts"]:
+        if (
+            ismath
+            or mpl.rcParams["pdf.use14corefonts"]
+            or not hasattr(self.file, "_character_tracker")
+            or not hasattr(self.file._character_tracker, "track_glyph")
+        ):
             return orig_draw_text(self, gc, x, y, s, prop, angle, ismath=ismath, mtext=mtext)
 
         self.check_gc(gc, gc._rgb)
         fontsize = prop.get_size_in_points()
-        features = mtext.get_fontfeatures() if mtext is not None else None
-        language = mtext.get_language() if mtext is not None else None
+        features = mtext.get_fontfeatures() if (mtext is not None and hasattr(mtext, "get_fontfeatures")) else None
+        language = mtext.get_language() if (mtext is not None and hasattr(mtext, "get_language")) else None
 
         font = self._get_font_ttf(prop)
         fonttype = mpl.rcParams["pdf.fonttype"]

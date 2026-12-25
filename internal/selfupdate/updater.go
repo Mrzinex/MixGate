@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -22,7 +24,9 @@ import (
 )
 
 const (
-	DefaultReleaseBaseURL = "https://github.com/Mrzinex/MixGate/releases/download"
+	DefaultReleaseBaseURL  = "https://github.com/Mrzinex/MixGate/releases/download"
+	DefaultStagingDir      = "/var/lib/mixgate/tmp"
+	DefaultApplyHelperPath = "/usr/local/libexec/mixgate-apply-update"
 
 	StatusIdle        = "idle"
 	StatusDownloading = "downloading"
@@ -441,6 +445,8 @@ type UpdateOptions struct {
 	ExpectedSHA256    string
 	ExecutablePath    string
 	MenuScriptPath    string
+	StagingDir        string
+	ApplyHelperPath   string
 	ReleaseBaseURL    string
 	MasterArtifactURL string
 	MasterHTTPClient  *http.Client
@@ -450,6 +456,57 @@ type UpdateOptions struct {
 	StallTimeout      time.Duration
 	RetryBaseDelay    time.Duration
 	OnStatus          func(status string, msg string)
+	IsNonRoot         func() bool
+	ExecCommand       func(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+func defaultIsNonRoot() bool {
+	return runtime.GOOS == "linux" && os.Geteuid() != 0
+}
+
+func defaultExecCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	err := cmd.Run()
+	return buf.Bytes(), err
+}
+
+func resolveStagingDir(opts UpdateOptions) (string, error) {
+	dir := strings.TrimSpace(opts.StagingDir)
+	if dir == "" {
+		if envDataDir := strings.TrimSpace(os.Getenv("MIXGATE_DATA_DIR")); envDataDir != "" {
+			dir = filepath.Join(envDataDir, "tmp")
+		} else {
+			dir = os.TempDir()
+		}
+	}
+	dir = filepath.Clean(dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create staging dir %s: %w", dir, err)
+	}
+	return dir, nil
+}
+
+func shouldUsePrivilegedHelper(opts UpdateOptions, exePath string) bool {
+	if opts.BinaryName != "mixgate-master" {
+		return false
+	}
+	if opts.ExecCommand != nil || strings.TrimSpace(opts.ApplyHelperPath) != "" {
+		return true
+	}
+	if filepath.Clean(exePath) == "/usr/local/bin/mixgate-master" {
+		return true
+	}
+	probe, err := os.CreateTemp(filepath.Dir(exePath), ".mixgate-write-probe-*")
+	if err != nil {
+		return true
+	}
+	probeName := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(probeName)
+	return false
 }
 
 func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
@@ -501,7 +558,11 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 		client = NewStreamingHTTPClient(nil)
 	}
 
-	exeDir := filepath.Dir(exePath)
+	stagingDir, err := resolveStagingDir(opts)
+	if err != nil {
+		report(StatusFailed, err.Error())
+		return err
+	}
 	report(StatusDownloading, fmt.Sprintf("downloading %s %s", opts.BinaryName, opts.TargetVersion))
 
 	var dlRes *DownloadResult
@@ -515,7 +576,7 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 		dlRes, masterErr = DownloadToTempFileWithRetry(ctx, DownloadOptions{
 			URL:            masterURL,
 			Client:         masterClient,
-			DestDir:        exeDir,
+			DestDir:        stagingDir,
 			TempPattern:    "." + opts.BinaryName + "-update-*.tmp",
 			MaxBytes:       maxBinarySizeBytes,
 			ExpectedSHA256: expectedSum,
@@ -532,7 +593,7 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 		dlRes, directErr = DownloadToTempFileWithRetry(ctx, DownloadOptions{
 			URL:            directURL,
 			Client:         client,
-			DestDir:        exeDir,
+			DestDir:        stagingDir,
 			TempPattern:    "." + opts.BinaryName + "-update-*.tmp",
 			MaxBytes:       maxBinarySizeBytes,
 			ExpectedSHA256: expectedSum,
@@ -573,6 +634,35 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 		return fmt.Errorf("chmod temp binary: %w", err)
 	}
 
+	isNonRoot := opts.IsNonRoot
+	if isNonRoot == nil {
+		isNonRoot = defaultIsNonRoot
+	}
+	if isNonRoot() && shouldUsePrivilegedHelper(opts, exePath) {
+		helperPath := strings.TrimSpace(opts.ApplyHelperPath)
+		if helperPath == "" {
+			helperPath = DefaultApplyHelperPath
+		}
+		execCmd := opts.ExecCommand
+		if execCmd == nil {
+			execCmd = defaultExecCommand
+		}
+		out, helperErr := execCmd(ctx, "sudo", "-n", helperPath, tmpPath)
+		if helperErr != nil {
+			msg := strings.TrimSpace(string(out))
+			if msg != "" {
+				err = fmt.Errorf("privileged apply helper %s failed: %w (%s)", helperPath, helperErr, msg)
+			} else {
+				err = fmt.Errorf("privileged apply helper %s failed: %w", helperPath, helperErr)
+			}
+			report(StatusFailed, err.Error())
+			return err
+		}
+		cleanupTmp = false
+		report(StatusRestarting, fmt.Sprintf("updated to %s; restarting agent", opts.TargetVersion))
+		return nil
+	}
+
 	backupPath := exePath + ".bak"
 	if _, statErr := os.Stat(exePath); statErr == nil {
 		if copyErr := copyFile(exePath, backupPath, 0o755); copyErr != nil {
@@ -582,8 +672,11 @@ func ApplyUpdate(ctx context.Context, opts UpdateOptions) error {
 	}
 
 	if err := os.Rename(tmpPath, exePath); err != nil {
-		report(StatusFailed, "atomic swap failed: "+err.Error())
-		return fmt.Errorf("atomic binary swap: %w", err)
+		if copyErr := copyFile(tmpPath, exePath, 0o755); copyErr != nil {
+			report(StatusFailed, "atomic swap failed: "+err.Error())
+			return fmt.Errorf("atomic binary swap: %w", err)
+		}
+		_ = os.Remove(tmpPath)
 	}
 	cleanupTmp = false
 

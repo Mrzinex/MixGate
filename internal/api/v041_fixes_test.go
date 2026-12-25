@@ -220,7 +220,6 @@ func TestAllSixSubThemesAndCustomHTMLTemplateLifecycle(t *testing.T) {
 			"AmneziaWG",
 			"mg-countdown",
 			"mg-qr-modal",
-			"ring-fill",
 		} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("theme %s HTML missing expected element %q", theme, want)

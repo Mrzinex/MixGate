@@ -23,6 +23,13 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message, InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import is_mixgate_configured
+from services.panel_api import (
+    find_category_by_id,
+    get_category_panel_type,
+    get_category_wg_config_file,
+    get_order_wg_config_file,
+    wg_create_order_peer,
+)
 from utils.payment_guard import payment_guard, order_guard, PaymentInProgressError
 from core.state_stores import TEMP_INBOUND_SELECTION, user_states
 from core.save_scheduler import schedule_file_save

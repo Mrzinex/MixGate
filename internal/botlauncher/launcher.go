@@ -3,7 +3,11 @@ package botlauncher
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -187,6 +191,53 @@ type StatusReport struct {
 	JobStep             string        `json:"job_step,omitempty"`
 	JobError            string        `json:"job_error,omitempty"`
 	InstallLogs         []string      `json:"install_logs"`
+}
+
+func ResolveLocalPanelEndpoint(panelPort int, panelDomain string, sslMode string, certPath string, nginxProxyHTTP bool) (baseURL string, caCert string, fingerprint string) {
+	if panelPort <= 0 {
+		panelPort = 8080
+	}
+	mode := strings.ToLower(strings.TrimSpace(sslMode))
+	if mode == "" || mode == "none" || mode == "off" || nginxProxyHTTP {
+		return fmt.Sprintf("http://127.0.0.1:%d", panelPort), "", ""
+	}
+	host := strings.TrimSpace(panelDomain)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if panelPort == 443 {
+		baseURL = "https://" + host
+	} else {
+		baseURL = fmt.Sprintf("https://%s:%d", host, panelPort)
+	}
+	cleanCert := strings.TrimSpace(certPath)
+	if cleanCert != "" {
+		if fp := certFileSHA256(cleanCert); fp != "" {
+			if host == "127.0.0.1" {
+				fingerprint = fp
+			} else {
+				caCert = cleanCert
+			}
+		}
+	}
+	return baseURL, caCert, fingerprint
+}
+
+func certFileSHA256(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return ""
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(cert.Raw)
+	return hex.EncodeToString(sum[:])
 }
 
 func NormalizeAdminIDs(raw string) (string, error) {
@@ -740,12 +791,12 @@ Environment=MPLCONFIGDIR=%s
 [Install]
 WantedBy=multi-user.target
 `,
-		filepath.Join(m.installDir, "main.py"),
-		m.installDir,
-		filepath.Join(m.installDir, EnvFilename),
-		filepath.Join(m.installDir, ".venv", "bin", "python"),
-		filepath.Join(m.installDir, "main.py"),
-		filepath.Join(m.installDir, "data", ".matplotlib"),
+		filepath.ToSlash(filepath.Join(m.installDir, "main.py")),
+		filepath.ToSlash(m.installDir),
+		filepath.ToSlash(filepath.Join(m.installDir, EnvFilename)),
+		filepath.ToSlash(filepath.Join(m.installDir, ".venv", "bin", "python")),
+		filepath.ToSlash(filepath.Join(m.installDir, "main.py")),
+		filepath.ToSlash(filepath.Join(m.installDir, "data", ".matplotlib")),
 	)
 }
 

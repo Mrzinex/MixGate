@@ -128,6 +128,7 @@ check_bot_python310_compat() {
   fi
   if "${py_bin}" - <<'PYEOF'
 import ast
+import builtins
 import pathlib
 import sys
 
@@ -276,6 +277,195 @@ for mod, path in sorted(module_files.items()):
 if import_errors:
     for err in import_errors:
         print(f"BOT IMPORT VIOLATION: {err}")
+    sys.exit(1)
+
+shadow_errors = []
+for mod, path in sorted(module_files.items()):
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(path), feature_version=(3, 10))
+    mod_imported = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                mod_imported.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    target = resolve_module(mod, path.name == "__init__.py", node.level, node.module)
+                    if target in exports:
+                        mod_imported |= exports[target]
+                else:
+                    mod_imported.add(alias.asname or alias.name)
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        local_imps = []
+        loads = []
+        def walk_fn(n):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n is not fn:
+                return
+            if isinstance(n, ast.Import):
+                for alias in n.names:
+                    local_imps.append((n.lineno, alias.asname or alias.name.split(".")[0]))
+            elif isinstance(n, ast.ImportFrom):
+                for alias in n.names:
+                    if alias.name != "*":
+                        local_imps.append((n.lineno, alias.asname or alias.name))
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                loads.append((n.lineno, n.id))
+            for child in ast.iter_child_nodes(n):
+                walk_fn(child)
+        walk_fn(fn)
+        first_imp = {}
+        for ln, nm in local_imps:
+            first_imp.setdefault(nm, ln)
+            if nm in mod_imported:
+                shadow_errors.append(f"{path}:{ln}: local import '{nm}' in {fn.name}() shadows module-level import")
+        for load_ln, nm in loads:
+            if nm in first_imp and load_ln < first_imp[nm]:
+                shadow_errors.append(f"{path}:{load_ln}: '{nm}' referenced in {fn.name}() before local import at line {first_imp[nm]}")
+
+if shadow_errors:
+    for err in shadow_errors:
+        print(f"BOT SHADOW VIOLATION: {err}")
+    sys.exit(1)
+
+builtin_names = set(dir(builtins)) | {
+    "__name__", "__file__", "__doc__", "__package__", "__spec__",
+    "__builtins__", "__cached__", "__loader__", "__annotations__", "__path__",
+}
+
+def collect_scope_assigned(nodes):
+    assigned = set()
+    for n in nodes:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            assigned.add(n.name)
+            continue
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                assigned.add(a.asname or a.name.split(".")[0])
+        elif isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                if a.name != "*":
+                    assigned.add(a.asname or a.name)
+        elif isinstance(n, ast.Assign):
+            for t in n.targets:
+                for sub in ast.walk(t):
+                    if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                        assigned.add(sub.id)
+        elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name):
+            assigned.add(n.target.id)
+        elif isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Name):
+            assigned.add(n.target.id)
+        elif isinstance(n, (ast.For, ast.AsyncFor)):
+            for sub in ast.walk(n.target):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                    assigned.add(sub.id)
+            assigned |= collect_scope_assigned(n.body) | collect_scope_assigned(n.orelse)
+        elif isinstance(n, (ast.With, ast.AsyncWith)):
+            for item in n.items:
+                if item.optional_vars is not None:
+                    for sub in ast.walk(item.optional_vars):
+                        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                            assigned.add(sub.id)
+            assigned |= collect_scope_assigned(n.body)
+        elif isinstance(n, (ast.If, ast.While)):
+            assigned |= collect_scope_assigned(n.body) | collect_scope_assigned(n.orelse)
+        elif isinstance(n, ast.Try):
+            assigned |= collect_scope_assigned(n.body) | collect_scope_assigned(n.orelse) | collect_scope_assigned(n.finalbody)
+            for h in n.handlers:
+                if h.name:
+                    assigned.add(h.name)
+                assigned |= collect_scope_assigned(h.body)
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            assigned |= set(n.names)
+        for sub in ast.walk(n):
+            if isinstance(sub, ast.NamedExpr) and isinstance(sub.target, ast.Name):
+                assigned.add(sub.target.id)
+    return assigned
+
+def check_undef_scope(node, scopes, path, undef_errors):
+    if isinstance(node, ast.If) and isinstance(node.test, ast.Constant) and node.test.value is False:
+        for stmt in node.orelse:
+            check_undef_scope(stmt, scopes, path, undef_errors)
+        return
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for d in node.decorator_list:
+            check_undef_scope(d, scopes, path, undef_errors)
+        for d in node.args.defaults + node.args.kw_defaults:
+            if d is not None:
+                check_undef_scope(d, scopes, path, undef_errors)
+        if node.returns is not None:
+            check_undef_scope(node.returns, scopes, path, undef_errors)
+        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+            if arg.annotation is not None:
+                check_undef_scope(arg.annotation, scopes, path, undef_errors)
+        local = {a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs}
+        if node.args.vararg:
+            local.add(node.args.vararg.arg)
+        if node.args.kwarg:
+            local.add(node.args.kwarg.arg)
+        local |= collect_scope_assigned(node.body)
+        new_scopes = scopes + [local]
+        for stmt in node.body:
+            check_undef_scope(stmt, new_scopes, path, undef_errors)
+        return
+    if isinstance(node, ast.ClassDef):
+        for d in node.decorator_list:
+            check_undef_scope(d, scopes, path, undef_errors)
+        for b in node.bases:
+            check_undef_scope(b, scopes, path, undef_errors)
+        for kw in node.keywords:
+            check_undef_scope(kw.value, scopes, path, undef_errors)
+        cls_scope = collect_scope_assigned(node.body)
+        for stmt in node.body:
+            check_undef_scope(stmt, scopes + [cls_scope], path, undef_errors)
+        return
+    if isinstance(node, ast.Lambda):
+        for d in node.args.defaults + node.args.kw_defaults:
+            if d is not None:
+                check_undef_scope(d, scopes, path, undef_errors)
+        local = {a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs}
+        if node.args.vararg:
+            local.add(node.args.vararg.arg)
+        if node.args.kwarg:
+            local.add(node.args.kwarg.arg)
+        check_undef_scope(node.body, scopes + [local], path, undef_errors)
+        return
+    if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+        comp_local = set()
+        cur_scopes = scopes + [comp_local]
+        for gen in node.generators:
+            check_undef_scope(gen.iter, cur_scopes, path, undef_errors)
+            for sub in ast.walk(gen.target):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                    comp_local.add(sub.id)
+            for cond in gen.ifs:
+                check_undef_scope(cond, cur_scopes, path, undef_errors)
+        if isinstance(node, ast.DictComp):
+            check_undef_scope(node.key, cur_scopes, path, undef_errors)
+            check_undef_scope(node.value, cur_scopes, path, undef_errors)
+        else:
+            check_undef_scope(node.elt, cur_scopes, path, undef_errors)
+        return
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+        if node.id not in builtin_names and not any(node.id in s for s in scopes):
+            undef_errors.append(f"{path}:{node.lineno}: undefined name '{node.id}'")
+        return
+    for child in ast.iter_child_nodes(node):
+        check_undef_scope(child, scopes, path, undef_errors)
+
+undef_errors = []
+for mod, path in sorted(module_files.items()):
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(path), feature_version=(3, 10))
+    mod_scope = set(exports[mod]) | collect_scope_assigned(tree.body)
+    for stmt in tree.body:
+        check_undef_scope(stmt, [mod_scope], path, undef_errors)
+
+if undef_errors:
+    for err in undef_errors:
+        print(f"BOT UNDEFINED NAME VIOLATION: {err}")
     sys.exit(1)
 PYEOF
   then

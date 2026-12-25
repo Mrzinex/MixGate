@@ -12,58 +12,69 @@ import (
 )
 
 const (
-	ThemeLinearDark   = "linear-dark"
-	ThemeSwissLight   = "swiss-light"
-	ThemeIOSCard      = "ios-card"
-	ThemeSlateEmerald = "slate-emerald"
-	ThemeTerminalMono = "terminal-mono"
-	ThemeObsidianWarm = "obsidian-warm"
+	ThemeBento     = "bento"
+	ThemeGlass     = "glass"
+	ThemeMinimal   = "minimal"
+	ThemeMobileApp = "mobile_app"
 
-	ThemeLiquidGlass  = ThemeLinearDark
-	ThemeAuroraNeon   = ThemeSlateEmerald
-	ThemeCyberGrid    = ThemeTerminalMono
-	ThemeMinimalPearl = ThemeSwissLight
-	ThemeObsidianGold = ThemeObsidianWarm
-	ThemeSunsetWave   = ThemeIOSCard
-	ThemeCarbonDark   = ThemeObsidianWarm
-	ThemeEmeraldGlass = ThemeLinearDark
-	ThemeMinimalLight = ThemeSwissLight
+	ThemeLinearDark   = ThemeBento
+	ThemeSwissLight   = ThemeMinimal
+	ThemeIOSCard      = ThemeMobileApp
+	ThemeSlateEmerald = ThemeBento
+	ThemeTerminalMono = ThemeBento
+	ThemeObsidianWarm = ThemeBento
+
+	ThemeLiquidGlass  = ThemeGlass
+	ThemeAuroraNeon   = ThemeGlass
+	ThemeCyberGrid    = ThemeBento
+	ThemeMinimalPearl = ThemeMinimal
+	ThemeObsidianGold = ThemeBento
+	ThemeSunsetWave   = ThemeMobileApp
+	ThemeCarbonDark   = ThemeBento
+	ThemeEmeraldGlass = ThemeGlass
+	ThemeMinimalLight = ThemeMinimal
 
 	SettingCustomTemplateEnabled = "sub_custom_template_enabled"
 	SettingCustomTemplateHTML    = "sub_custom_template_html"
 )
 
 var BuiltinThemes = []string{
-	ThemeLinearDark,
-	ThemeSwissLight,
-	ThemeIOSCard,
-	ThemeSlateEmerald,
-	ThemeTerminalMono,
-	ThemeObsidianWarm,
+	ThemeBento,
+	ThemeGlass,
+	ThemeMinimal,
+	ThemeMobileApp,
 }
 
 var validThemes = map[string]bool{
-	ThemeLinearDark:   true,
-	ThemeSwissLight:   true,
-	ThemeIOSCard:      true,
-	ThemeSlateEmerald: true,
-	ThemeTerminalMono: true,
-	ThemeObsidianWarm: true,
+	ThemeBento:     true,
+	ThemeGlass:     true,
+	ThemeMinimal:   true,
+	ThemeMobileApp: true,
 }
 
 var legacyThemes = map[string]string{
-	"liquid-glass":  ThemeLinearDark,
-	"aurora-neon":   ThemeSlateEmerald,
-	"cyber-grid":    ThemeTerminalMono,
-	"minimal-pearl": ThemeSwissLight,
-	"obsidian-gold": ThemeObsidianWarm,
-	"sunset-wave":   ThemeIOSCard,
-	"carbon_dark":   ThemeObsidianWarm,
-	"carbon-dark":   ThemeObsidianWarm,
-	"emerald_glass": ThemeLinearDark,
-	"emerald-glass": ThemeLinearDark,
-	"minimal_light": ThemeSwissLight,
-	"minimal-light": ThemeSwissLight,
+	"linear-dark":   ThemeBento,
+	"slate-emerald": ThemeBento,
+	"terminal-mono": ThemeBento,
+	"obsidian-warm": ThemeBento,
+	"cyber-grid":    ThemeBento,
+	"obsidian-gold": ThemeBento,
+	"carbon_dark":   ThemeBento,
+	"carbon-dark":   ThemeBento,
+	"liquid-glass":  ThemeGlass,
+	"aurora-neon":   ThemeGlass,
+	"emerald_glass": ThemeGlass,
+	"emerald-glass": ThemeGlass,
+	"swiss-light":   ThemeMinimal,
+	"minimal-pearl": ThemeMinimal,
+	"minimal_light": ThemeMinimal,
+	"minimal-light": ThemeMinimal,
+	"ios-card":      ThemeMobileApp,
+	"sunset-wave":   ThemeMobileApp,
+	"mobile-app":    ThemeMobileApp,
+	"mobileapp":     ThemeMobileApp,
+	"aurora":        ThemeGlass,
+	"swiss":         ThemeMinimal,
 }
 
 func IsValidTheme(theme string) bool {
@@ -78,7 +89,7 @@ func NormalizeTheme(theme string) string {
 	if mapped, ok := legacyThemes[t]; ok {
 		return mapped
 	}
-	return ThemeLinearDark
+	return ThemeBento
 }
 type ViewSettings struct {
 	Theme                 string
@@ -93,7 +104,7 @@ func LoadViewSettings(ctx context.Context, store *database.Store) ViewSettings {
 	customEnabled := strings.EqualFold(strings.TrimSpace(store.GetSettingOrDefault(ctx, SettingCustomTemplateEnabled, "false")), "true")
 	customHTML := store.GetSettingOrDefault(ctx, SettingCustomTemplateHTML, "")
 	return ViewSettings{
-		Theme:                 NormalizeTheme(store.GetSettingOrDefault(ctx, "sub_theme", ThemeLinearDark)),
+		Theme:                 NormalizeTheme(store.GetSettingOrDefault(ctx, "sub_theme", ThemeBento)),
 		BrandTitle:            strings.TrimSpace(store.GetSettingOrDefault(ctx, "sub_brand_title", "")),
 		SupportURL:            strings.TrimSpace(store.GetSettingOrDefault(ctx, "sub_support_url", "")),
 		Announcement:          strings.TrimSpace(store.GetSettingOrDefault(ctx, "sub_announcement", "")),

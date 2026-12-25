@@ -1,6 +1,9 @@
 import asyncio
+import ipaddress
 import json
 import logging
+import shutil
+import socket
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -295,19 +298,25 @@ async def panel_create_client(
     email: str,
     volume_gb: float = 0,
     days: int = 30,
-    inbound_ids: Optional[List[int]] = None,
+    user_name: Any = "",
+    user_id: Any = None,
+    inbound_ids: Optional[Any] = None,
     ip_limit: int = 1,
     on_hold: bool = False,
     group_id: Optional[int] = None,
     note: str = "",
-) -> Tuple[bool, Dict[str, Any]]:
+) -> Optional[str]:
+    if inbound_ids is None and user_id is None and isinstance(user_name, (list, tuple, int)):
+        inbound_ids = user_name
+        user_name = ""
     ids = normalize_inbound_ids(inbound_ids)
     if not ids:
         available = filter_valid_inbounds(await panel_get_inbounds())
         if available:
             ids = [int(available[0]["id"])]
     if not ids:
-        return False, {"error": "No enabled MixGate inbound available"}
+        logger.error("MixGate create_client failed: No enabled MixGate inbound available")
+        return None
 
     traffic_bytes = int(round(float(volume_gb or 0) * (1024 ** 3))) if float(volume_gb or 0) > 0 else 0
     expiry_iso = ""
@@ -317,6 +326,10 @@ async def panel_create_client(
             on_hold_sec = int(days) * 86400
         else:
             expiry_iso = (datetime.now(timezone.utc) + timedelta(days=int(days))).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    effective_note = str(note or "").strip()
+    if not effective_note and (user_name or user_id is not None):
+        effective_note = f"tg:{user_id or ''} {user_name or ''}".strip()
 
     try:
         mg = get_mixgate_client()
@@ -331,30 +344,21 @@ async def panel_create_client(
             max_devices=max(1, int(ip_limit or 1)),
             enabled=True,
             group_id=group_id,
-            note=note,
+            note=effective_note,
         )
         cid = int(created.get("id") or 0)
         export = await mg.get_client_export(cid) if cid > 0 else {}
-        return True, {
-            "client_id": cid,
-            "mixgate_client_id": cid,
-            "email": created.get("name") or email,
-            "name": created.get("name") or email,
-            "sub_token": created.get("sub_token") or "",
-            "sub_url": export.get("sub_url") or created.get("sub_url") or "",
-            "sub_link": export.get("sub_url") or created.get("sub_url") or "",
-            "share_uris": export.get("share_uris") or [],
-            "links": export.get("share_uris") or [],
-            "wg_conf": export.get("wg_conf") or "",
-            "conf_files": export.get("conf_files") or [],
-            "protocol": export.get("protocol") or created.get("protocol") or "",
-            "inbound_ids": created.get("inbound_ids") or ids,
-            "client": created,
-        }
+        sub_url = str(export.get("sub_url") or created.get("sub_url") or "").strip()
+        if sub_url:
+            return sub_url
+        share_uris = export.get("share_uris") or []
+        if share_uris and isinstance(share_uris[0], str):
+            return share_uris[0].strip()
+        return build_sub_link_from_client(created) or None
     except Exception as exc:
         safe = redact_secrets(str(exc))
         logger.error("MixGate create_client failed: %s", safe)
-        return False, {"error": safe}
+        return None
 
 
 async def panel_get_client_info(identifier: Union[int, str, dict]) -> Optional[Dict[str, Any]]:
@@ -509,7 +513,9 @@ async def test_panel_connection() -> Tuple[bool, str, Dict[str, Any]]:
             "online_users": info.get("online_users", 0),
             "nodes_online": info.get("nodes_online", 0),
             "nodes_total": info.get("nodes_total", 0),
+            "inbounds": len(inbounds),
             "inbounds_count": len(inbounds),
+            "ping": latency_ms,
             "latency_ms": latency_ms,
         }
     except MixGateAPIError as exc:
@@ -518,13 +524,379 @@ async def test_panel_connection() -> Tuple[bool, str, Dict[str, Any]]:
         return False, redact_secrets(str(exc)), {}
 
 
+_GEOIP_CACHE_TTL = 21600.0
+_GEOIP_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+
+def _read_proc_net_bytes() -> Tuple[int, int]:
+    rx_total = 0
+    tx_total = 0
+    try:
+        with open("/proc/net/dev", "r", encoding="utf-8") as fh:
+            for line in fh.readlines()[2:]:
+                if ":" not in line:
+                    continue
+                iface, rest = line.split(":", 1)
+                if iface.strip() == "lo":
+                    continue
+                cols = rest.split()
+                if len(cols) >= 9:
+                    rx_total += int(cols[0])
+                    tx_total += int(cols[8])
+    except Exception:
+        return 0, 0
+    return rx_total, tx_total
+
+
+async def _measure_proc_net_rate(interval: float = 0.25) -> Tuple[int, int]:
+    rx1, tx1 = _read_proc_net_bytes()
+    t1 = time.monotonic()
+    if rx1 == 0 and tx1 == 0:
+        return 0, 0
+    await asyncio.sleep(interval)
+    rx2, tx2 = _read_proc_net_bytes()
+    dt = max(0.05, time.monotonic() - t1)
+    net_down = max(0, int((rx2 - rx1) / dt))
+    net_up = max(0, int((tx2 - tx1) / dt))
+    return net_up, net_down
+
+
+def _collect_host_telemetry() -> Dict[str, Any]:
+    cpu = 0.0
+    mem_total = 0
+    mem_used = 0
+    mem_percent = 0.0
+    disk_total = 0
+    disk_used = 0
+    disk_percent = 0.0
+    uptime_sec = 0
+
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as fh:
+            uptime_sec = int(float(fh.read().split()[0]))
+    except Exception:
+        uptime_sec = 0
+
+    try:
+        meminfo: Dict[str, int] = {}
+        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2:
+                    key = parts[0].rstrip(":")
+                    meminfo[key] = int(parts[1]) * 1024
+        if meminfo.get("MemTotal", 0) > 0:
+            mem_total = meminfo["MemTotal"]
+            mem_avail = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+            mem_used = max(0, mem_total - mem_avail)
+            mem_percent = round((mem_used / mem_total) * 100.0, 1)
+    except Exception:
+        pass
+
+    try:
+        du = shutil.disk_usage("/")
+        disk_total = int(du.total)
+        disk_used = int(du.used)
+        if disk_total > 0:
+            disk_percent = round((disk_used / disk_total) * 100.0, 1)
+    except Exception:
+        pass
+
+    try:
+        import psutil
+        cpu = float(psutil.cpu_percent(interval=None))
+        if mem_total == 0:
+            vm = psutil.virtual_memory()
+            mem_total = int(vm.total)
+            mem_used = int(vm.used)
+            mem_percent = float(vm.percent)
+        if uptime_sec == 0:
+            uptime_sec = max(0, int(time.time() - psutil.boot_time()))
+    except Exception:
+        pass
+
+    return {
+        "cpu": cpu,
+        "mem": {"total": mem_total, "current": mem_used, "percent": mem_percent},
+        "disk": {"total": disk_total, "current": disk_used, "percent": disk_percent},
+        "uptime": uptime_sec,
+        "net_up": 0,
+        "net_down": 0,
+    }
+
+
+def _select_primary_node(nodes: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    for n in nodes:
+        if isinstance(n, dict) and str(n.get("status") or "").lower() == "online":
+            return n
+    for n in nodes:
+        if isinstance(n, dict):
+            return n
+    return None
+
+
 async def get_panel_status() -> Dict[str, Any]:
     ok, msg, details = await test_panel_connection()
-    return {"connected": ok, "message": msg, **details}
+    if not ok:
+        return {}
+    telemetry = _collect_host_telemetry()
+    node_net_set = False
+    try:
+        nodes = await get_mixgate_client().list_nodes()
+        n = _select_primary_node(nodes)
+        if n is not None:
+            if n.get("cpu_usage") is not None:
+                telemetry["cpu"] = float(n.get("cpu_usage") or 0.0)
+            elif n.get("cpu_percent") is not None:
+                telemetry["cpu"] = float(n.get("cpu_percent") or 0.0)
+
+            ram_total = int(n.get("ram_total_bytes") or n.get("mem_total_bytes") or 0)
+            ram_used = int(n.get("ram_used_bytes") or n.get("mem_used_bytes") or 0)
+            ram_pct = float(n.get("ram_usage") or n.get("mem_percent") or 0.0)
+            if ram_total > 0:
+                if ram_pct <= 0 and ram_used > 0:
+                    ram_pct = round((ram_used / ram_total) * 100.0, 1)
+                telemetry["mem"] = {"total": ram_total, "current": ram_used, "percent": ram_pct}
+            elif ram_pct > 0:
+                telemetry["mem"]["percent"] = ram_pct
+
+            disk_total = int(n.get("disk_total_bytes") or 0)
+            disk_used = int(n.get("disk_used_bytes") or 0)
+            disk_pct = float(n.get("disk_usage") or n.get("disk_percent") or 0.0)
+            if disk_total > 0:
+                if disk_pct <= 0 and disk_used > 0:
+                    disk_pct = round((disk_used / disk_total) * 100.0, 1)
+                telemetry["disk"] = {"total": disk_total, "current": disk_used, "percent": disk_pct}
+            elif disk_pct > 0:
+                telemetry["disk"]["percent"] = disk_pct
+
+            uptime_val = int(n.get("os_uptime_sec") or n.get("uptime_sec") or 0)
+            if uptime_val > 0:
+                telemetry["uptime"] = uptime_val
+
+            tx_rate = int(n.get("net_tx_rate") or n.get("net_up_bps") or 0)
+            rx_rate = int(n.get("net_rx_rate") or n.get("net_down_bps") or 0)
+            if tx_rate > 0 or rx_rate > 0:
+                telemetry["net_up"] = max(0, tx_rate)
+                telemetry["net_down"] = max(0, rx_rate)
+                node_net_set = True
+    except Exception:
+        pass
+
+    if not node_net_set:
+        host_up, host_down = await _measure_proc_net_rate()
+        telemetry["net_up"] = host_up
+        telemetry["net_down"] = host_down
+
+    return {"connected": True, "message": msg, **details, **telemetry}
+
+
+def _country_code_to_flag(code: str) -> str:
+    cc = str(code or "").strip().upper()
+    if len(cc) != 2 or not cc.isalpha():
+        return "🌍"
+    return chr(0x1F1E6 + ord(cc[0]) - ord("A")) + chr(0x1F1E6 + ord(cc[1]) - ord("A"))
+
+
+def _is_public_ip(val: str) -> bool:
+    try:
+        return bool(ipaddress.ip_address(str(val or "").strip()).is_global)
+    except ValueError:
+        return False
+
+
+async def _lookup_geoip(ip: str) -> Dict[str, Any]:
+    key = str(ip or "").strip()
+    now = time.monotonic()
+    cached = _GEOIP_CACHE.get(key)
+    if cached is not None and (now - cached[0]) < _GEOIP_CACHE_TTL:
+        return dict(cached[1])
+
+    session = await _ensure_session()
+    timeout = aiohttp.ClientTimeout(total=4.0, connect=2.5)
+    result: Dict[str, Any] = {}
+
+    ipwhois_url = f"https://ipwho.is/{key}" if key else "https://ipwho.is/"
+    try:
+        async with session.get(ipwhois_url, timeout=timeout) as resp:
+            if resp.status == 200:
+                data = await resp.json(content_type=None)
+                if isinstance(data, dict) and data.get("success") is True:
+                    result = {
+                        "ip": str(data.get("ip") or key).strip(),
+                        "country": str(data.get("country") or "").strip(),
+                        "country_code": str(data.get("country_code") or "").strip().upper(),
+                        "city": str(data.get("city") or "").strip(),
+                    }
+    except Exception:
+        result = {}
+
+    if not result.get("country"):
+        ipapi_url = (
+            f"http://ip-api.com/json/{key}?fields=status,country,countryCode,city,query"
+            if key
+            else "http://ip-api.com/json/?fields=status,country,countryCode,city,query"
+        )
+        try:
+            async with session.get(ipapi_url, timeout=timeout) as resp:
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    if isinstance(data, dict) and data.get("status") == "success":
+                        result = {
+                            "ip": str(data.get("query") or key).strip(),
+                            "country": str(data.get("country") or "").strip(),
+                            "country_code": str(data.get("countryCode") or "").strip().upper(),
+                            "city": str(data.get("city") or "").strip(),
+                        }
+        except Exception:
+            pass
+
+    if result.get("country"):
+        result["flag"] = _country_code_to_flag(result.get("country_code", ""))
+        _GEOIP_CACHE[key] = (now, dict(result))
+    return result
+
+
+async def resolve_panel_server_info(status: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    parsed = urlsplit(str(app_config.MIXGATE_URL or "").strip())
+    host = (parsed.hostname or "").strip()
+    server_name = host or socket.gethostname() or "MixGate"
+    ipv4: Optional[str] = None
+    ipv6: Optional[str] = None
+
+    def _assign_ip(candidate: str) -> None:
+        nonlocal ipv4, ipv6
+        c = str(candidate or "").strip()
+        if not c:
+            return
+        try:
+            addr = ipaddress.ip_address(c)
+            if addr.version == 4 and (ipv4 is None or (addr.is_global and not _is_public_ip(ipv4))):
+                ipv4 = str(addr)
+            elif addr.version == 6 and (ipv6 is None or (addr.is_global and not _is_public_ip(ipv6))):
+                ipv6 = str(addr)
+        except ValueError:
+            pass
+
+    _assign_ip(host)
+
+    try:
+        nodes = await get_mixgate_client().list_nodes()
+        primary = _select_primary_node(nodes)
+        if primary is not None:
+            if primary.get("name"):
+                server_name = str(primary.get("name"))
+            for field in ("public_ip", "ip_address", "address"):
+                val = str(primary.get(field) or "").strip()
+                if val:
+                    _assign_ip(val)
+    except Exception:
+        pass
+
+    geo_target = ""
+    if ipv4 and _is_public_ip(ipv4):
+        geo_target = ipv4
+    elif ipv6 and _is_public_ip(ipv6):
+        geo_target = ipv6
+
+    geo = await _lookup_geoip(geo_target)
+    if geo.get("ip"):
+        _assign_ip(geo["ip"])
+
+    flag = geo.get("flag") or "🌍"
+    country = geo.get("country") or ""
+    city = geo.get("city") or ""
+    if country and city:
+        location_fa = f"{flag} {country}، {city}"
+        location_en = f"{flag} {country}, {city}"
+    elif country:
+        location_fa = f"{flag} {country}"
+        location_en = f"{flag} {country}"
+    else:
+        location_fa = "🌍 نامشخص"
+        location_en = "🌍 Unknown"
+
+    return {
+        "server_name": server_name,
+        "ipv4": ipv4,
+        "ipv6": ipv6,
+        "location_fa": location_fa,
+        "location_en": location_en,
+    }
+
+
+async def _rotate_panel_client_identity(
+    email: str,
+    user_id: Any = None,
+    order_id: Any = None,
+) -> Tuple[str, List[int]]:
+    rec = await panel_get_client_info(email)
+    if not rec or not rec.get("id"):
+        raise RuntimeError("Client not found in MixGate panel")
+    export = await panel_get_client_export(rec)
+    sub_url = str(export.get("sub_url") or rec.get("sub_url") or "").strip()
+    if not sub_url:
+        share_uris = export.get("share_uris") or []
+        if share_uris and isinstance(share_uris[0], str):
+            sub_url = share_uris[0].strip()
+    if not sub_url:
+        raise RuntimeError("Subscription URL unavailable for client")
+    return sub_url, normalize_inbound_ids(rec.get("inbound_ids") or rec.get("inbound_id"))
+
+
+def find_category_by_id(category_id: Any) -> Optional[dict]:
+    if category_id is None:
+        return None
+    target = str(category_id)
+    for cat in READY_PACKAGES.get("categories", []):
+        if isinstance(cat, dict) and str(cat.get("id")) == target:
+            return cat
+    return None
+
+
+def get_category_panel_type(category: Any) -> str:
+    return "mixgate"
+
+
+def get_order_panel_type(order: Any) -> str:
+    return "mixgate"
+
+
+def get_category_wg_config_file(category: Any) -> Optional[str]:
+    return None
+
+
+def get_order_wg_config_file(order: Any) -> Optional[str]:
+    return None
+
+
+def wg_normalize_config_file(val: Any) -> Optional[str]:
+    return None
+
+
+async def wg_get_configs() -> List[Any]:
+    return []
+
+
+async def wg_create_order_peer(*args: Any, **kwargs: Any) -> Tuple[bool, Optional[str], str]:
+    return False, None, "WireGuard is managed via MixGate inbounds"
+
+
+async def wg_fetch_order_models(*args: Any, **kwargs: Any) -> List[Any]:
+    return []
+
+
+async def wg_rotate_order_peer(*args: Any, **kwargs: Any) -> Tuple[bool, Optional[str], str]:
+    return False, None, "WireGuard is managed via MixGate inbounds"
+
+
+async def wg_get_live_client_and_traffic(*args: Any, **kwargs: Any) -> Tuple[Optional[dict], Optional[dict]]:
+    return None, None
 
 
 async def panel_update_client_fields(
     identifier: Union[int, str, dict],
+    updates: Optional[Dict[str, Any]] = None,
     *,
     traffic_limit_bytes: Optional[int] = None,
     expiry_time: Optional[str] = None,
@@ -538,6 +910,25 @@ async def panel_update_client_fields(
     if not rec or not rec.get("id"):
         return False, {"error": "Client not found in MixGate"}
     fields: Dict[str, Any] = {}
+    if isinstance(updates, dict):
+        if "enable" in updates and enabled is None:
+            enabled = bool(updates["enable"])
+        if "enabled" in updates and enabled is None:
+            enabled = bool(updates["enabled"])
+        if "limitIp" in updates and max_devices is None:
+            max_devices = int(updates["limitIp"] or 0)
+        if "max_devices" in updates and max_devices is None:
+            max_devices = int(updates["max_devices"] or 0)
+        if "totalGB" in updates and traffic_limit_bytes is None:
+            traffic_limit_bytes = int(updates["totalGB"] or 0)
+        if "traffic_limit_bytes" in updates and traffic_limit_bytes is None:
+            traffic_limit_bytes = int(updates["traffic_limit_bytes"] or 0)
+        if "expiry_time" in updates and expiry_time is None:
+            expiry_time = str(updates["expiry_time"] or "")
+        elif "expiryTime" in updates and expiry_time is None:
+            raw_ms = int(updates["expiryTime"] or 0)
+            if raw_ms > 0:
+                expiry_time = datetime.fromtimestamp(raw_ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if traffic_limit_bytes is not None:
         fields["traffic_limit_bytes"] = int(traffic_limit_bytes)
     if expiry_time is not None:
@@ -550,6 +941,8 @@ async def panel_update_client_fields(
         fields["on_hold"] = bool(on_hold)
     if on_hold_duration_sec is not None:
         fields["on_hold_duration_sec"] = int(on_hold_duration_sec)
+    if not fields:
+        return True, rec
     try:
         updated = await get_mixgate_client().update_client(int(rec["id"]), **fields)
         return True, updated

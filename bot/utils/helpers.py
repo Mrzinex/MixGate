@@ -225,7 +225,7 @@ async def notify_blacklisted_user(user_id: int, message=None):
     if main_mod and hasattr(main_mod, "notify_blacklisted_user"):
         return await main_mod.notify_blacklisted_user(user_id, message)
     
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    from aiogram.types import InlineKeyboardButton
     from strings import t
     from user_manager import get_user
     from config import SUPPORT_USERNAME

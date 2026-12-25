@@ -34,6 +34,8 @@ type cardView struct {
 	OpenLabel     string
 	IsRemote      bool
 	RemoteName    string
+	Badge         string
+	Endpoint      string
 }
 
 type configGroupView struct {
@@ -54,6 +56,15 @@ type pageView struct {
 	BaseCSS        template.CSS
 	BackdropHTML   template.HTML
 	Script         template.JS
+	BootScript     template.JS
+	ForceLang      string
+	ArcOffset      string
+	ExpiryKind     string
+	ExpiryText     string
+	ExpiryI18N     string
+	DaysN          string
+	ConfigCount    int
+	Launch         []osView
 	Brand          string
 	ClientName     string
 	Status         string
@@ -321,6 +332,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 		BaseCSS:      template.CSS(baseCSS),
 		BackdropHTML: template.HTML(themeBackdropHTML(normTheme)),
 		Script:       template.JS(pageJS),
+		BootScript:   template.JS(bootJS),
 		Brand:        brand,
 		ClientName:   client.EmailOrName,
 		Status:       status,
@@ -343,6 +355,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 		pv.RemainLabel = "Unlimited"
 		pv.UsedPercent = "0"
 		pv.RingOffset = "283"
+		pv.ArcOffset = "212"
 	} else {
 		pv.TotalLabel = FormatBytes(client.TrafficLimitBytes)
 		pv.RemainLabel = FormatBytes(client.RemainingBytes())
@@ -356,6 +369,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 		pv.UsedPercent = fmt.Sprintf("%.1f", pct)
 		offset := 283.0 * (1.0 - pct/100.0)
 		pv.RingOffset = fmt.Sprintf("%.1f", offset)
+		pv.ArcOffset = fmt.Sprintf("%.1f", 212.0*(1.0-pct/100.0))
 		pv.BarHot = pct >= 90
 	}
 
@@ -373,6 +387,20 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 			pv.ExpiryLabel = client.ExpiryTime.UTC().Format("2006-01-02 15:04 UTC")
 			pv.ExpiryUnix = client.ExpiryTime.UTC().Unix()
 		}
+	}
+
+	switch {
+	case status == models.ClientStatusExpired || (client.ExpiryTime != nil && !pv.OnHold && !now.Before(*client.ExpiryTime)):
+		pv.ExpiryKind, pv.ExpiryText, pv.ExpiryI18N = "expired", "Expired", "expired_now"
+	case pv.OnHold && client.OnHoldDurationSec > 0:
+		pv.ExpiryKind, pv.ExpiryText, pv.ExpiryI18N = "onhold", "Starts on first connect", "onhold.short"
+	case days < 0:
+		pv.ExpiryKind, pv.ExpiryText, pv.ExpiryI18N = "never", "Never expires", "never"
+	case days == 1:
+		pv.ExpiryKind, pv.ExpiryText, pv.ExpiryI18N, pv.DaysN = "days", "1 day left", "day_left", "1"
+	default:
+		pv.ExpiryKind, pv.ExpiryI18N, pv.DaysN = "days", "days_left", fmt.Sprintf("%d", days)
+		pv.ExpiryText = fmt.Sprintf("%d days left", days)
 	}
 
 	if qr, ok := QRSVG(subURL); ok {
@@ -405,6 +433,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 			case isWireGuardItem(item):
 				dl := fmt.Sprintf("%s/wg/%d.conf", subURL, wgIndex)
 				card.DownloadURL = dl
+				card.Endpoint = wgEndpoint(item.Content)
 				card.DownloadLabel = "Download .conf"
 				card.DownloadI18n = "download_conf"
 				card.IsMultiline = true
@@ -441,6 +470,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 					card.DownloadURL = fmt.Sprintf("%s/file/%d", subURL, i)
 				}
 			}
+			card.Badge = protoBadge(kind, item.ShareURI)
 			pv.Cards = append(pv.Cards, card)
 			grouped[cat] = append(grouped[cat], card)
 		}
@@ -461,6 +491,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 			})
 		}
 		pv.AllConfigsText = buildAllConfigsCopyText(pv.Cards)
+		pv.ConfigCount = len(pv.Cards)
 	}
 
 	name := url.PathEscape(client.EmailOrName)
@@ -478,11 +509,13 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 		{Name: "Streisand", URL: template.URL("streisand://import/" + subURL)},
 		{Name: "Hiddify", URL: template.URL("hiddify://import/" + subURL + "#" + name)},
 		{Name: "Happ", URL: template.URL("happ://add/" + subURL)},
+		{Name: "V2Box", URL: template.URL("v2box://install-sub?url=" + url.QueryEscape(subURL) + "&name=" + name)},
 		{Name: "Clash", URL: template.URL("clash://install-config?url=" + url.QueryEscape(subURL))},
 		{Name: "WireGuard", URL: template.URL(wgHref)},
 		{Name: "AmneziaWG", URL: template.URL(awgHref)},
 	}
 
+	pv.Launch = buildLaunchers(subURL, name, wgHref)
 	for _, os := range DownloadHub() {
 		pv.Hub = append(pv.Hub, hubView{Key: os.Key, Label: os.Label, Apps: os.Apps})
 	}
@@ -501,7 +534,7 @@ func (s *Server) buildPageView(r *http.Request, client *models.Client, view View
 
 func renderBuiltinHTML(pv pageView) (string, error) {
 	var buf bytes.Buffer
-	if err := pageTemplate.Execute(&buf, pv); err != nil {
+	if err := templateFor(pv.Theme).ExecuteTemplate(&buf, "doc", pv); err != nil {
 		return "", err
 	}
 	return buf.String(), nil
@@ -536,7 +569,7 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, client *mode
 		"default-src 'none'; style-src 'nonce-%s'; script-src 'nonce-%s'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		pv.Nonce, pv.Nonce))
 	w.WriteHeader(http.StatusOK)
-	_ = pageTemplate.Execute(w, pv)
+	_ = templateFor(pv.Theme).ExecuteTemplate(w, "doc", pv)
 }
 
 func detectRequestLang(r *http.Request) string {
@@ -549,144 +582,3 @@ func detectRequestLang(r *http.Request) string {
 	return "en"
 }
 
-var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
-
-const pageHTML = `<!doctype html>
-<html lang="en" dir="ltr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>{{.Brand}} · {{.ClientName}}</title>
-<style nonce="{{.Nonce}}">{{.BaseCSS}}{{.ThemeCSS}}
-.ring-fill{--ring-offset:{{.RingOffset}}}
-.meter-bar{--pct:{{.UsedPercent}}%}
-</style>
-</head>
-<body data-theme="{{.Theme}}">
-{{.BackdropHTML}}
-<div class="wrap">
-<div class="top">
-<div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span>{{.Brand}}</span></div>
-<div class="actions">
-{{if .SupportURL}}<a class="btn" href="{{.SupportURL}}" rel="noopener noreferrer" target="_blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span data-i18n="support">Support</span></a>{{end}}
-<button class="btn" id="lang-toggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span data-i18n="lang">فارسی</span></button>
-</div>
-</div>
-{{if .Announcement}}<div class="notice">{{.Announcement}}</div>{{end}}
-<div class="card">
-<div class="hero-grid">
-<div class="hero-left">
-<div class="hero-head">
-<div class="hero-name">{{.ClientName}}</div>
-<span class="badge {{.Status}}"><i></i><span data-i18n="status.{{.Status}}">{{.StatusLabel}}</span></span>
-</div>
-{{if .ExpiryUnix}}<div class="countdown-pill" id="mg-countdown" data-expire-unix="{{.ExpiryUnix}}">{{.ExpiryLabel}}</div>{{end}}
-{{if .OnHold}}<p data-i18n="onhold.note" class="note">Subscription time starts on your first connection.</p>{{end}}
-{{if not .Serveable}}<p data-i18n="inactive">This subscription is not active, so configs are hidden.</p>{{end}}
-<div class="meter"><div class="meter-track"><div class="meter-bar{{if .BarHot}} hot{{end}}"></div></div></div>
-</div>
-<div class="ring-box" aria-label="Traffic usage">
-<svg viewBox="0 0 100 100"><circle class="ring-track" cx="50" cy="50" r="45"/><circle class="ring-fill{{if .BarHot}} hot{{end}}" cx="50" cy="50" r="45"/></svg>
-<div class="ring-center"><span class="ring-pct">{{if .Unlimited}}∞{{else}}{{.UsedPercent}}%{{end}}</span><span class="ring-sub" data-i18n="used_label">Used</span></div>
-</div>
-</div>
-</div>
-<div class="card">
-<div class="kpis">
-<div class="kpi"><div class="l" data-i18n="kpi.total">Total Traffic</div><div class="v">{{if .Unlimited}}<span data-i18n="unlimited">Unlimited</span>{{else}}{{.TotalLabel}}{{end}}</div></div>
-<div class="kpi"><div class="l" data-i18n="kpi.used">Used Traffic</div><div class="v">{{.UsedLabel}}</div></div>
-<div class="kpi"><div class="l" data-i18n="kpi.remaining">Remaining Traffic</div><div class="v">{{if .Unlimited}}<span data-i18n="unlimited">Unlimited</span>{{else}}{{.RemainLabel}}{{end}}</div></div>
-<div class="kpi"><div class="l" data-i18n="kpi.days">Remaining Days</div><div class="v">{{.DaysLabel}}</div>{{if .ExpiryLabel}}<div class="s">{{.ExpiryLabel}}</div>{{end}}</div>
-<div class="kpi"><div class="l" data-i18n="kpi.devices">Device Limit</div><div class="v">{{.Devices}}</div></div>
-</div>
-</div>
-<div class="card">
-<h2 data-i18n="sub.title">Subscription Link</h2>
-<div class="row">
-{{if .HasSubQR}}<div class="qr" id="qr-master" data-qr-open="qr-master" data-qr-title="{{.Brand}}">{{.SubQR}}</div>{{end}}
-<div class="linkbox">
-<p class="note" data-i18n="sub.hint">Import this link into your VPN app or scan the QR code.</p>
-<div class="mono" id="sub-url">{{.SubURL}}</div>
-<div class="imports">
-<button class="btn primary" type="button" data-copy="sub-url"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy_sub_link">Copy Subscription Link</span></button>
-{{if and .Serveable .AllConfigsText}}<button class="btn" type="button" data-copy="all-configs-payload"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy_all_configs">Copy All Configs</span></button>{{end}}
-{{if .HasSubQR}}<button class="btn" type="button" data-qr-open="qr-master" data-qr-title="{{.Brand}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg><span data-i18n="qr">QR</span></button>{{end}}
-</div>
-<div class="imports">
-{{range .DeepLinks}}<a class="import-chip" href="{{.URL}}">{{.Name}}</a>{{end}}
-</div>
-</div>
-</div>
-</div>
-{{if .Serveable}}{{if .ConfigGroups}}
-<div class="card">
-<div class="configs-hd">
-<h2 data-i18n="configs.title">All Configs</h2>
-{{if .AllConfigsText}}
-<button class="btn small primary" type="button" data-copy="all-configs-payload"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy_all_configs">Copy All Configs</span></button>
-<pre class="hidden" id="all-configs-payload">{{.AllConfigsText}}</pre>
-{{end}}
-</div>
-<div class="acc-list">
-{{range .ConfigGroups}}
-<section class="acc-item{{if .Expanded}} open{{end}}" data-acc-group="{{.Key}}">
-<div class="acc-hd" role="button" tabindex="0" aria-expanded="{{if .Expanded}}true{{else}}false{{end}}" aria-controls="acc-panel-{{.Key}}" data-acc-toggle="{{.Key}}">
-<div class="acc-title-wrap">
-<span class="acc-ic">{{.Icon}}</span>
-<span class="acc-title" data-i18n="{{.I18nKey}}">{{.Title}}</span>
-<span class="acc-count">{{.Count}}</span>
-</div>
-<div class="acc-actions">
-{{if .CopyText}}
-<button class="btn small acc-copy" type="button" data-copy="group-copy-{{.Key}}" data-stop-toggle="1"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy">Copy</span></button>
-<pre class="hidden" id="group-copy-{{.Key}}">{{.CopyText}}</pre>
-{{end}}
-<span class="acc-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
-</div>
-</div>
-<div class="acc-body{{if not .Expanded}} hidden{{end}}" id="acc-panel-{{.Key}}">
-{{range .Cards}}
-<div class="cfg">
-<div class="hd"><div class="title"><span>{{.Label}}</span><span class="tag">{{.KindLabel}}</span>{{if .IsRemote}}<span class="tag">{{.RemoteName}}</span>{{end}}</div>
-<div class="imports">
-{{if .DownloadURL}}<a class="btn small" href="{{.DownloadURL}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg><span data-i18n="{{.DownloadI18n}}">{{.DownloadLabel}}</span></a>{{end}}
-{{if .OpenURL}}<a class="btn small primary" href="{{.OpenURL}}" rel="noopener noreferrer" target="_blank"><span data-i18n="open">Open in Telegram</span></a>{{end}}
-{{if .Content}}<button class="btn small" type="button" data-copy="cfg-{{.Index}}"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy">Copy</span></button>{{end}}
-{{if .HasQR}}<button class="btn small" type="button" data-qr-open="qr-{{.Index}}" data-qr-title="{{.Label}}"><span data-i18n="qr">QR</span></button>{{end}}
-</div></div>
-<div class="mono{{if .IsMultiline}} pre{{end}}" id="cfg-{{.Index}}">{{.Content}}</div>
-{{if .HasQR}}<div class="hidden" id="qr-{{.Index}}">{{.QR}}</div>{{end}}
-</div>
-{{end}}
-</div>
-</section>
-{{end}}
-</div>
-</div>
-{{end}}{{end}}
-<div class="card" id="download-apps">
-<h2 data-i18n="apps.title">Download Apps</h2>
-<div class="tabs" role="tablist">
-{{range .Hub}}<button class="tab" type="button" role="tab" aria-selected="false" data-os-tab="{{.Key}}">{{.Label}}</button>{{end}}
-</div>
-{{range .Hub}}
-<div class="apps hidden" data-os-panel="{{.Key}}">
-{{range .Apps}}<a class="app" href="{{.URL}}" rel="noopener noreferrer" target="_blank"><span>{{.Name}}</span><small>{{.Note}}</small></a>{{end}}
-</div>
-{{end}}
-</div>
-<div class="foot">{{.Brand}} · <a href="https://github.com/Mrzinex/MixGate" target="_blank" rel="noopener noreferrer">Powered by MixGate</a></div>
-</div>
-<div class="qr-modal" id="mg-qr-modal" role="dialog" aria-modal="true">
-<div class="qr-dialog">
-<h3 id="mg-qr-title">QR Code</h3>
-<div class="qr-big" id="mg-qr-body"></div>
-<button class="btn" id="mg-qr-close" type="button"><span data-i18n="close">Close</span></button>
-</div>
-</div>
-<div class="toast" id="mg-toast" role="status" aria-live="polite"></div>
-<script nonce="{{.Nonce}}">{{.Script}}</script>
-</body>
-</html>
-`
