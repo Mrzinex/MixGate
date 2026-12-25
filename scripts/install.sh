@@ -513,6 +513,75 @@ EOF
   chmod 0644 "${BOT_SERVICE_FILE}"
 }
 
+is_valid_non_loopback_ipv4() {
+  local ip="$1"
+  if [[ ! "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    return 1
+  fi
+  local IFS='.'
+  local -a octets
+  read -r -a octets <<< "${ip}"
+  for o in "${octets[@]}"; do
+    if (( o < 0 || o > 255 )); then
+      return 1
+    fi
+  done
+  if [[ "${octets[0]}" == "127" || "${ip}" == "0.0.0.0" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+detect_public_ipv4() {
+  local cand="" ep=""
+  for ep in "https://api.ipify.org" "https://ifconfig.me/ip" "https://ipv4.icanhazip.com"; do
+    cand="$(curl -4 -fsSL --max-time 3 "${ep}" 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_valid_non_loopback_ipv4 "${cand}"; then
+      printf "%s" "${cand}"
+      return 0
+    fi
+  done
+  if command -v ip >/dev/null 2>&1; then
+    cand="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)"
+    if is_valid_non_loopback_ipv4 "${cand}"; then
+      printf "%s" "${cand}"
+      return 0
+    fi
+  fi
+  for cand in $(hostname -I 2>/dev/null || true); do
+    if is_valid_non_loopback_ipv4 "${cand}"; then
+      printf "%s" "${cand}"
+      return 0
+    fi
+  done
+  return 0
+}
+
+enable_bbr() {
+  if ! command -v sysctl >/dev/null 2>&1; then
+    log_warn "sysctl not found; skipping TCP BBR configuration."
+    return 0
+  fi
+  modprobe tcp_bbr 2>/dev/null || true
+  mkdir -p /etc/sysctl.d
+  cat > /etc/sysctl.d/99-mixgate-bbr.conf <<'BBREOF'
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+BBREOF
+  if sysctl -p /etc/sysctl.d/99-mixgate-bbr.conf >/dev/null 2>&1 || sysctl --system >/dev/null 2>&1; then
+    local cur_cc
+    cur_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"
+    if [[ "${cur_cc}" == "bbr" ]]; then
+      log_ok "TCP BBR congestion control enabled (/etc/sysctl.d/99-mixgate-bbr.conf)."
+    else
+      log_warn "TCP BBR could not be activated on this kernel (current: ${cur_cc:-unknown}); continuing."
+    fi
+  else
+    log_warn "TCP BBR configuration skipped on restricted container kernel; continuing."
+  fi
+  return 0
+}
+
 write_systemd_unit() {
   ensure_mixgate_user
   mkdir -p /etc/mixgate "${DATA_DIR}" /var/www/mixgate-acme "${BOT_DIR}"
@@ -534,7 +603,7 @@ write_systemd_unit() {
   write_bot_systemd_unit
 
   local public_ip
-  public_ip="$(curl -4 -fsSL --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+  public_ip="$(detect_public_ipv4)"
   DETECTED_PUBLIC_IP="${public_ip}"
 
   cat > "${CONFIG_ENV_FILE}" <<EOF
@@ -627,10 +696,11 @@ main() {
   done
 
   DETECTED_PUBLIC_IP=""
+  enable_bbr
   write_systemd_unit
 
   log_info "Initializing encrypted MixGate database (${DB_TYPE}) and configuration..."
-  INIT_OUTPUT="$(DB_TYPE="${DB_TYPE}" DB_DSN="${DB_DSN}" MIXGATE_DATA_DIR="${DATA_DIR}" MIXGATE_CONFIG_ENV="${CONFIG_ENV_FILE}" "${BIN_PATH}" init-config --panel-port "${PANEL_PORT}" --sub-port "${SUB_PORT}")"
+  INIT_OUTPUT="$(DB_TYPE="${DB_TYPE}" DB_DSN="${DB_DSN}" MIXGATE_DATA_DIR="${DATA_DIR}" MIXGATE_CONFIG_ENV="${CONFIG_ENV_FILE}" MIXGATE_PUBLIC_IP="${DETECTED_PUBLIC_IP}" "${BIN_PATH}" init-config --panel-port "${PANEL_PORT}" --sub-port "${SUB_PORT}")"
   chown -R mixgate:mixgate "${DATA_DIR}"
   chown mixgate:mixgate "${CONFIG_ENV_FILE}" "${ENV_FILE}"
   chmod 0640 "${CONFIG_ENV_FILE}" "${ENV_FILE}"
@@ -652,16 +722,18 @@ main() {
     install_and_enroll_local_node "${arch}" "${tmp_dir}" "${DETECTED_PUBLIC_IP}"
   fi
 
-  local pub_ip
+  local pub_ip display_host
   pub_ip="$(grep '^MIXGATE_PUBLIC_IP=' "${ENV_FILE}" | cut -d= -f2 || true)"
+  if ! is_valid_non_loopback_ipv4 "${pub_ip}"; then
+    pub_ip="$(detect_public_ipv4)"
+  fi
+  display_host="${pub_ip:-<SERVER_IP>}"
   printf "\n${BOLD}${GREEN}Installation Complete${RESET}\n"
   printf "  DB Engine    : %s\n" "${DB_TYPE}"
   printf "  Panel Port   : %s\n" "${PANEL_PORT}"
   printf "  Sub Port     : %s\n" "${SUB_PORT}"
   printf "  Control Port : 2083 (mTLS)\n"
-  if [[ -n "${pub_ip}" ]]; then
-    printf "  Server IP    : %s\n" "${pub_ip}"
-  fi
+  printf "  Server IP    : %s\n" "${display_host}"
   printf "  CLI Command  : ${BOLD}mix${RESET} (or ${BOLD}mixgate${RESET})\n\n"
 }
 

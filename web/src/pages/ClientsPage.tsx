@@ -35,12 +35,12 @@ import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { bytesToGB, cn, formatBytes, gbToBytes } from '../lib/utils';
-import type { Admin, ClientExportResponse, ClientGroup, ClientItem, Inbound } from '../types';
+import type { Admin, BulkCreateClientsResponse, ClientExportResponse, ClientGroup, ClientItem, Inbound } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
 import { useConfirm } from '../components/ui/ConfirmModal';
 import { Tooltip } from '../components/ui/Tooltip';
 import { Select } from '../components/ui/Select';
-import { Checkbox, Switch } from '../components/ui/Controls';
+import { Checkbox, SegmentedControl, Switch } from '../components/ui/Controls';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
 import { ClientInfoDrawer } from '../components/ClientInfoDrawer';
 
@@ -174,9 +174,32 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
   const [bulkModal, setBulkModal] = useState<BulkModalKind>('');
   const [bulkInboundIds, setBulkInboundIds] = useState<number[]>([]);
   const [bulkDays, setBulkDays] = useState('30');
+  const [bulkTimeOp, setBulkTimeOp] = useState<'add' | 'sub'>('add');
+  const [bulkTimeUnit, setBulkTimeUnit] = useState<'days' | 'hours'>('days');
   const [bulkTrafficGB, setBulkTrafficGB] = useState('10');
+  const [bulkTrafficOp, setBulkTrafficOp] = useState<'add' | 'sub'>('add');
+  const [bulkTrafficUnit, setBulkTrafficUnit] = useState<'gb' | 'mb'>('gb');
   const [bulkTargetGroup, setBulkTargetGroup] = useState('');
   const [bulkFeedback, setBulkFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
+  const [bcPrefix, setBcPrefix] = useState('vip-');
+  const [bcCount, setBcCount] = useState('10');
+  const [bcStartNum, setBcStartNum] = useState('1');
+  const [bcZeroPad, setBcZeroPad] = useState('2');
+  const [bcRandomSuffix, setBcRandomSuffix] = useState(false);
+  const [bcUnlimited, setBcUnlimited] = useState(false);
+  const [bcTrafficGB, setBcTrafficGB] = useState('30');
+  const [bcExpiryMode, setBcExpiryMode] = useState<'days' | 'on_hold' | 'never'>('days');
+  const [bcExpiryDays, setBcExpiryDays] = useState('30');
+  const [bcMaxDevices, setBcMaxDevices] = useState('2');
+  const [bcGroupId, setBcGroupId] = useState('');
+  const [bcEnabled, setBcEnabled] = useState(true);
+  const [bcNote, setBcNote] = useState('');
+  const [bcInboundIds, setBcInboundIds] = useState<number[]>([]);
+  const [bcError, setBcError] = useState('');
+  const [bcResult, setBcResult] = useState<BulkCreateClientsResponse | null>(null);
+  const [bcCopiedAll, setBcCopiedAll] = useState(false);
 
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<ClientGroup | null>(null);
@@ -303,6 +326,19 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
       queryClient.invalidateQueries({ queryKey: ['client-groups'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-info'] });
     },
+  });
+
+  const bulkCreateMutation = useMutation({
+    mutationFn: api.bulkCreateClients,
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['client-groups'] });
+      setBulkCreateOpen(false);
+      setBcError('');
+      setBcCopiedAll(false);
+      setBcResult(res);
+    },
+    onError: (err) => setBcError(err instanceof ApiError ? err.message : 'Bulk create failed'),
   });
 
   const bulkMutation = useMutation({
@@ -562,10 +598,24 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
             </Button>
           )}
           {canCreate && (
-            <Button size="sm" onClick={openCreate}>
-              <Plus size={14} />
-              {t.clients.addClient}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setBcError('');
+                  setBcInboundIds(inbounds.length > 0 ? [inbounds[0].id] : []);
+                  setBulkCreateOpen(true);
+                }}
+              >
+                <Stack size={14} />
+                {t.clients.bulkCreate}
+              </Button>
+              <Button size="sm" onClick={openCreate}>
+                <Plus size={14} />
+                {t.clients.addClient}
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -1590,31 +1640,72 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
             />
           )}
           {bulkModal === 'adjust_expiry' && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                {t.clients.bulkDaysLabel}
-              </label>
-              <Input
-                type="number"
-                dir="ltr"
-                className="font-mono"
-                value={bulkDays}
-                onChange={(e) => setBulkDays(e.target.value)}
-              />
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SegmentedControl
+                  value={bulkTimeOp}
+                  onChange={(v) => setBulkTimeOp(v as 'add' | 'sub')}
+                  options={[
+                    { value: 'add', label: `+ ${t.clients.bulkOpAdd}` },
+                    { value: 'sub', label: `− ${t.clients.bulkOpSubtract}` },
+                  ]}
+                />
+                <SegmentedControl
+                  value={bulkTimeUnit}
+                  onChange={(v) => setBulkTimeUnit(v as 'days' | 'hours')}
+                  options={[
+                    { value: 'days', label: t.clients.unitDays },
+                    { value: 'hours', label: t.clients.unitHours },
+                  ]}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-inkSecondary">
+                  {bulkTimeUnit === 'days' ? t.clients.bulkDaysLabel : t.clients.bulkHoursLabel}
+                </label>
+                <UnitInput
+                  unit={bulkTimeUnit === 'days' ? t.clients.unitDays : t.clients.unitHours}
+                  type="number"
+                  min={1}
+                  value={bulkDays}
+                  onChange={(e) => setBulkDays(e.target.value)}
+                />
+              </div>
             </div>
           )}
           {bulkModal === 'adjust_traffic' && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-inkSecondary">
-                {t.clients.bulkTrafficLabel}
-              </label>
-              <UnitInput
-                unit="GB"
-                type="number"
-                step="0.5"
-                value={bulkTrafficGB}
-                onChange={(e) => setBulkTrafficGB(e.target.value)}
-              />
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SegmentedControl
+                  value={bulkTrafficOp}
+                  onChange={(v) => setBulkTrafficOp(v as 'add' | 'sub')}
+                  options={[
+                    { value: 'add', label: `+ ${t.clients.bulkOpAdd}` },
+                    { value: 'sub', label: `− ${t.clients.bulkOpSubtract}` },
+                  ]}
+                />
+                <SegmentedControl
+                  value={bulkTrafficUnit}
+                  onChange={(v) => setBulkTrafficUnit(v as 'gb' | 'mb')}
+                  options={[
+                    { value: 'gb', label: 'GB' },
+                    { value: 'mb', label: 'MB' },
+                  ]}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-inkSecondary">
+                  {t.clients.bulkTrafficLabel}
+                </label>
+                <UnitInput
+                  unit={bulkTrafficUnit.toUpperCase()}
+                  type="number"
+                  min={0.1}
+                  step={bulkTrafficUnit === 'gb' ? '0.5' : '50'}
+                  value={bulkTrafficGB}
+                  onChange={(e) => setBulkTrafficGB(e.target.value)}
+                />
+              </div>
             </div>
           )}
           {bulkModal === 'set_group' && (
@@ -1646,16 +1737,20 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     inbound_ids: bulkInboundIds,
                   });
                 } else if (bulkModal === 'adjust_expiry') {
+                  const mag = Math.abs(Math.trunc(Number(bulkDays) || 0));
+                  const signed = bulkTimeOp === 'sub' ? -mag : mag;
                   bulkMutation.mutate({
                     action: 'adjust_expiry',
                     client_ids: selectedIds,
-                    days: Number(bulkDays),
+                    ...(bulkTimeUnit === 'days' ? { days: signed } : { hours: signed }),
                   });
                 } else if (bulkModal === 'adjust_traffic') {
+                  const mag = Math.abs(Number(bulkTrafficGB) || 0);
+                  const signed = bulkTrafficOp === 'sub' ? -mag : mag;
                   bulkMutation.mutate({
                     action: 'adjust_traffic',
                     client_ids: selectedIds,
-                    traffic_gb: Number(bulkTrafficGB),
+                    ...(bulkTrafficUnit === 'gb' ? { traffic_gb: signed } : { traffic_mb: signed }),
                   });
                 } else if (bulkModal === 'set_group') {
                   bulkMutation.mutate({
@@ -1670,6 +1765,297 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={bulkCreateOpen}
+        size="lg"
+        title={t.clients.bulkCreateTitle}
+        onClose={() => setBulkCreateOpen(false)}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setBcError('');
+            const countNum = Math.trunc(Number(bcCount) || 0);
+            if (countNum < 1 || countNum > 200) {
+              setBcError(t.clients.bulkCountError);
+              return;
+            }
+            if (bcInboundIds.length === 0) {
+              setBcError(t.clients.selectInboundRequired);
+              return;
+            }
+            bulkCreateMutation.mutate({
+              prefix: bcPrefix.trim(),
+              count: countNum,
+              start_number: Math.max(1, Math.trunc(Number(bcStartNum) || 1)),
+              zero_pad: Math.min(6, Math.max(0, Math.trunc(Number(bcZeroPad) || 0))),
+              random_suffix: bcRandomSuffix,
+              inbound_ids: bcInboundIds,
+              group_id: bcGroupId ? Number(bcGroupId) : null,
+              note: bcNote.trim(),
+              traffic_limit_bytes: bcUnlimited ? 0 : gbToBytes(Number(bcTrafficGB) || 0),
+              expiry_mode: bcExpiryMode,
+              expiry_days: bcExpiryMode === 'never' ? 0 : Math.max(1, Math.trunc(Number(bcExpiryDays) || 30)),
+              max_devices: Math.min(10, Math.max(1, Math.trunc(Number(bcMaxDevices) || 1))),
+              enabled: bcEnabled,
+            });
+          }}
+        >
+          {bcError && (
+            <div className="mg-sharp border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">{bcError}</div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-inkSecondary">{t.clients.bulkPrefix}</label>
+              <Input
+                dir="ltr"
+                value={bcPrefix}
+                onChange={(e) => setBcPrefix(e.target.value)}
+                placeholder="vip-"
+                required={!bcRandomSuffix}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-inkSecondary">{t.clients.bulkCount}</label>
+              <Input
+                dir="ltr"
+                type="number"
+                min={1}
+                max={200}
+                value={bcCount}
+                onChange={(e) => setBcCount(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-subtle/50 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <Switch checked={bcRandomSuffix} onChange={setBcRandomSuffix} />
+              <span className="text-xs text-ink">{t.clients.bulkRandomSuffix}</span>
+            </div>
+            {!bcRandomSuffix && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-inkMuted">{t.clients.bulkStartNum}:</span>
+                <Input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  className="h-7 w-16 font-mono text-xs"
+                  value={bcStartNum}
+                  onChange={(e) => setBcStartNum(e.target.value)}
+                />
+                <span className="text-inkMuted">{t.clients.bulkZeroPad}:</span>
+                <Input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  max={6}
+                  className="h-7 w-14 font-mono text-xs"
+                  value={bcZeroPad}
+                  onChange={(e) => setBcZeroPad(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+          <div className="text-[11px] text-inkMuted" dir="ltr">
+            {t.clients.bulkPreview}:{' '}
+            <span className="font-mono text-ink">
+              {bcRandomSuffix
+                ? `${bcPrefix || 'user-'}a1b2c3, ${bcPrefix || 'user-'}d4e5f6...`
+                : `${bcPrefix}${String(Math.max(1, Math.trunc(Number(bcStartNum) || 1))).padStart(Math.max(0, Math.trunc(Number(bcZeroPad) || 0)), '0')}, ${bcPrefix}${String(Math.max(1, Math.trunc(Number(bcStartNum) || 1)) + 1).padStart(Math.max(0, Math.trunc(Number(bcZeroPad) || 0)), '0')}...`}
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs font-medium text-inkSecondary">{t.clients.trafficLimitGB}</label>
+                <label className="flex items-center gap-1.5 text-[11px] text-inkMuted">
+                  <Switch checked={bcUnlimited} onChange={setBcUnlimited} />
+                  <span>{t.unlimited}</span>
+                </label>
+              </div>
+              {!bcUnlimited && (
+                <UnitInput
+                  unit="GB"
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={bcTrafficGB}
+                  onChange={(e) => setBcTrafficGB(e.target.value)}
+                />
+              )}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-inkSecondary">{t.clients.maxDevices}</label>
+              <Input
+                dir="ltr"
+                type="number"
+                min={1}
+                max={10}
+                value={bcMaxDevices}
+                onChange={(e) => setBcMaxDevices(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-inkSecondary">{t.clients.expiry}</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                value={bcExpiryMode}
+                onChange={(v) => setBcExpiryMode(v as 'days' | 'on_hold' | 'never')}
+                options={[
+                  { value: 'days', label: t.clients.bulkExpiryDays },
+                  { value: 'on_hold', label: t.clients.onHold },
+                  { value: 'never', label: t.clients.bulkNever },
+                ]}
+              />
+              {bcExpiryMode !== 'never' && (
+                <div className="w-32">
+                  <UnitInput
+                    unit={t.clients.unitDays}
+                    type="number"
+                    min={1}
+                    value={bcExpiryDays}
+                    onChange={(e) => setBcExpiryDays(e.target.value)}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-inkSecondary">{t.clients.selectGroup}</label>
+              <Select
+                value={bcGroupId}
+                onChange={setBcGroupId}
+                options={[
+                  { value: '', label: t.clients.noGroup },
+                  ...groups.map((g) => ({ value: String(g.id), label: g.name })),
+                ]}
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="flex items-center gap-2 text-xs text-ink">
+                <Switch checked={bcEnabled} onChange={setBcEnabled} />
+                <span>{t.enabled}</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-inkSecondary">{t.clients.selectInbounds}</label>
+            <InboundMultiPicker
+              inbounds={inbounds}
+              selectedIds={bcInboundIds}
+              onChange={setBcInboundIds}
+              selectAllLabel={t.clients.selectAll}
+              clearAllLabel={t.clients.clearAll}
+              selectedLabel={t.clients.inboundsSelected}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-inkSecondary">{t.clients.noteLabel}</label>
+            <Input value={bcNote} onChange={(e) => setBcNote(e.target.value)} placeholder={t.clients.notePlaceholder} />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setBulkCreateOpen(false)}>
+              {t.cancel}
+            </Button>
+            <Button type="submit" disabled={bulkCreateMutation.isPending}>
+              {bulkCreateMutation.isPending ? t.loading : t.clients.bulkCreateSubmit}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={bcResult !== null}
+        size="lg"
+        title={t.clients.bulkResultTitle.replace('{count}', String(bcResult?.count ?? 0))}
+        onClose={() => setBcResult(null)}
+      >
+        {bcResult && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={async () => {
+                  await copyToClipboard(bcResult.txt);
+                  setBcCopiedAll(true);
+                  setTimeout(() => setBcCopiedAll(false), 2000);
+                }}
+              >
+                {bcCopiedAll ? <Check size={14} /> : <Copy size={14} />}
+                {bcCopiedAll ? t.copied : t.clients.copyAllSubLinks}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const blob = new Blob([bcResult.txt], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `mixgate-clients-${bcResult.count}.txt`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <DownloadSimple size={14} />
+                {t.clients.downloadTxt}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const blob = new Blob([bcResult.csv], { type: 'text/csv;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `mixgate-clients-${bcResult.count}.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <DownloadSimple size={14} />
+                {t.clients.downloadCsv}
+              </Button>
+            </div>
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-hairline">
+              <table className="w-full text-start text-xs">
+                <thead>
+                  <tr className="h-8 border-b border-hairline bg-inset text-[11px] uppercase text-inkMuted">
+                    <th className="px-3 text-start">{t.clients.bulkUsername}</th>
+                    <th className="px-3 text-start">{t.clients.subLink}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  {bcResult.clients.map((item) => (
+                    <tr key={item.id} className="h-9">
+                      <td className="px-3 font-medium text-ink">{item.email_or_name}</td>
+                      <td dir="ltr" className="px-3 font-mono text-[11px] text-inkSecondary">
+                        <span className="block max-w-md truncate">{item.sub_url}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="secondary" onClick={() => setBcResult(null)}>
+                {t.close}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal open={exportModalOpen} size="lg" title={t.clients.exportTitle} onClose={() => setExportModalOpen(false)}>

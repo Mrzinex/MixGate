@@ -9,22 +9,28 @@ const (
 	ClientCreated      = "client.created"
 	ClientExpired      = "client.expired"
 	ClientQuotaReached = "client.quota_reached"
+	TrafficSpike       = "client.traffic_spike"
 	NodeOffline        = "node.offline"
 	NodeOnline         = "node.online"
 	TunnelDown         = "tunnel.down"
 	TunnelUp           = "tunnel.up"
 	SecurityBan        = "security.ban"
+	AdminLogin         = "admin.login"
+	BackupResult       = "backup.result"
 )
 
 var AllTypes = []string{
 	ClientCreated,
 	ClientExpired,
 	ClientQuotaReached,
+	TrafficSpike,
 	NodeOffline,
 	NodeOnline,
 	TunnelDown,
 	TunnelUp,
 	SecurityBan,
+	AdminLogin,
+	BackupResult,
 }
 
 func IsValidType(t string) bool {

@@ -9,6 +9,7 @@ import type {
   BotAPIKey,
   BotLauncherStatus,
   BotLogsResponse,
+  BulkCreateClientsResponse,
   ClientExportResponse,
   ClientGroup,
   ClientItem,
@@ -16,6 +17,7 @@ import type {
   EnrollTokenResponse,
   FederationKey,
   FederationPermissionLevel,
+  GeoUpdateResponse,
   HostSecurityMode,
   Inbound,
   InboundHost,
@@ -33,12 +35,14 @@ import type {
   NodeServer,
   NodeXrayConfigResponse,
   NotificationLogItem,
+  NotifySettingsConfig,
   OpenAPISpec,
   Outbound,
   OutboundProtocol,
   PanelSettings,
   ParsedOutboundResponse,
   ProbeRealityResponse,
+  RemotePanelNodeSummary,
   RoutingRule,
   SSLCertStatus,
   SSLMode,
@@ -679,6 +683,29 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  bulkCreateClients: (payload: {
+    prefix: string;
+    count: number;
+    start_number?: number;
+    zero_pad?: number;
+    random_suffix?: boolean;
+    inbound_ids: number[];
+    group_id?: number | null;
+    note?: string;
+    traffic_limit_bytes?: number;
+    traffic_limit_gb?: number;
+    expiry_mode?: 'days' | 'on_hold' | 'never';
+    expiry_days?: number;
+    on_hold?: boolean;
+    on_hold_duration_sec?: number;
+    max_devices?: number;
+    enabled?: boolean;
+  }) =>
+    request<BulkCreateClientsResponse>('/api/clients/bulk-create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   bulkClientAction: (payload: {
     action:
       | 'attach_inbounds'
@@ -694,7 +721,9 @@ export const api = {
     group_id?: number;
     inbound_ids?: number[];
     days?: number;
+    hours?: number;
     traffic_gb?: number;
+    traffic_mb?: number;
     target_group_id?: number | null;
   }) =>
     request<{ action: string; affected: number; skipped: number }>('/api/clients/bulk', {
@@ -1015,8 +1044,55 @@ export const api = {
       method: 'POST',
     }),
 
+  listRemoteNodes: (panelId: number) =>
+    request<{ nodes: RemotePanelNodeSummary[] }>(`/api/node-panels/${panelId}/nodes`),
+
   listRemoteInbounds: (panelId: number) =>
     request<{ inbounds: UnifiedRemoteInbound[] }>(`/api/node-panels/${panelId}/inbounds`),
+
+  createRemoteInbound: (
+    panelId: number,
+    payload: {
+      node_id?: number;
+      tag: string;
+      remark?: string;
+      protocol: string;
+      listen_port: number;
+      settings?: Record<string, unknown>;
+      enabled?: boolean;
+    },
+  ) =>
+    request<{ inbound: UnifiedRemoteInbound }>(`/api/node-panels/${panelId}/inbounds`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateRemoteInbound: (
+    panelId: number,
+    inboundId: string | number,
+    payload: {
+      tag?: string;
+      remark?: string;
+      protocol?: string;
+      listen_port?: number;
+      settings?: Record<string, unknown>;
+      enabled?: boolean;
+    },
+  ) =>
+    request<{ inbound: UnifiedRemoteInbound }>(`/api/node-panels/${panelId}/inbounds/${inboundId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  toggleRemoteInbound: (panelId: number, inboundId: string | number) =>
+    request<{ enabled: boolean }>(`/api/node-panels/${panelId}/inbounds/${inboundId}/toggle`, {
+      method: 'POST',
+    }),
+
+  deleteRemoteInbound: (panelId: number, inboundId: string | number) =>
+    request<{ status: string }>(`/api/node-panels/${panelId}/inbounds/${inboundId}`, {
+      method: 'DELETE',
+    }),
 
   listRemoteClients: (panelId: number) =>
     request<{ clients: UnifiedRemoteClient[] }>(`/api/node-panels/${panelId}/clients`),
@@ -1262,6 +1338,33 @@ export const api = {
     if (channel) qs.set('channel', channel);
     return request<{ logs: NotificationLogItem[] }>(`/api/settings/notifications?${qs.toString()}`);
   },
+
+  getNotifyConfig: () =>
+    request<{ config: NotifySettingsConfig }>('/api/settings/notifications/config'),
+
+  updateNotifyConfig: (payload: NotifySettingsConfig) =>
+    request<{ config: NotifySettingsConfig }>('/api/settings/notifications/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  testEmailNotification: (smtp?: NotifySettingsConfig['smtp']) =>
+    request<{ status: string }>('/api/settings/notifications/test-email', {
+      method: 'POST',
+      body: JSON.stringify(smtp ? { smtp } : {}),
+    }),
+
+  testDiscordNotification: (webhookUrl?: string) =>
+    request<{ status: string }>('/api/settings/notifications/test-discord', {
+      method: 'POST',
+      body: JSON.stringify(webhookUrl ? { webhook_url: webhookUrl } : {}),
+    }),
+
+  updateGeoFiles: (source: 'loyalsoldier' | 'iran') =>
+    request<GeoUpdateResponse>('/api/settings/geo/update', {
+      method: 'POST',
+      body: JSON.stringify({ source }),
+    }),
 
   getBackupInfo: () => request<{ has_passphrase: boolean }>('/api/settings/backup'),
 

@@ -17,7 +17,7 @@ const sharedDefs = `
 {{define "ic-tg"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>{{end}}
 {{define "logo"}}<span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>{{end}}
 
-{{define "topctl"}}<button class="btn icon" id="mode-toggle" type="button" aria-label="Toggle dark or light mode" data-i18n-aria="mode">{{template "ic-sun"}}{{template "ic-moon"}}</button><button class="btn" id="lang-toggle" type="button">{{template "ic-globe"}}<span data-i18n="lang">ظپط§ط±ط³غŒ</span></button>{{end}}
+{{define "topctl"}}<button class="btn icon" id="mode-toggle" type="button" aria-label="Toggle dark or light mode" data-i18n-aria="mode">{{template "ic-sun"}}{{template "ic-moon"}}</button><button class="btn" id="lang-toggle" type="button">{{template "ic-globe"}}<span data-i18n="lang">فارسی</span></button>{{end}}
 
 {{define "statusbadge"}}<span class="badge {{.Status}}"><i></i><span data-i18n="status.{{.Status}}">{{.StatusLabel}}</span></span>{{end}}
 
@@ -92,16 +92,16 @@ const sharedDefs = `
 <div class="toast" id="mg-toast" role="status" aria-live="polite"></div>
 {{end}}
 
-{{define "foot"}}<div class="foot">{{.Brand}} آ· <a href="https://github.com/Mrzinex/MixGate" target="_blank" rel="noopener noreferrer">Powered by MixGate</a></div>{{end}}
+{{define "foot"}}<div class="foot">{{.Brand}} · <a href="https://github.com/Mrzinex/MixGate" target="_blank" rel="noopener noreferrer">Powered by MixGate</a></div>{{end}}
 
 {{define "doc"}}<!doctype html>
 <html lang="en" dir="ltr"{{if .ForceLang}} data-force-lang="{{.ForceLang}}"{{end}}>
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
-<title>{{.Brand}} آ· {{.ClientName}}</title>
+<title>{{.Brand}} · {{.ClientName}}</title>
 <script nonce="{{.Nonce}}">{{.BootScript}}</script>
 <style nonce="{{.Nonce}}">{{.BaseCSS}}{{.ThemeCSS}}
 :root{--ring-offset:{{.RingOffset}};--arc-offset:{{.ArcOffset}};--pct:{{.UsedPercent}}%}

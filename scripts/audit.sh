@@ -476,6 +476,69 @@ PYEOF
   fi
 }
 
+check_zero_mojibake() {
+  local py_bin=""
+  if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
+    py_bin="python3"
+  elif command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
+    py_bin="python"
+  fi
+  if [[ -z "${py_bin}" ]]; then
+    echo "FAILED: python3/python not found to verify UTF-8 mojibake guard."
+    FAILURES=$((FAILURES + 1))
+    return
+  fi
+  if "${py_bin}" - <<'PYEOF'
+import pathlib
+import sys
+
+patterns = [
+    "\u0638\u067e",
+    "\u0637\u00a7",
+    "\u0637\u00b1",
+    "\u0637\u00b3",
+    "\u063a\u0152",
+    "\u0637\u00a8",
+    "\u0637\u00af",
+    "\u0638\u02c6",
+    "\u0622\u00b7",
+    "\u00e2\u02c6",
+    "\u00e2\u20ac",
+    "\u00c3",
+]
+exts = {".go", ".html", ".js", ".ts", ".tsx", ".css"}
+roots = [pathlib.Path("internal/subserver"), pathlib.Path("web/src")]
+hits = []
+for root in roots:
+    if not root.exists():
+        continue
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or p.suffix not in exts:
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError as e:
+            hits.append(f"{p}: invalid UTF-8 ({e})")
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for pat in patterns:
+                if pat in line:
+                    hits.append(f"{p}:{lineno}: mojibake sequence {pat!r}")
+                    break
+
+if hits:
+    for h in hits[:20]:
+        print(f"MOJIBAKE VIOLATION: {h}")
+    sys.exit(1)
+PYEOF
+  then
+    echo "PASS: Zero UTF-8 / Windows-1256 mojibake sequences in internal/subserver/ and web/src/."
+  else
+    echo "FAILED: Mojibake encoding corruption detected in internal/subserver/ or web/src/."
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
 check_zero_comments
 check_zero_native_select
 check_zero_native_date_input
@@ -483,6 +546,7 @@ check_zero_native_file_input
 check_zero_native_dialogs
 check_bash_syntax
 check_bot_python310_compat
+check_zero_mojibake
 
 if [[ "${FAILURES}" -gt 0 ]]; then
   echo "AUDIT FAILED (${FAILURES} check group(s) failed)."

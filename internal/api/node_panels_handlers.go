@@ -15,6 +15,7 @@ import (
 	"mixgate/internal/database"
 	"mixgate/internal/integrations/mixgatefed"
 	"mixgate/internal/integrations/threexui"
+	"mixgate/internal/middleware"
 	"mixgate/internal/models"
 	"mixgate/internal/netsec"
 	"mixgate/internal/panelpoller"
@@ -40,14 +41,17 @@ type nodePanelRequest struct {
 }
 
 type unifiedRemoteInbound struct {
-	ID          string `json:"id"`
-	NodeName    string `json:"node_name,omitempty"`
-	Tag         string `json:"tag"`
-	Remark      string `json:"remark"`
-	Protocol    string `json:"protocol"`
-	Port        int    `json:"port"`
-	ClientCount int    `json:"client_count"`
-	Enabled     bool   `json:"enabled"`
+	ID           string `json:"id"`
+	NodeID       int64  `json:"node_id,omitempty"`
+	NodeName     string `json:"node_name,omitempty"`
+	Tag          string `json:"tag"`
+	Remark       string `json:"remark"`
+	Protocol     string `json:"protocol"`
+	Engine       string `json:"engine,omitempty"`
+	Port         int    `json:"port"`
+	SettingsJSON string `json:"settings_json,omitempty"`
+	ClientCount  int    `json:"client_count"`
+	Enabled      bool   `json:"enabled"`
 }
 
 type unifiedRemoteClient struct {
@@ -124,11 +128,35 @@ func normalizeNodePanelInput(req *nodePanelRequest, opts netsec.Options) error {
 	return nil
 }
 
+func canAccessNodePanel(admin *models.Admin, panelID int64) bool {
+	if admin == nil {
+		return false
+	}
+	if admin.Role == models.RoleSuperAdmin {
+		return true
+	}
+	return canAccessNode(admin, panelID)
+}
+
 func (s *Server) handleListNodePanels(w http.ResponseWriter, r *http.Request) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	panels, err := s.store.ListNodePanels(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load node panels")
 		return
+	}
+	if admin.Role != models.RoleSuperAdmin {
+		filtered := make([]models.NodePanel, 0, len(panels))
+		for _, p := range panels {
+			if canAccessNodePanel(admin, p.ID) {
+				filtered = append(filtered, p)
+			}
+		}
+		panels = filtered
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"panels": panels})
 }
@@ -392,9 +420,18 @@ func (s *Server) handleTestNodePanelByID(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) loadPanelAndCreds(w http.ResponseWriter, r *http.Request) (*models.NodePanel, models.NodePanelCredentials, bool) {
+	admin, ok := middleware.AuthAdminFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return nil, models.NodePanelCredentials{}, false
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid node panel id")
+		return nil, models.NodePanelCredentials{}, false
+	}
+	if !canAccessNodePanel(admin, id) {
+		writeError(w, http.StatusForbidden, "federated panel is outside your allowed_nodes scope")
 		return nil, models.NodePanelCredentials{}, false
 	}
 	panel, err := s.store.GetNodePanelByID(r.Context(), id)
@@ -442,6 +479,32 @@ func (s *Server) new3xUIClient(panel *models.NodePanel, creds models.NodePanelCr
 	})
 }
 
+func (s *Server) handleNodePanelListNodes(w http.ResponseWriter, r *http.Request) {
+	panel, creds, ok := s.loadPanelAndCreds(w, r)
+	if !ok {
+		return
+	}
+	if panel.PanelType != models.PanelTypeMixGate {
+		writeJSON(w, http.StatusOK, map[string]any{"nodes": []mixgatefed.NodeSummary{}})
+		return
+	}
+	client, err := s.newMixGateClient(panel, creds)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	st, err := client.GetStatus(r.Context())
+	if err != nil {
+		writeRemoteErr(w, err)
+		return
+	}
+	nodes := st.Nodes
+	if nodes == nil {
+		nodes = []mixgatefed.NodeSummary{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
+}
+
 func (s *Server) handleNodePanelListInbounds(w http.ResponseWriter, r *http.Request) {
 	panel, creds, ok := s.loadPanelAndCreds(w, r)
 	if !ok {
@@ -461,15 +524,22 @@ func (s *Server) handleNodePanelListInbounds(w http.ResponseWriter, r *http.Requ
 		}
 		out := make([]unifiedRemoteInbound, 0, len(list))
 		for _, inb := range list {
+			remark := inb.Remark
+			if remark == "" {
+				remark = inb.Tag
+			}
 			out = append(out, unifiedRemoteInbound{
-				ID:          strconv.FormatInt(inb.ID, 10),
-				NodeName:    inb.NodeName,
-				Tag:         inb.Tag,
-				Remark:      inb.Tag,
-				Protocol:    inb.Protocol,
-				Port:        inb.ListenPort,
-				ClientCount: int(inb.ClientCount),
-				Enabled:     inb.Enabled,
+				ID:           strconv.FormatInt(inb.ID, 10),
+				NodeID:       inb.NodeID,
+				NodeName:     inb.NodeName,
+				Tag:          inb.Tag,
+				Remark:       remark,
+				Protocol:     inb.Protocol,
+				Engine:       inb.Engine,
+				Port:         inb.ListenPort,
+				SettingsJSON: redactSettingsJSONSecrets(inb.SettingsJSON),
+				ClientCount:  int(inb.ClientCount),
+				Enabled:      inb.Enabled,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"inbounds": out})
@@ -551,9 +621,15 @@ func (s *Server) handleNodePanelCreateInbound(w http.ResponseWriter, r *http.Req
 		if tag == "" {
 			tag = strings.TrimSpace(req.Remark)
 		}
+		var remPtr *string
+		if strings.TrimSpace(req.Remark) != "" {
+			rVal := strings.TrimSpace(req.Remark)
+			remPtr = &rVal
+		}
 		created, err := client.CreateInbound(r.Context(), mixgatefed.CreateInboundRequest{
 			NodeID:     req.NodeID,
 			Tag:        tag,
+			Remark:     remPtr,
 			Protocol:   req.Protocol,
 			ListenPort: port,
 			Settings:   req.Settings,
@@ -602,6 +678,122 @@ func (s *Server) handleNodePanelCreateInbound(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"inbound": created})
+}
+
+func (s *Server) handleNodePanelUpdateInbound(w http.ResponseWriter, r *http.Request) {
+	panel, creds, ok := s.loadPanelAndCreds(w, r)
+	if !ok {
+		return
+	}
+	if panel.PanelType != models.PanelTypeMixGate {
+		writeError(w, http.StatusBadRequest, "remote inbound editing is only supported on federated MixGate panels")
+		return
+	}
+	if panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to update remote inbounds")
+		return
+	}
+	inboundID, err := strconv.ParseInt(r.PathValue("inboundId"), 10, 64)
+	if err != nil || inboundID <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid inbound id")
+		return
+	}
+	var req struct {
+		Tag        string          `json:"tag"`
+		Remark     *string         `json:"remark"`
+		Protocol   string          `json:"protocol"`
+		ListenPort int             `json:"listen_port"`
+		Port       int             `json:"port"`
+		Settings   json.RawMessage `json:"settings"`
+		Enabled    *bool           `json:"enabled"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid inbound update payload")
+		return
+	}
+	port := req.ListenPort
+	if port == 0 {
+		port = req.Port
+	}
+	client, err := s.newMixGateClient(panel, creds)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	updated, err := client.UpdateInbound(r.Context(), inboundID, mixgatefed.CreateInboundRequest{
+		Tag:        strings.TrimSpace(req.Tag),
+		Remark:     req.Remark,
+		Protocol:   strings.TrimSpace(req.Protocol),
+		ListenPort: port,
+		Settings:   req.Settings,
+		Enabled:    req.Enabled,
+	})
+	if err != nil {
+		writeRemoteErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"inbound": updated})
+}
+
+func (s *Server) handleNodePanelToggleInbound(w http.ResponseWriter, r *http.Request) {
+	panel, creds, ok := s.loadPanelAndCreds(w, r)
+	if !ok {
+		return
+	}
+	if panel.PanelType != models.PanelTypeMixGate {
+		writeError(w, http.StatusBadRequest, "remote inbound toggle is only supported on federated MixGate panels")
+		return
+	}
+	if panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to toggle remote inbounds")
+		return
+	}
+	inboundID, err := strconv.ParseInt(r.PathValue("inboundId"), 10, 64)
+	if err != nil || inboundID <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid inbound id")
+		return
+	}
+	client, err := s.newMixGateClient(panel, creds)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	enabled, err := client.ToggleInbound(r.Context(), inboundID)
+	if err != nil {
+		writeRemoteErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled})
+}
+
+func (s *Server) handleNodePanelDeleteInbound(w http.ResponseWriter, r *http.Request) {
+	panel, creds, ok := s.loadPanelAndCreds(w, r)
+	if !ok {
+		return
+	}
+	if panel.PanelType != models.PanelTypeMixGate {
+		writeError(w, http.StatusBadRequest, "remote inbound deletion is only supported on federated MixGate panels")
+		return
+	}
+	if panel.PermissionLevel != models.PermFullControl {
+		writeError(w, http.StatusForbidden, "node panel permission_level must be full_control to delete remote inbounds")
+		return
+	}
+	inboundID, err := strconv.ParseInt(r.PathValue("inboundId"), 10, 64)
+	if err != nil || inboundID <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid inbound id")
+		return
+	}
+	client, err := s.newMixGateClient(panel, creds)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := client.DeleteInbound(r.Context(), inboundID); err != nil {
+		writeRemoteErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
 func (s *Server) handleNodePanelListClients(w http.ResponseWriter, r *http.Request) {

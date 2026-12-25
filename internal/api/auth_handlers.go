@@ -144,6 +144,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.InsertAuditLog(r.Context(), &adminID, "auth.login_success", "admin", fmt.Sprintf("%d", routeAdmin.ID), ip, map[string]any{
 		"username": routeAdmin.Username,
 	})
+	if s.events != nil {
+		s.events.Publish(events.Event{
+			Type:    events.AdminLogin,
+			Key:     fmt.Sprintf("login-%d-%d", routeAdmin.ID, time.Now().UTC().Unix()),
+			Title:   "Admin login",
+			Message: fmt.Sprintf("Admin %s logged in from %s", routeAdmin.Username, ip),
+			Data:    map[string]any{"admin": routeAdmin.Username, "ip": ip},
+		})
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"admin":      routeAdmin,

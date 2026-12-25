@@ -8,17 +8,17 @@ import {
   GearSix,
   GitBranch,
   GithubLogo,
-  Globe,
-  Graph,
   HardDrives,
   List,
   MagnifyingGlass,
+  Network,
   Pulse,
   Robot,
   SignOut,
   UploadSimple,
   UserGear,
   Users,
+  Waypoints,
   X,
   type Icon,
 } from './icons';
@@ -57,13 +57,13 @@ const navGroups: NavGroupDef[] = [
     items: [
       { key: 'client', to: '/clients', icon: Users, end: false },
       { key: 'inbound', to: '/inbounds', icon: DownloadSimple, end: false },
-      { key: 'hosts', to: '/hosts', icon: Globe, end: false },
+      { key: 'hosts', to: '/hosts', icon: Waypoints, end: false },
     ],
   },
   {
     groupKey: 'network',
     items: [
-      { key: 'tunnels', to: '/tunnels', icon: Graph, end: false },
+      { key: 'tunnels', to: '/tunnels', icon: Network, end: false },
       { key: 'nodes', to: '/nodes', icon: HardDrives, end: false },
       { key: 'outbound', to: '/outbounds', icon: UploadSimple, end: false },
       { key: 'routing', to: '/routing', icon: GitBranch, end: false },
@@ -267,7 +267,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                             isActive ? 'bg-accent text-accentFg' : 'bg-inset text-inkMuted',
                           )}
                         >
-                          <ItemIcon size={16} />
+                          <ItemIcon size={18} strokeWidth={1.75} className="h-[18px] w-[18px]" />
                         </span>
                         <span className="truncate">{t.nav[item.key]}</span>
                       </>
@@ -295,7 +295,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
             aria-label="GitHub"
             className="flex h-8 w-8 items-center justify-center rounded-[9px] text-inkMuted transition-colors hover:bg-subtle hover:text-ink"
           >
-            <GithubLogo size={16} />
+            <GithubLogo size={18} className="h-[18px] w-[18px]" />
           </a>
           <Tooltip content={t.signOut}>
             <button

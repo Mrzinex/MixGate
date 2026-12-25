@@ -388,9 +388,36 @@ func (s *Server) handleFedCreateInbound(w http.ResponseWriter, r *http.Request) 
 	}
 	req.Tag = strings.TrimSpace(req.Tag)
 	req.Protocol = strings.TrimSpace(strings.ToLower(req.Protocol))
-	if req.NodeID <= 0 || req.Tag == "" {
-		writeError(w, http.StatusBadRequest, "node_id and tag are required")
+	if req.Tag == "" {
+		writeError(w, http.StatusBadRequest, "tag is required")
 		return
+	}
+	if req.NodeID <= 0 {
+		nodes, nErr := s.store.ListNodes(r.Context())
+		if nErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load nodes")
+			return
+		}
+		var fallbackID int64
+		for _, n := range nodes {
+			if n.NodeRole == models.NodeRoleMixel || !fedKeyAllowsNode(fedKey, n.ID) {
+				continue
+			}
+			if n.Status == "online" {
+				req.NodeID = n.ID
+				break
+			}
+			if fallbackID == 0 {
+				fallbackID = n.ID
+			}
+		}
+		if req.NodeID <= 0 {
+			req.NodeID = fallbackID
+		}
+		if req.NodeID <= 0 {
+			writeError(w, http.StatusBadRequest, "no eligible target node found on federated panel")
+			return
+		}
 	}
 	if !fedKeyAllowsNode(fedKey, req.NodeID) {
 		writeError(w, http.StatusForbidden, "federation key is not authorized for target node")
@@ -428,9 +455,14 @@ func (s *Server) handleFedCreateInbound(w http.ResponseWriter, r *http.Request) 
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
+	remark := ""
+	if req.Remark != nil {
+		remark = stripControlChars(*req.Remark)
+	}
 	inb := &models.Inbound{
 		NodeID:       req.NodeID,
 		Tag:          req.Tag,
+		Remark:       remark,
 		Protocol:     req.Protocol,
 		Engine:       engine,
 		ListenPort:   req.ListenPort,
@@ -485,11 +517,25 @@ func (s *Server) handleFedUpdateInbound(w http.ResponseWriter, r *http.Request) 
 	if strings.TrimSpace(req.Tag) != "" {
 		existing.Tag = strings.TrimSpace(req.Tag)
 	}
+	if req.Remark != nil {
+		existing.Remark = stripControlChars(*req.Remark)
+	}
+	if strings.TrimSpace(req.Protocol) != "" {
+		proto := strings.TrimSpace(strings.ToLower(req.Protocol))
+		engine, engErr := database.EngineForProtocol(proto)
+		if engErr != nil {
+			writeError(w, http.StatusBadRequest, engErr.Error())
+			return
+		}
+		existing.Protocol = proto
+		existing.Engine = engine
+	}
 	if req.ListenPort >= 1 && req.ListenPort <= 65535 {
 		existing.ListenPort = req.ListenPort
 	}
 	if len(req.SettingsJSON) > 0 {
-		settingsJSON, normErr := normalizeAndValidateInboundSettings(existing.Protocol, req.SettingsJSON)
+		merged := preserveExistingInboundSecrets(existing.SettingsJSON, req.SettingsJSON)
+		settingsJSON, normErr := normalizeAndValidateInboundSettings(existing.Protocol, merged)
 		if normErr != nil {
 			writeError(w, http.StatusBadRequest, normErr.Error())
 			return
@@ -512,6 +558,46 @@ func (s *Server) handleFedUpdateInbound(w http.ResponseWriter, r *http.Request) 
 		_ = s.hub.PushSyncState(r.Context(), updated.NodeID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"inbound": updated})
+}
+
+func (s *Server) handleFedToggleInbound(w http.ResponseWriter, r *http.Request) {
+	fedKey, ok := federationKeyFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "federation key required")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid inbound id")
+		return
+	}
+	existing, err := s.store.GetInboundByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "inbound not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load inbound")
+		return
+	}
+	if !fedKeyAllowsNode(fedKey, existing.NodeID) {
+		writeError(w, http.StatusForbidden, "federation key is not authorized for this inbound")
+		return
+	}
+	existing.Enabled = !existing.Enabled
+	if err := s.store.UpdateInbound(r.Context(), existing); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to toggle inbound")
+		return
+	}
+	updated, err := s.store.GetInboundByID(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to reload inbound")
+		return
+	}
+	if s.hub != nil {
+		_ = s.hub.PushSyncState(r.Context(), updated.NodeID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": updated.Enabled, "inbound": updated})
 }
 
 func (s *Server) handleFedDeleteInbound(w http.ResponseWriter, r *http.Request) {

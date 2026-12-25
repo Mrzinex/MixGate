@@ -271,6 +271,17 @@ func findSuperAdmin(ctx context.Context, store *database.Store) (*models.Admin, 
 	return nil, errors.New("super-admin account not found")
 }
 
+var detectPublicIPv4Fn = detectPublicIPv4CLI
+
+func isNonLoopbackIPv4(raw string) bool {
+	ip := net.ParseIP(strings.TrimSpace(raw))
+	if ip == nil {
+		return false
+	}
+	v4 := ip.To4()
+	return v4 != nil && !v4.IsLoopback() && !v4.IsUnspecified()
+}
+
 func resolvePanelDisplayURL(ctx context.Context, store *database.Store, cfg *config.Config, customPath string) string {
 	useTLS := subserver.TLSEnabled(ctx, store, cfg)
 	panelDomain := strings.TrimSpace(store.GetSettingOrDefault(ctx, "panel_domain", cfg.PanelDomain))
@@ -285,10 +296,20 @@ func resolvePanelDisplayURL(ctx context.Context, store *database.Store, cfg *con
 		scheme = "https"
 	}
 	if host == "" {
-		host = strings.TrimSpace(cfg.PublicIP)
+		cand := strings.TrimSpace(cfg.PublicIP)
+		if cand != "" {
+			if ip := net.ParseIP(cand); ip == nil || (!ip.IsLoopback() && !ip.IsUnspecified()) {
+				host = cand
+			}
+		}
+	}
+	if host == "" && detectPublicIPv4Fn != nil {
+		if detected := strings.TrimSpace(detectPublicIPv4Fn()); isNonLoopbackIPv4(detected) {
+			host = detected
+		}
 	}
 	if host == "" {
-		host = "127.0.0.1"
+		host = "<SERVER_IP>"
 	}
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		host = "[" + host + "]"
@@ -401,8 +422,21 @@ func cliShowInfo(cfg *config.Config, stdout io.Writer) error {
 		return err
 	}
 
-	panelURL := resolvePanelDisplayURL(ctx, store, cfg, super.CustomPath)
-	subURL := subserver.BaseURL(ctx, store, cfg)
+	displayCfg := *cfg
+	if cand := strings.TrimSpace(displayCfg.PublicIP); cand == "" || (net.ParseIP(cand) != nil && !isNonLoopbackIPv4(cand)) {
+		if detectPublicIPv4Fn != nil {
+			if detected := strings.TrimSpace(detectPublicIPv4Fn()); isNonLoopbackIPv4(detected) {
+				displayCfg.PublicIP = detected
+			} else {
+				displayCfg.PublicIP = "<SERVER_IP>"
+			}
+		} else {
+			displayCfg.PublicIP = "<SERVER_IP>"
+		}
+	}
+
+	panelURL := resolvePanelDisplayURL(ctx, store, &displayCfg, super.CustomPath)
+	subURL := subserver.BaseURL(ctx, store, &displayCfg)
 	tlsMode := store.GetSettingOrDefault(ctx, "ssl_mode", "none")
 	serviceStatus := "stopped"
 	if probeLocalTCPPort(cfg.PanelPort) == "listening" {
@@ -798,15 +832,33 @@ func cliEnrollLocalNode(cfg *config.Config, args []string, stdout io.Writer) err
 }
 
 func detectPublicIPv4CLI() string {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("https://api.ipify.org")
-	if err == nil {
-		defer resp.Body.Close()
+	client := &http.Client{Timeout: 2500 * time.Millisecond}
+	endpoints := []string{
+		"https://api.ipify.org",
+		"https://ifconfig.me/ip",
+		"https://ipv4.icanhazip.com",
+	}
+	for _, ep := range endpoints {
+		resp, err := client.Get(ep)
+		if err != nil {
+			continue
+		}
 		raw, rErr := io.ReadAll(io.LimitReader(resp.Body, 64))
-		if rErr == nil {
-			ip := net.ParseIP(strings.TrimSpace(string(raw)))
-			if ip != nil && ip.To4() != nil {
-				return ip.String()
+		_ = resp.Body.Close()
+		if rErr != nil {
+			continue
+		}
+		cand := strings.TrimSpace(string(raw))
+		if isNonLoopbackIPv4(cand) {
+			return cand
+		}
+	}
+	if conn, err := net.DialTimeout("udp4", "1.1.1.1:53", 500*time.Millisecond); err == nil {
+		localAddr := conn.LocalAddr()
+		_ = conn.Close()
+		if udpAddr, ok := localAddr.(*net.UDPAddr); ok && udpAddr.IP != nil {
+			if v4 := udpAddr.IP.To4(); v4 != nil && !v4.IsLoopback() && !v4.IsUnspecified() {
+				return v4.String()
 			}
 		}
 	}
@@ -823,8 +875,10 @@ func detectPublicIPv4CLI() string {
 			continue
 		}
 		for _, a := range addrs {
-			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP != nil && ipNet.IP.To4() != nil && !ipNet.IP.IsLoopback() {
-				return ipNet.IP.String()
+			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP != nil {
+				if v4 := ipNet.IP.To4(); v4 != nil && !v4.IsLoopback() && !v4.IsUnspecified() {
+					return v4.String()
+				}
 			}
 		}
 	}

@@ -94,11 +94,58 @@ get_current_db_dsn() {
   echo "${DATA_DIR}/mixgate.db"
 }
 
+is_valid_non_loopback_ipv4() {
+  local ip="$1"
+  if [[ ! "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    return 1
+  fi
+  local IFS='.'
+  local -a octets
+  read -r -a octets <<< "${ip}"
+  for o in "${octets[@]}"; do
+    if (( o < 0 || o > 255 )); then
+      return 1
+    fi
+  done
+  if [[ "${octets[0]}" == "127" || "${ip}" == "0.0.0.0" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+detect_public_ipv4() {
+  local cand="" ep=""
+  for ep in "https://api.ipify.org" "https://ifconfig.me/ip" "https://ipv4.icanhazip.com"; do
+    cand="$(curl -4 -fsSL --max-time 3 "${ep}" 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_valid_non_loopback_ipv4 "${cand}"; then
+      printf "%s" "${cand}"
+      return 0
+    fi
+  done
+  if command -v ip >/dev/null 2>&1; then
+    cand="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)"
+    if is_valid_non_loopback_ipv4 "${cand}"; then
+      printf "%s" "${cand}"
+      return 0
+    fi
+  fi
+  for cand in $(hostname -I 2>/dev/null || true); do
+    if is_valid_non_loopback_ipv4 "${cand}"; then
+      printf "%s" "${cand}"
+      return 0
+    fi
+  done
+  return 0
+}
+
 run_master_cli() {
-  local cur_type cur_dsn
+  local cur_type cur_dsn pub_ip=""
   cur_type="$(get_current_db_type)"
   cur_dsn="$(get_current_db_dsn)"
-  DB_TYPE="${cur_type}" DB_DSN="${cur_dsn}" MIXGATE_DATA_DIR="${DATA_DIR}" MIXGATE_CONFIG_ENV="${CONFIG_ENV_FILE}" "${BIN_PATH}" "$@"
+  if [[ -f "${ENV_FILE}" ]]; then
+    pub_ip="$(grep -E '^MIXGATE_PUBLIC_IP=' "${ENV_FILE}" | tail -n 1 | cut -d= -f2- || true)"
+  fi
+  DB_TYPE="${cur_type}" DB_DSN="${cur_dsn}" MIXGATE_DATA_DIR="${DATA_DIR}" MIXGATE_CONFIG_ENV="${CONFIG_ENV_FILE}" MIXGATE_PUBLIC_IP="${pub_ip}" "${BIN_PATH}" "$@"
 }
 
 generate_random_password() {
@@ -474,7 +521,8 @@ option_show_info() {
       panel_port="443"
     fi
   else
-    host="$(curl -fsS --max-time 3 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
+    host="$(detect_public_ipv4)"
+    host="${host:-<SERVER_IP>}"
   fi
   local panel_url="${scheme}://${host}:${panel_port}${panel_path}"
   if [[ ( "${scheme}" == "https" && "${panel_port}" == "443" ) || ( "${scheme}" == "http" && "${panel_port}" == "80" ) ]]; then
@@ -747,6 +795,258 @@ option_uninstall() {
   exit 0
 }
 
+option_bbr_manager() {
+  local cur_cc cur_qd choice
+  cur_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo unknown)"
+  cur_qd="$(sysctl -n net.core.default_qdisc 2>/dev/null || echo unknown)"
+  printf "\n${BOLD}${CYAN}--- TCP BBR Status & Toggle ---${RESET}\n"
+  printf "  Congestion Control : %s\n" "${cur_cc}"
+  printf "  Default Qdisc      : %s\n" "${cur_qd}"
+  printf "  1) Enable / Re-apply TCP BBR\n"
+  printf "  2) Disable BBR (switch to cubic)\n"
+  printf "  0) Back\n"
+  read -r -p "Select [0-2]: " choice || return 0
+  case "${choice}" in
+    1)
+      modprobe tcp_bbr 2>/dev/null || true
+      mkdir -p /etc/sysctl.d
+      cat > /etc/sysctl.d/99-mixgate-bbr.conf <<'BBREOF'
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+BBREOF
+      if sysctl -p /etc/sysctl.d/99-mixgate-bbr.conf >/dev/null 2>&1 || sysctl --system >/dev/null 2>&1; then
+        cur_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo unknown)"
+        if [[ "${cur_cc}" == "bbr" ]]; then
+          log_ok "TCP BBR is now active."
+        else
+          log_warn "Kernel did not activate BBR (current: ${cur_cc}). Container kernels (LXC/OpenVZ) may restrict sysctl."
+        fi
+      else
+        log_warn "sysctl apply failed (restricted kernel?); BBR could not be enabled."
+      fi
+      ;;
+    2)
+      rm -f /etc/sysctl.d/99-mixgate-bbr.conf
+      sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1 || true
+      log_ok "Removed MixGate BBR config and requested cubic congestion control."
+      ;;
+    *) ;;
+  esac
+}
+
+option_update_geo() {
+  local choice geoip_url geosite_url tmp_dir target_dir="/usr/local/lib/mixgate"
+  printf "\n${BOLD}${CYAN}--- Update GeoIP & GeoSite Files ---${RESET}\n"
+  printf "  1) Loyalsoldier/v2ray-rules-dat (Official Global)\n"
+  printf "  2) chocolate4u/Iran-v2ray-rules (Iran Optimized)\n"
+  printf "  0) Back\n"
+  read -r -p "Select Geo source [0-2]: " choice || return 0
+  case "${choice}" in
+    1)
+      geoip_url="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+      geosite_url="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+      ;;
+    2)
+      geoip_url="https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat"
+      geosite_url="https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat"
+      ;;
+    *) return 0 ;;
+  esac
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "${tmp_dir}"' RETURN
+  log_info "Downloading geoip.dat and geosite.dat..."
+  if ! curl -fsSL --max-time 60 "${geoip_url}" -o "${tmp_dir}/geoip.dat" || [[ ! -s "${tmp_dir}/geoip.dat" ]]; then
+    log_err "Failed to download geoip.dat."
+    return 1
+  fi
+  if ! curl -fsSL --max-time 60 "${geosite_url}" -o "${tmp_dir}/geosite.dat" || [[ ! -s "${tmp_dir}/geosite.dat" ]]; then
+    log_err "Failed to download geosite.dat."
+    return 1
+  fi
+  mkdir -p "${target_dir}"
+  install -m 0644 "${tmp_dir}/geoip.dat" "${target_dir}/geoip.dat.new"
+  install -m 0644 "${tmp_dir}/geosite.dat" "${target_dir}/geosite.dat.new"
+  mv -f "${target_dir}/geoip.dat.new" "${target_dir}/geoip.dat"
+  mv -f "${target_dir}/geosite.dat.new" "${target_dir}/geosite.dat"
+  if systemctl is-active --quiet node_mix.service 2>/dev/null; then
+    systemctl restart node_mix.service || true
+    log_ok "GeoIP & GeoSite updated and node_mix reloaded."
+  else
+    log_ok "GeoIP & GeoSite updated in ${target_dir}."
+  fi
+}
+
+option_cloudflare_dns_ssl() {
+  local domain email cf_token wildcard_choice acme_bin="/root/.acme.sh/acme.sh" tls_dir="${DATA_DIR}/tls"
+  printf "\n${BOLD}${CYAN}--- Cloudflare DNS-01 SSL Certificate ---${RESET}\n"
+  read -r -p "Domain (e.g. panel.example.com): " domain || return 0
+  domain="$(printf "%s" "${domain}" | tr -d '[:space:]')"
+  if [[ -z "${domain}" ]]; then
+    log_warn "Domain is required."
+    return 0
+  fi
+  read -r -p "Include Wildcard (*.${domain})? [y/N]: " wildcard_choice || true
+  read -r -p "Email for Let's Encrypt: " email || return 0
+  email="$(printf "%s" "${email}" | tr -d '[:space:]')"
+  if [[ -z "${email}" ]]; then
+    log_warn "Email is required."
+    return 0
+  fi
+  read -r -s -p "Cloudflare API Token (Zone:DNS:Edit): " cf_token || return 0
+  printf "\n"
+  if [[ -z "${cf_token}" ]]; then
+    log_warn "Cloudflare API Token is required."
+    return 0
+  fi
+  if [[ ! -x "${acme_bin}" ]]; then
+    log_info "Installing acme.sh..."
+    curl -fsSL https://get.acme.sh | sh -s email="${email}" >/dev/null 2>&1 || {
+      log_err "Failed to install acme.sh."
+      return 1
+    }
+  fi
+  local -a domain_args=("-d" "${domain}")
+  if [[ "${wildcard_choice}" == "y" || "${wildcard_choice}" == "Y" ]]; then
+    domain_args+=("-d" "*.${domain}")
+  fi
+  mkdir -p "${tls_dir}"
+  log_info "Issuing Let's Encrypt certificate via Cloudflare DNS-01..."
+  if CF_Token="${cf_token}" "${acme_bin}" --issue --server letsencrypt --dns dns_cf "${domain_args[@]}" --force; then
+    "${acme_bin}" --install-cert -d "${domain}" \
+      --fullchain-file "${tls_dir}/cert.pem" \
+      --key-file "${tls_dir}/key.pem" \
+      --reloadcmd "systemctl restart ${SERVICE_NAME} 2>/dev/null || true"
+    chown -R mixgate:mixgate "${tls_dir}" 2>/dev/null || true
+    chmod 0640 "${tls_dir}/cert.pem" "${tls_dir}/key.pem" 2>/dev/null || true
+    if [[ -x "${BIN_PATH}" ]]; then
+      run_master_cli set-panel-domain "${domain}" || true
+    fi
+    systemctl restart "${SERVICE_NAME}" 2>/dev/null || true
+    log_ok "Cloudflare DNS-01 SSL certificate installed to ${tls_dir}."
+  else
+    log_err "Cloudflare DNS-01 certificate issuance failed."
+  fi
+  unset cf_token
+}
+
+detect_active_ssh_port() {
+  local ssh_port=""
+  if [[ -f /etc/ssh/sshd_config ]]; then
+    ssh_port="$(grep -E '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config 2>/dev/null | tail -n 1 | awk '{print $2}' || true)"
+  fi
+  if [[ -z "${ssh_port}" ]] && command -v ss >/dev/null 2>&1; then
+    ssh_port="$(ss -tlnp 2>/dev/null | grep -E 'sshd' | head -n 1 | awk '{print $4}' | awk -F: '{print $NF}' || true)"
+  fi
+  if [[ ! "${ssh_port}" =~ ^[0-9]+$ ]] || (( ssh_port < 1 || ssh_port > 65535 )); then
+    ssh_port="22"
+  fi
+  printf "%s" "${ssh_port}"
+}
+
+option_ufw_manager() {
+  if ! command -v ufw >/dev/null 2>&1; then
+    log_warn "ufw is not installed. Install it with: apt-get install -y ufw"
+    return 0
+  fi
+  local ssh_port panel_port sub_port ctrl_port choice port_spec
+  ssh_port="$(detect_active_ssh_port)"
+  panel_port="$(grep -E '^MIXGATE_PANEL_PORT=' "${ENV_FILE}" 2>/dev/null | tail -n 1 | cut -d= -f2 || echo '2053')"
+  sub_port="$(grep -E '^MIXGATE_SUB_PORT=' "${ENV_FILE}" 2>/dev/null | tail -n 1 | cut -d= -f2 || echo '2096')"
+  ctrl_port="$(grep -E '^MIXGATE_CONTROL_PORT=' "${ENV_FILE}" 2>/dev/null | tail -n 1 | cut -d= -f2 || echo '2083')"
+  panel_port="${panel_port:-2053}"
+  sub_port="${sub_port:-2096}"
+  ctrl_port="${ctrl_port:-2083}"
+
+  printf "\n${BOLD}${CYAN}--- Firewall (UFW) Quick Manager ---${RESET}\n"
+  printf "  Detected Safe Ports: SSH=%s, Panel=%s, Sub=%s, Control=%s\n" "${ssh_port}" "${panel_port}" "${sub_port}" "${ctrl_port}"
+  printf "  1) Show UFW Status\n"
+  printf "  2) Enable UFW (Auto-Allow SSH + MixGate + 80/443)\n"
+  printf "  3) Open Custom Port (e.g. 443/tcp or 51820/udp)\n"
+  printf "  4) Close Custom Port\n"
+  printf "  5) Disable UFW\n"
+  printf "  0) Back\n"
+  read -r -p "Select [0-5]: " choice || return 0
+  case "${choice}" in
+    1) ufw status verbose || true ;;
+    2)
+      log_info "Allowing SSH (${ssh_port}/tcp) and MixGate ports before enabling UFW..."
+      ufw allow "${ssh_port}/tcp" >/dev/null
+      ufw allow "${panel_port}/tcp" >/dev/null
+      ufw allow "${sub_port}/tcp" >/dev/null
+      ufw allow "${ctrl_port}/tcp" >/dev/null
+      ufw allow 80/tcp >/dev/null
+      ufw allow 443/tcp >/dev/null
+      ufw --force enable
+      log_ok "UFW enabled safely with SSH (${ssh_port}/tcp) and MixGate ports allowed."
+      ;;
+    3)
+      read -r -p "Enter port to allow (e.g. 8443/tcp or 51820/udp): " port_spec || return 0
+      [[ -n "${port_spec}" ]] && ufw allow "${port_spec}" && log_ok "Allowed ${port_spec}."
+      ;;
+    4)
+      read -r -p "Enter port to deny/delete (e.g. 8443/tcp): " port_spec || return 0
+      if [[ "${port_spec}" == "${ssh_port}" || "${port_spec}" == "${ssh_port}/tcp" ]]; then
+        log_err "Refusing to close active SSH port (${ssh_port}) to prevent lockout."
+        return 0
+      fi
+      [[ -n "${port_spec}" ]] && ufw delete allow "${port_spec}" && log_ok "Removed rule for ${port_spec}."
+      ;;
+    5)
+      ufw disable
+      log_ok "UFW disabled."
+      ;;
+    *) ;;
+  esac
+}
+
+option_speedtest() {
+  local choice arch tmp_dir
+  printf "\n${BOLD}${CYAN}--- Network Speedtest ---${RESET}\n"
+  printf "  1) Ookla Speedtest CLI\n"
+  printf "  2) LibreSpeed CLI\n"
+  printf "  0) Back\n"
+  read -r -p "Select engine [0-2]: " choice || return 0
+  case "${choice}" in
+    1)
+      if ! command -v speedtest >/dev/null 2>&1; then
+        log_info "Installing Ookla Speedtest CLI..."
+        arch="$(uname -m)"
+        local ookla_arch="x86_64"
+        [[ "${arch}" == "aarch64" || "${arch}" == "arm64" ]] && ookla_arch="aarch64"
+        tmp_dir="$(mktemp -d)"
+        trap 'rm -rf "${tmp_dir}"' RETURN
+        if curl -fsSL "https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-${ookla_arch}.tgz" -o "${tmp_dir}/ookla.tgz"; then
+          tar -xzf "${tmp_dir}/ookla.tgz" -C "${tmp_dir}"
+          install -m 0755 "${tmp_dir}/speedtest" /usr/local/bin/speedtest
+        else
+          log_err "Failed to download Ookla Speedtest CLI."
+          return 1
+        fi
+      fi
+      speedtest --accept-license --accept-gdpr || true
+      ;;
+    2)
+      if ! command -v librespeed-cli >/dev/null 2>&1; then
+        log_info "Installing LibreSpeed CLI..."
+        arch="$(uname -m)"
+        local ls_arch="amd64"
+        [[ "${arch}" == "aarch64" || "${arch}" == "arm64" ]] && ls_arch="arm64"
+        tmp_dir="$(mktemp -d)"
+        trap 'rm -rf "${tmp_dir}"' RETURN
+        if curl -fsSL "https://github.com/librespeed/speedtest-cli/releases/download/v1.0.11/librespeed-cli_1.0.11_linux_${ls_arch}.tar.gz" -o "${tmp_dir}/ls.tgz"; then
+          tar -xzf "${tmp_dir}/ls.tgz" -C "${tmp_dir}"
+          install -m 0755 "${tmp_dir}/librespeed-cli" /usr/local/bin/librespeed-cli
+        else
+          log_err "Failed to download LibreSpeed CLI."
+          return 1
+        fi
+      fi
+      librespeed-cli || true
+      ;;
+    *) ;;
+  esac
+}
+
 show_menu() {
   local svc_state ver_str db_eng
   if systemctl is-active --quiet "${SERVICE_NAME}" 2>/dev/null; then
@@ -769,7 +1069,7 @@ show_menu() {
   printf "${BOLD}${CYAN}==========================================${RESET}\n"
   printf "  1) Show Panel URL & Access Info\n"
   printf "  2) Install / Update\n"
-  printf "  3) Change Installed Version\n"
+  printf "  3) Switch / Downgrade Installed Version\n"
   printf "  4) Change Panel Port\n"
   printf "  5) Change Sub Link Port\n"
   printf "  6) Obtain SSL Certificate for Panel Domain\n"
@@ -783,6 +1083,11 @@ show_menu() {
   printf " 14) Uninstall Panel\n"
   printf " 15) Disable Domain Lock / Reset to IP Access\n"
   printf " 16) Prepare Telegram Bot Prerequisites & Service Unit\n"
+  printf " 17) TCP BBR Status & Toggle\n"
+  printf " 18) Update GeoIP & GeoSite Files\n"
+  printf " 19) Cloudflare DNS-01 SSL Certificate (Wildcard/Proxied)\n"
+  printf " 20) Firewall (UFW) Quick Manager\n"
+  printf " 21) Network Speedtest (Ookla / LibreSpeed)\n"
   printf "  0) Exit\n"
   printf "${BOLD}${CYAN}==========================================${RESET}\n"
 }
@@ -795,7 +1100,7 @@ main() {
   fi
   while true; do
     show_menu
-    read -r -p "Select an option [0-16]: " choice || exit 0
+    read -r -p "Select an option [0-21]: " choice || exit 0
     case "${choice}" in
       1) option_show_info ;;
       2) option_install_update ;;
@@ -813,6 +1118,11 @@ main() {
       14) option_uninstall ;;
       15) option_disable_domain_lock ;;
       16) option_prepare_bot_service ;;
+      17) option_bbr_manager ;;
+      18) option_update_geo ;;
+      19) option_cloudflare_dns_ssl ;;
+      20) option_ufw_manager ;;
+      21) option_speedtest ;;
       0) exit 0 ;;
       *) log_warn "Invalid choice." ;;
     esac

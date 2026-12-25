@@ -84,10 +84,11 @@ type timedTrafficPoint struct {
 }
 
 type Hub struct {
-	store    *database.Store
-	ca       *pki.CA
-	events   *events.Bus
-	upgrader websocket.Upgrader
+	store          *database.Store
+	ca             *pki.CA
+	events         *events.Bus
+	onTrafficDelta func(ctx context.Context, clientID int64, clientName string, deltaBytes int64)
+	upgrader       websocket.Upgrader
 
 	mu    sync.RWMutex
 	conns map[int64]*agentConn
@@ -494,6 +495,10 @@ func (h *Hub) maybeAutoUpdateNode(nodeID int64, agentVersion string) {
 
 func (h *Hub) SetEventBus(bus *events.Bus) {
 	h.events = bus
+}
+
+func (h *Hub) SetTrafficDeltaHook(fn func(ctx context.Context, clientID int64, clientName string, deltaBytes int64)) {
+	h.onTrafficDelta = fn
 }
 
 func (h *Hub) Handler() http.Handler {
@@ -1945,6 +1950,9 @@ func (h *Hub) ProcessHeartbeat(ctx context.Context, nodeID int64, hb HeartbeatPa
 		if err != nil && !errors.Is(err, database.ErrNotFound) {
 			log.Printf("telemetry apply error for client %d: %v", stat.ClientID, err)
 			continue
+		}
+		if deltaApplied > 0 && h.onTrafficDelta != nil {
+			h.onTrafficDelta(ctx, stat.ClientID, clientName, deltaApplied)
 		}
 		if cl, cErr := h.store.GetClientByID(ctx, stat.ClientID); cErr == nil && cl != nil {
 			if cl.MaxDevices > 0 && deviceCount > cl.MaxDevices {

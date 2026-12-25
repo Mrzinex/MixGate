@@ -496,6 +496,73 @@ export interface RemoteClientBinding {
   updated_at: string;
 }
 
+export interface NotifySMTPConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  has_password: boolean;
+  from_address: string;
+  from_name: string;
+  recipients: string;
+  encryption: 'starttls' | 'tls' | 'none';
+}
+
+export interface NotifyDiscordConfig {
+  enabled: boolean;
+  webhook_url?: string;
+  has_webhook_url: boolean;
+  webhook_url_masked: string;
+}
+
+export interface NotifyEventToggles {
+  on_admin_login: boolean;
+  on_node_offline: boolean;
+  on_backup_result: boolean;
+  on_client_expiry: boolean;
+  on_traffic_spike: boolean;
+}
+
+export interface NotifyTrafficSpikeConfig {
+  enabled: boolean;
+  threshold_gb: number;
+  window_minutes: number;
+  cooldown_minutes: number;
+}
+
+export interface NotifySettingsConfig {
+  smtp: NotifySMTPConfig;
+  discord: NotifyDiscordConfig;
+  events: NotifyEventToggles;
+  traffic_spike: NotifyTrafficSpikeConfig;
+}
+
+export interface GeoUpdateResponse {
+  source: string;
+  local_updated: boolean;
+  local_warning?: string;
+  reloaded_nodes: number;
+}
+
+export interface BulkCreatedClientItem {
+  id: number;
+  email_or_name: string;
+  sub_token: string;
+  sub_url: string;
+  traffic_limit_bytes: number;
+  expiry_time: string | null;
+  on_hold: boolean;
+  enabled: boolean;
+}
+
+export interface BulkCreateClientsResponse {
+  count: number;
+  clients: BulkCreatedClientItem[];
+  txt: string;
+  csv: string;
+}
+
 export interface ClientExportResponse {
   protocol: InboundProtocol;
   security?: string;
@@ -841,13 +908,27 @@ export interface FederationKey {
   created_at: string;
 }
 
+export interface RemotePanelNodeSummary {
+  id: number;
+  name: string;
+  host: string;
+  node_role: string;
+  status: string;
+  cpu_usage: number;
+  ram_usage: number;
+  active_clients: number;
+}
+
 export interface UnifiedRemoteInbound {
   id: string;
+  node_id?: number;
   node_name?: string;
   tag: string;
   remark: string;
   protocol: string;
+  engine?: string;
   port: number;
+  settings_json?: string;
   client_count: number;
   enabled: boolean;
 }

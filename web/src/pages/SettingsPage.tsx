@@ -37,6 +37,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { ACCENT_PRESETS, THEME_PRESETS, type ThemeId, useTheme } from '../theme/ThemeContext';
 import { cn } from '../lib/utils';
 import { SubTemplateThumb } from '../components/SubTemplateThumb';
+import { NotificationsSettingsPanel } from '../components/NotificationsSettingsPanel';
 import type { Admin, SSLMode, SubTheme, TelegramSettings } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
 import { Switch, Tabs } from '../components/ui/Controls';
@@ -57,6 +58,7 @@ type SettingsTab =
   | 'ssl'
   | 'api'
   | 'telegram'
+  | 'notifications'
   | 'backup'
   | 'security';
 
@@ -938,6 +940,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     { id: 'ssl', label: t.settings.tabSSL, icon: <Lock size={14} />, superOnly: true },
     { id: 'api', label: t.settings.tabAPI, icon: <WebhooksLogo size={14} />, superOnly: true },
     { id: 'telegram', label: t.settings.tabTelegram, icon: <Robot size={14} />, superOnly: true },
+    { id: 'notifications', label: t.settings.tabNotifications, icon: <PaperPlaneTilt size={14} />, superOnly: true },
     { id: 'backup', label: t.settings.tabBackup, icon: <Database size={14} />, superOnly: true },
     { id: 'security', label: t.settings.tabSecurity, icon: <ShieldCheck size={14} /> },
   ];
@@ -2379,6 +2382,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             </div>
           </Card>
         </div>
+      )}
+
+      {activeTab === 'notifications' && isSuper && (
+        <NotificationsSettingsPanel
+          onNotice={(msg) => setFeedback({ type: 'ok', text: msg })}
+          onError={(err, fallback) => showError(err, fallback)}
+        />
       )}
 
       {activeTab === 'telegram' && isSuper && (

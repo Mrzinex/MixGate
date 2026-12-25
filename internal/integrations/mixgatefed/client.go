@@ -74,6 +74,7 @@ type RemoteInbound struct {
 	NodeName     string `json:"node_name"`
 	NodeHost     string `json:"node_host"`
 	Tag          string `json:"tag"`
+	Remark       string `json:"remark,omitempty"`
 	Protocol     string `json:"protocol"`
 	Engine       string `json:"engine"`
 	ListenPort   int    `json:"listen_port"`
@@ -151,6 +152,7 @@ type UpdateClientRequest struct {
 type CreateInboundRequest struct {
 	NodeID     int64           `json:"node_id"`
 	Tag        string          `json:"tag"`
+	Remark     *string         `json:"remark,omitempty"`
 	Protocol   string          `json:"protocol"`
 	ListenPort int             `json:"listen_port"`
 	Settings   json.RawMessage `json:"settings,omitempty"`
@@ -376,6 +378,16 @@ func (c *Client) UpdateInbound(ctx context.Context, id int64, req CreateInboundR
 		return nil, err
 	}
 	return &res.Inbound, nil
+}
+
+func (c *Client) ToggleInbound(ctx context.Context, id int64) (bool, error) {
+	var res struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, fmt.Sprintf("/api/federation/inbounds/%d/toggle", id), nil, &res); err != nil {
+		return false, err
+	}
+	return res.Enabled, nil
 }
 
 func (c *Client) DeleteInbound(ctx context.Context, id int64) error {

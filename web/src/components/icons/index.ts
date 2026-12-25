@@ -1,4 +1,4 @@
-export { GithubIcon, GithubIcon as GithubLogo } from './GithubIcon';
+export { GithubIcon, GithubIcon as GithubLogo, WaypointsIcon, WaypointsIcon as Waypoints } from './GithubIcon';
 export type { Icon, IconProps } from './GithubIcon';
 export { ConfigCodeIcon } from './ConfigCodeIcon';
 export { MetricsChartIcon } from './MetricsChartIcon';

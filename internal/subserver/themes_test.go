@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"mixgate/internal/models"
 )
@@ -163,6 +164,45 @@ func TestProtoBadge(t *testing.T) {
 	for _, tc := range cases {
 		if got := protoBadge(tc.kind, tc.uri); got != tc.want {
 			t.Fatalf("protoBadge(%q) = %q, want %q", tc.uri, got, tc.want)
+		}
+	}
+}
+
+func TestTemplatesCleanUTF8NoMojibake(t *testing.T) {
+	c := &models.Client{EmailOrName: "سارا", SubToken: "tokutf8", Enabled: true, MaxDevices: 1}
+	mojibake := []string{
+		"\u0638\u067e",
+		"\u0637\u00a7",
+		"\u0637\u00b1",
+		"\u0637\u00b3",
+		"\u063a\u0152",
+		"\u0637\u00a8",
+		"\u0637\u00af",
+		"\u0638\u02c6",
+		"\u0622\u00b7",
+		"\u00e2\u02c6",
+		"\u00e2\u20ac",
+		"\u00c3",
+	}
+	for _, theme := range BuiltinThemes {
+		pv := buildPageViewFromData("https://sub.example.com/sub/"+c.SubToken, c, fullItems(), ViewSettings{Theme: theme, BrandTitle: "Acme"})
+		html, err := renderBuiltinHTML(pv)
+		if err != nil {
+			t.Fatalf("%s: render failed: %v", theme, err)
+		}
+		if !utf8.ValidString(html) {
+			t.Fatalf("%s: rendered HTML is not valid UTF-8", theme)
+		}
+		if !strings.Contains(html, "<head>\n<meta charset=\"UTF-8\">") {
+			t.Fatalf("%s: missing <meta charset=\"UTF-8\"> as first tag inside <head>", theme)
+		}
+		if !strings.Contains(html, "فارسی") {
+			t.Fatalf("%s: rendered HTML missing clean UTF-8 \"فارسی\"", theme)
+		}
+		for _, bad := range mojibake {
+			if strings.Contains(html, bad) {
+				t.Fatalf("%s: rendered HTML contains mojibake sequence %q", theme, bad)
+			}
 		}
 	}
 }

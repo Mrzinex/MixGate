@@ -21,6 +21,7 @@ import (
 	"mixgate/internal/middleware"
 	"mixgate/internal/models"
 	"mixgate/internal/netsec"
+	"mixgate/internal/notify"
 	"mixgate/internal/pki"
 	"mixgate/internal/publicapi"
 	"mixgate/internal/telegrambot"
@@ -39,6 +40,7 @@ type Server struct {
 	events  *events.Bus
 	hooks   *publicapi.WebhookDispatcher
 	tgBot     *telegrambot.Service
+	notifySvc *notify.Service
 	tlsMgr    *tlsmgr.Manager
 	pubAPI    *publicapi.Handler
 	botMgr    *botlauncher.Manager
@@ -57,6 +59,8 @@ func NewServer(cfg *config.Config, store *database.Store, authMgr *auth.Manager,
 	bus := events.NewBus()
 	tg := telegrambot.New(store, version.Version)
 	tg.Attach(bus)
+	ns := notify.New(store, netsec.Options{DisallowCrossHostRedirects: true})
+	ns.Attach(bus)
 	tm := tlsmgr.New(store, dataDir)
 
 	srv := &Server{
@@ -67,6 +71,7 @@ func NewServer(cfg *config.Config, store *database.Store, authMgr *auth.Manager,
 		webFS:     webFS,
 		events:    bus,
 		tgBot:     tg,
+		notifySvc: ns,
 		tlsMgr:    tm,
 		botMgr:    botlauncher.NewManager(botlauncher.Options{}),
 		startedAt: time.Now().UTC(),
@@ -106,6 +111,9 @@ func (s *Server) SetControlPlane(ca *pki.CA, hub *agenthub.Hub) {
 	s.hub = hub
 	if hub != nil {
 		hub.SetEventBus(s.events)
+		if s.notifySvc != nil {
+			hub.SetTrafficDeltaHook(s.notifySvc.RecordClientTrafficDelta)
+		}
 		s.configureArtifactCache(hub)
 	}
 }
@@ -128,6 +136,9 @@ func (s *Server) TLSManager() *tlsmgr.Manager {
 
 func (s *Server) SetAllowLoopbackForTest(allow bool) {
 	s.allowLoopbackForTest = allow
+	if s.notifySvc != nil {
+		s.notifySvc.SetNetsecOptions(s.netsecOptions())
+	}
 }
 
 func (s *Server) netsecOptions() netsec.Options {
@@ -228,6 +239,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/system/artifact-cache", superOnly(s.handleListArtifactCache))
 	mux.Handle("DELETE /api/system/artifact-cache", superOnly(s.handleClearArtifactCache))
 	mux.Handle("GET /api/settings/notifications", superOnly(s.handleListNotifications))
+	mux.Handle("GET /api/settings/notifications/config", superOnly(s.handleGetNotifyConfig))
+	mux.Handle("PUT /api/settings/notifications/config", superOnly(s.handleUpdateNotifyConfig))
+	mux.Handle("POST /api/settings/notifications/test-email", superOnly(s.handleTestEmailNotification))
+	mux.Handle("POST /api/settings/notifications/test-discord", superOnly(s.handleTestDiscordNotification))
+	mux.Handle("POST /api/settings/geo/update", superOnly(s.handleUpdateGeoFiles))
 	mux.Handle("GET /api/settings/backup", superOnly(s.handleGetBackupInfo))
 	mux.Handle("PUT /api/settings/backup/passphrase", superOnly(s.handleUpdateBackupPassphrase))
 	mux.Handle("GET /api/settings/backup/download", superOnly(s.handleDownloadBackup))
@@ -322,6 +338,7 @@ func (s *Server) Handler() http.Handler {
 		return p.CanCreateClient || p.CanEditClient || p.CanDeleteClient || p.CanViewStats
 	}, s.handleGetClient))
 	mux.Handle("POST /api/clients", withPerm(func(p models.AdminPermissions) bool { return p.CanCreateClient }, s.handleCreateClient))
+	mux.Handle("POST /api/clients/bulk-create", withPerm(func(p models.AdminPermissions) bool { return p.CanCreateClient }, s.handleBulkCreateClients))
 	mux.Handle("POST /api/clients/bulk", withPerm(func(p models.AdminPermissions) bool { return p.CanEditClient || p.CanDeleteClient }, s.handleBulkClientAction))
 	mux.Handle("PATCH /api/clients/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanEditClient }, s.handleUpdateClient))
 	mux.Handle("PUT /api/clients/{id}", withPerm(func(p models.AdminPermissions) bool { return p.CanEditClient }, s.handleUpdateClient))
@@ -358,15 +375,26 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/autoconfig/analyze", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleAutoConfigAnalyze))
 	mux.Handle("POST /api/autoconfig/apply", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleAutoConfigApply))
 
-	mux.Handle("GET /api/node-panels", superOnly(s.handleListNodePanels))
+	mux.Handle("GET /api/node-panels", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanManageNodes || p.CanViewStats || p.CanManageInbounds || p.CanCreateClient || p.CanEditClient || len(p.AllowedNodes) > 0
+	}, s.handleListNodePanels))
 	mux.Handle("POST /api/node-panels", superOnly(s.handleCreateNodePanel))
 	mux.Handle("PATCH /api/node-panels/{id}", superOnly(s.handleUpdateNodePanel))
 	mux.Handle("PUT /api/node-panels/{id}", superOnly(s.handleUpdateNodePanel))
 	mux.Handle("DELETE /api/node-panels/{id}", superOnly(s.handleDeleteNodePanel))
 	mux.Handle("POST /api/node-panels/test", superOnly(s.handleTestNodePanelDraft))
 	mux.Handle("POST /api/node-panels/{id}/test", superOnly(s.handleTestNodePanelByID))
-	mux.Handle("GET /api/node-panels/{id}/inbounds", superOnly(s.handleNodePanelListInbounds))
-	mux.Handle("POST /api/node-panels/{id}/inbounds", superOnly(s.handleNodePanelCreateInbound))
+	mux.Handle("GET /api/node-panels/{id}/nodes", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanManageNodes || p.CanViewStats || p.CanManageInbounds || p.CanCreateClient || p.CanEditClient || len(p.AllowedNodes) > 0
+	}, s.handleNodePanelListNodes))
+	mux.Handle("GET /api/node-panels/{id}/inbounds", withPerm(func(p models.AdminPermissions) bool {
+		return p.CanManageInbounds || p.CanViewStats || p.CanCreateClient || p.CanEditClient || len(p.AllowedNodes) > 0
+	}, s.handleNodePanelListInbounds))
+	mux.Handle("POST /api/node-panels/{id}/inbounds", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleNodePanelCreateInbound))
+	mux.Handle("PATCH /api/node-panels/{id}/inbounds/{inboundId}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleNodePanelUpdateInbound))
+	mux.Handle("PUT /api/node-panels/{id}/inbounds/{inboundId}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleNodePanelUpdateInbound))
+	mux.Handle("POST /api/node-panels/{id}/inbounds/{inboundId}/toggle", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleNodePanelToggleInbound))
+	mux.Handle("DELETE /api/node-panels/{id}/inbounds/{inboundId}", withPerm(func(p models.AdminPermissions) bool { return p.CanManageInbounds }, s.handleNodePanelDeleteInbound))
 	mux.Handle("GET /api/node-panels/{id}/clients", superOnly(s.handleNodePanelListClients))
 	mux.Handle("POST /api/node-panels/{id}/clients", superOnly(s.handleNodePanelCreateClient))
 	mux.Handle("POST /api/node-panels/{id}/clients/{clientKey}/toggle", superOnly(s.handleNodePanelToggleClient))
@@ -392,6 +420,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("POST /api/federation/inbounds", s.requireFederationKey(models.PermFullControl, s.handleFedCreateInbound))
 	mux.Handle("PATCH /api/federation/inbounds/{id}", s.requireFederationKey(models.PermFullControl, s.handleFedUpdateInbound))
+	mux.Handle("POST /api/federation/inbounds/{id}/toggle", s.requireFederationKey(models.PermFullControl, s.handleFedToggleInbound))
 	mux.Handle("DELETE /api/federation/inbounds/{id}", s.requireFederationKey(models.PermFullControl, s.handleFedDeleteInbound))
 	mux.Handle("GET /api/federation/hosts", s.requireFederationKey(models.PermFullControl, s.handleFedListHosts))
 	mux.Handle("POST /api/federation/hosts", s.requireFederationKey(models.PermFullControl, s.handleFedCreateHost))

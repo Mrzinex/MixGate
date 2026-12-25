@@ -184,7 +184,7 @@ func MockPreviewClientAndItems(subBaseURL string) (*models.Client, []models.Expo
 	}
 	items := []models.ExportedConfigItem{
 		{
-			Label:    "Germany آ· VLESS Reality",
+			Label:    "Germany · VLESS Reality",
 			Protocol: "vless",
 			Address:  "de1.example.com",
 			Port:     443,
@@ -193,7 +193,7 @@ func MockPreviewClientAndItems(subBaseURL string) (*models.Client, []models.Expo
 			Content:  "vless://11111111-2222-3333-4444-555555555555@de1.example.com:443?security=reality&encryption=none&flow=xtls-rprx-vision&type=tcp&sni=www.microsoft.com&fp=chrome#Germany-Reality",
 		},
 		{
-			Label:    "Netherlands آ· WireGuard",
+			Label:    "Netherlands · WireGuard",
 			Protocol: "wireguard",
 			Address:  "nl1.example.com",
 			Port:     51820,
@@ -201,7 +201,7 @@ func MockPreviewClientAndItems(subBaseURL string) (*models.Client, []models.Expo
 			Content:  "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.66.0.2/32\nDNS = 1.1.1.1\nMTU = 1420\n\n[Peer]\nPublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\nEndpoint = nl1.example.com:51820\nAllowedIPs = 0.0.0.0/0",
 		},
 		{
-			Label:    "Finland آ· AmneziaWG",
+			Label:    "Finland · AmneziaWG",
 			Protocol: "amneziawg",
 			Address:  "fi1.example.com",
 			Port:     51821,
@@ -285,7 +285,7 @@ func StarterTemplateHTML() string {
 const starterTemplateHTML = `<!doctype html>
 <html lang="{{.Lang}}" dir="{{.Dir}}">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.PanelTitle}} - {{.Username}}</title>
 <style>
@@ -312,7 +312,7 @@ body{margin:0;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,"Va
 <div class="card">
 <div class="head">
 <div>
-<div class="title">{{.PanelTitle}} آ· {{.Username}}</div>
+<div class="title">{{.PanelTitle}} · {{.Username}}</div>
 <small style="color:#94a3b8">{{.ExpiryDate}} ({{.DaysLeft}} days left)</small>
 </div>
 <span class="badge">{{.Status}}</span>
@@ -334,7 +334,7 @@ body{margin:0;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,"Va
 <h3 style="margin-top:0">Configs ({{len .Configs}})</h3>
 {{range .Configs}}
 <div class="cfg">
-<div style="font-weight:600;margin-bottom:6px">{{.Name}} <small style="color:#38bdf8">({{.Protocol}} آ· {{.Host}}:{{.Port}})</small></div>
+<div style="font-weight:600;margin-bottom:6px">{{.Name}} <small style="color:#38bdf8">({{.Protocol}} · {{.Host}}:{{.Port}})</small></div>
 <div class="mono">{{.URI}}</div>
 </div>
 {{end}}

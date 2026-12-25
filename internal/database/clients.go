@@ -125,6 +125,186 @@ func (s *Store) CreateClientWithQuotaCheck(ctx context.Context, adminID int64, e
 	return id, nil
 }
 
+func (s *Store) CreateClientsBulkWithQuotaCheck(ctx context.Context, adminID int64, enforceQuota bool, clients []*models.Client) ([]int64, error) {
+	if len(clients) == 0 {
+		return []int64{}, nil
+	}
+
+	encConfigs := make([]string, len(clients))
+	var batchTraffic int64
+	for i, cl := range clients {
+		encCfg, err := s.enc.Encrypt(cl.ConfigJSON)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt client config: %w", err)
+		}
+		encConfigs[i] = encCfg
+		if cl.TrafficLimitBytes > 0 {
+			batchTraffic += cl.TrafficLimitBytes
+		}
+	}
+
+	unlock := s.LockAdminQuota(adminID)
+	defer unlock()
+
+	const insertQuery = `
+		INSERT INTO clients (
+			admin_id, inbound_id, group_id, note, email_or_name, sub_token, config_enc,
+			traffic_limit_bytes, traffic_used_bytes, expiry_time,
+			on_hold, on_hold_duration_sec, max_devices, enabled
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+
+	ids := make([]int64, len(clients))
+	if s.Engine() == EnginePostgres {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, fmt.Errorf("begin bulk client create tx: %w", err)
+		}
+		if enforceQuota {
+			if qErr := checkAdminBulkQuotaInTx(ctx, tx, EnginePostgres, adminID, int64(len(clients)), batchTraffic); qErr != nil {
+				_ = tx.Rollback()
+				return nil, qErr
+			}
+		}
+		pgInsert := strings.TrimRight(strings.TrimSpace(TranslateQuery(EnginePostgres, insertQuery)), ";") + " RETURNING id"
+		for i, cl := range clients {
+			var expiryVal any
+			if cl.ExpiryTime != nil {
+				expiryVal = cl.ExpiryTime.UTC().Format(time.RFC3339)
+			}
+			var groupVal any
+			if cl.GroupID != nil && *cl.GroupID > 0 {
+				groupVal = *cl.GroupID
+			}
+			if err := tx.QueryRowContext(ctx, pgInsert,
+				cl.AdminID, cl.InboundID, groupVal, strings.TrimSpace(cl.Note), cl.EmailOrName, cl.SubToken, encConfigs[i],
+				cl.TrafficLimitBytes, cl.TrafficUsedBytes, expiryVal,
+				boolToInt(cl.OnHold), cl.OnHoldDurationSec, cl.MaxDevices, boolToInt(cl.Enabled),
+			).Scan(&ids[i]); err != nil {
+				_ = tx.Rollback()
+				return nil, fmt.Errorf("insert client %d: %w", i, err)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit bulk client create tx: %w", err)
+		}
+	} else {
+		if err := func() error {
+			conn, err := s.db.Conn(ctx)
+			if err != nil {
+				return fmt.Errorf("acquire sqlite conn: %w", err)
+			}
+			defer conn.Close()
+
+			if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+				return fmt.Errorf("begin immediate tx: %w", err)
+			}
+			committed := false
+			defer func() {
+				if !committed {
+					_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+				}
+			}()
+
+			if enforceQuota {
+				if qErr := checkAdminBulkQuotaInTx(ctx, conn, EngineSQLite, adminID, int64(len(clients)), batchTraffic); qErr != nil {
+					return qErr
+				}
+			}
+			for i, cl := range clients {
+				var expiryVal any
+				if cl.ExpiryTime != nil {
+					expiryVal = cl.ExpiryTime.UTC().Format(time.RFC3339)
+				}
+				var groupVal any
+				if cl.GroupID != nil && *cl.GroupID > 0 {
+					groupVal = *cl.GroupID
+				}
+				res, err := conn.ExecContext(ctx, insertQuery,
+					cl.AdminID, cl.InboundID, groupVal, strings.TrimSpace(cl.Note), cl.EmailOrName, cl.SubToken, encConfigs[i],
+					cl.TrafficLimitBytes, cl.TrafficUsedBytes, expiryVal,
+					boolToInt(cl.OnHold), cl.OnHoldDurationSec, cl.MaxDevices, boolToInt(cl.Enabled),
+				)
+				if err != nil {
+					return fmt.Errorf("insert client %d: %w", i, err)
+				}
+				id, err := res.LastInsertId()
+				if err != nil {
+					return fmt.Errorf("last insert id %d: %w", i, err)
+				}
+				ids[i] = id
+			}
+			if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+				return fmt.Errorf("commit immediate tx: %w", err)
+			}
+			committed = true
+			return nil
+		}(); err != nil {
+			return nil, err
+		}
+	}
+
+	for i, cl := range clients {
+		if cl.InboundID > 0 {
+			_, _ = s.UpsertClientInbound(ctx, &models.ClientInbound{
+				ClientID:   ids[i],
+				InboundID:  cl.InboundID,
+				ConfigJSON: cl.ConfigJSON,
+				Enabled:    cl.Enabled,
+			})
+		}
+	}
+	return ids, nil
+}
+
+func checkAdminBulkQuotaInTx(ctx context.Context, q queryRowExecer, engine string, adminID int64, batchCount int64, batchTraffic int64) error {
+	adminQuery := "SELECT role, enabled, expires_at, traffic_limit_bytes, traffic_used_bytes, max_clients FROM admins WHERE id = ?"
+	if engine == EnginePostgres {
+		adminQuery = TranslateQuery(EnginePostgres, adminQuery+" FOR UPDATE")
+	}
+	var role string
+	var enabled int
+	var expiresRaw sql.NullString
+	var trafficLimit, trafficUsed, maxClients int64
+	if err := q.QueryRowContext(ctx, adminQuery, adminID).Scan(&role, &enabled, &expiresRaw, &trafficLimit, &trafficUsed, &maxClients); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("load admin quota: %w", err)
+	}
+	if role == models.RoleSuperAdmin {
+		return nil
+	}
+	if enabled != 1 {
+		return ErrAdminDisabled
+	}
+	if expiresRaw.Valid && expiresRaw.String != "" {
+		exp := parseSQLiteTime(expiresRaw.String)
+		if !exp.IsZero() && time.Now().UTC().After(exp) {
+			return ErrResellerExpired
+		}
+	}
+	if trafficLimit > 0 {
+		if trafficUsed >= trafficLimit || (batchTraffic > 0 && trafficUsed+batchTraffic > trafficLimit) {
+			return ErrTrafficQuotaExhausted
+		}
+	}
+	if maxClients > 0 {
+		countQuery := "SELECT COUNT(1) FROM clients WHERE admin_id = ? AND deleted_at IS NULL"
+		if engine == EnginePostgres {
+			countQuery = TranslateQuery(EnginePostgres, countQuery)
+		}
+		var count int64
+		if err := q.QueryRowContext(ctx, countQuery, adminID).Scan(&count); err != nil {
+			return fmt.Errorf("count admin active clients: %w", err)
+		}
+		if count+batchCount > maxClients {
+			return ErrMaxClientsQuotaReached
+		}
+	}
+	return nil
+}
+
 type queryRowExecer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }

@@ -48,7 +48,7 @@ import {
   type AmneziaMode,
   type SecurityMode,
 } from '../lib/xrayCapabilities';
-import type { Admin, Inbound, InboundProtocol, RealityProbeResult } from '../types';
+import type { Admin, Inbound, InboundProtocol, NodePanel, RealityProbeResult, UnifiedRemoteInbound } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
 import { useConfirm } from '../components/ui/ConfirmModal';
 import { Tooltip } from '../components/ui/Tooltip';
@@ -213,6 +213,8 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<ModalTab>('basic');
   const [editing, setEditing] = useState<Inbound | null>(null);
+  const [editingRemote, setEditingRemote] = useState<{ panel: NodePanel; inbound: UnifiedRemoteInbound } | null>(null);
+  const [remoteNodeId, setRemoteNodeId] = useState('');
   const [formError, setFormError] = useState('');
   const [securityNotice, setSecurityNotice] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
@@ -339,11 +341,36 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const [ovpnDigest, setOvpnDigest] = useState('SHA256');
   const [ovpnTlsCrypt, setOvpnTlsCrypt] = useState('');
 
-  const nodesQuery = useQuery({ queryKey: ['nodes'], queryFn: api.listNodes });
+  const nodesQuery = useQuery({
+    queryKey: ['nodes'],
+    queryFn: api.listNodes,
+    refetchInterval: 10000,
+    refetchOnMount: 'always',
+  });
+  const nodePanelsQuery = useQuery({
+    queryKey: ['node-panels'],
+    queryFn: api.listNodePanels,
+    refetchInterval: 15000,
+    refetchOnMount: 'always',
+  });
+  const selectedFilterPanelId = nodeFilter.startsWith('panel:') ? Number(nodeFilter.slice(6)) : 0;
+  const selectedModalPanelId = nodeId.startsWith('panel:') ? Number(nodeId.slice(6)) : 0;
   const inboundsQuery = useQuery({
     queryKey: ['inbounds', nodeFilter],
-    queryFn: () => api.listInbounds(nodeFilter ? Number(nodeFilter) : undefined),
+    queryFn: () => api.listInbounds(nodeFilter && !nodeFilter.startsWith('panel:') ? Number(nodeFilter) : undefined),
+    enabled: selectedFilterPanelId === 0,
     refetchInterval: 10000,
+  });
+  const remoteInboundsQuery = useQuery({
+    queryKey: ['remote-inbounds', selectedFilterPanelId],
+    queryFn: () => api.listRemoteInbounds(selectedFilterPanelId),
+    enabled: selectedFilterPanelId > 0,
+    refetchInterval: 10000,
+  });
+  const remoteNodesQuery = useQuery({
+    queryKey: ['remote-nodes', selectedModalPanelId],
+    queryFn: () => api.listRemoteNodes(selectedModalPanelId),
+    enabled: modalOpen && selectedModalPanelId > 0,
   });
 
   const canManage = currentAdmin.role === 'super_admin' || currentAdmin.permissions.can_manage_inbounds;
@@ -371,6 +398,63 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   const deleteMutation = useMutation({
     mutationFn: api.deleteInbound,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inbounds'] }),
+  });
+
+  const createRemoteMutation = useMutation({
+    mutationFn: ({
+      panelId,
+      payload,
+    }: {
+      panelId: number;
+      payload: Parameters<typeof api.createRemoteInbound>[1];
+    }) => api.createRemoteInbound(panelId, payload),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['remote-inbounds', vars.panelId] });
+      queryClient.invalidateQueries({ queryKey: ['node-panels'] });
+      setModalOpen(false);
+      setActionBanner({ type: 'ok', text: t.inbounds.remoteInboundSaved });
+    },
+    onError: (err) => setFormError(err instanceof ApiError ? err.message : 'Failed to create remote inbound'),
+  });
+
+  const updateRemoteMutation = useMutation({
+    mutationFn: ({
+      panelId,
+      inboundId,
+      payload,
+    }: {
+      panelId: number;
+      inboundId: string;
+      payload: Parameters<typeof api.updateRemoteInbound>[2];
+    }) => api.updateRemoteInbound(panelId, inboundId, payload),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['remote-inbounds', vars.panelId] });
+      setModalOpen(false);
+      setEditingRemote(null);
+      setActionBanner({ type: 'ok', text: t.inbounds.remoteInboundSaved });
+    },
+    onError: (err) => setFormError(err instanceof ApiError ? err.message : 'Failed to update remote inbound'),
+  });
+
+  const toggleRemoteMutation = useMutation({
+    mutationFn: ({ panelId, inboundId }: { panelId: number; inboundId: string }) =>
+      api.toggleRemoteInbound(panelId, inboundId),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['remote-inbounds', vars.panelId] });
+    },
+    onError: (err) =>
+      setActionBanner({ type: 'err', text: err instanceof ApiError ? err.message : 'Failed to toggle remote inbound' }),
+  });
+
+  const deleteRemoteMutation = useMutation({
+    mutationFn: ({ panelId, inboundId }: { panelId: number; inboundId: string }) =>
+      api.deleteRemoteInbound(panelId, inboundId),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['remote-inbounds', vars.panelId] });
+      queryClient.invalidateQueries({ queryKey: ['node-panels'] });
+    },
+    onError: (err) =>
+      setActionBanner({ type: 'err', text: err instanceof ApiError ? err.message : 'Failed to delete remote inbound' }),
   });
 
   const resetTrafficMutation = useMutation({
@@ -631,12 +715,25 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   }, [probeResults, realityDest]);
 
   const openCreate = () => {
+    void nodesQuery.refetch();
+    void nodePanelsQuery.refetch();
     setEditing(null);
+    setEditingRemote(null);
+    setRemoteNodeId('');
     setFormError('');
     setSecurityNotice('');
     setActiveTab('basic');
     const firstNode = (nodesQuery.data?.nodes ?? []).find((n) => n.node_role !== 'mixel');
-    setNodeId(firstNode ? String(firstNode.id) : '');
+    if (selectedFilterPanelId > 0) {
+      setNodeId(`panel:${selectedFilterPanelId}`);
+    } else if (firstNode) {
+      setNodeId(String(firstNode.id));
+    } else {
+      const firstFedPanel = (nodePanelsQuery.data?.panels ?? []).find(
+        (p) => p.panel_type === 'mixgate' && p.enabled && p.permission_level === 'full_control',
+      );
+      setNodeId(firstFedPanel ? `panel:${firstFedPanel.id}` : '');
+    }
     setTag('');
     setRemark('');
     setCategory('xray');
@@ -684,6 +781,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
 
   const openEdit = (inb: Inbound) => {
     setEditing(inb);
+    setEditingRemote(null);
     setFormError('');
     setSecurityNotice('');
     setActiveTab('basic');
@@ -1075,7 +1173,20 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
       }
     }
     const subOrderNum = Number.isFinite(Number(subOrder)) ? Math.trunc(Number(subOrder)) : 0;
-    if (editing) {
+    if (editingRemote) {
+      updateRemoteMutation.mutate({
+        panelId: editingRemote.panel.id,
+        inboundId: editingRemote.inbound.id,
+        payload: {
+          tag: tag.trim(),
+          remark: remark.trim(),
+          protocol,
+          listen_port: Number(listenPort),
+          settings,
+          enabled,
+        },
+      });
+    } else if (editing) {
       updateMutation.mutate({
         id: editing.id,
         payload: {
@@ -1089,6 +1200,31 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
           total_bytes: totalBytesVal,
           expiry_time: expiryUnix,
           traffic_reset: trafficReset,
+          enabled,
+        },
+      });
+    } else if (nodeId.startsWith('panel:')) {
+      const panelId = Number(nodeId.slice(6));
+      const targetPanel = (nodePanelsQuery.data?.panels ?? []).find((p) => p.id === panelId);
+      if (!targetPanel || targetPanel.panel_type !== 'mixgate') {
+        setFormError(t.inbounds.thirdPartyReadOnlyHint);
+        setActiveTab('basic');
+        return;
+      }
+      if (targetPanel.permission_level !== 'full_control') {
+        setFormError(t.inbounds.fedFullControlRequired);
+        setActiveTab('basic');
+        return;
+      }
+      createRemoteMutation.mutate({
+        panelId,
+        payload: {
+          node_id: remoteNodeId ? Number(remoteNodeId) : 0,
+          tag: tag.trim(),
+          remark: remark.trim() || undefined,
+          protocol,
+          listen_port: Number(listenPort),
+          settings,
           enabled,
         },
       });
@@ -1118,6 +1254,69 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
   };
 
   const nodes = (nodesQuery.data?.nodes ?? []).filter((n) => n.node_role !== 'mixel');
+  const allNodePanels = nodePanelsQuery.data?.panels ?? [];
+  const mixgatePanels = allNodePanels.filter((p) => p.panel_type === 'mixgate' && p.enabled);
+  const thirdPartyPanels = allNodePanels.filter((p) => p.panel_type !== 'mixgate' && p.enabled);
+  const selectedFilterPanel = allNodePanels.find((p) => p.id === selectedFilterPanelId) ?? null;
+  const selectedModalPanel = allNodePanels.find((p) => p.id === selectedModalPanelId) ?? null;
+  const remoteEligibleNodes = (remoteNodesQuery.data?.nodes ?? []).filter((n) => n.node_role !== 'mixel');
+  const rawRemoteInbounds = remoteInboundsQuery.data?.inbounds ?? [];
+  const remoteInbounds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return rawRemoteInbounds;
+    return rawRemoteInbounds.filter((inb) => {
+      const hay = `${inb.tag} ${inb.remark ?? ''} ${inb.protocol} ${inb.node_name ?? ''} ${inb.port}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [rawRemoteInbounds, searchQuery]);
+
+  const openEditRemote = (panel: NodePanel, rinb: UnifiedRemoteInbound) => {
+    setEditing(null);
+    setEditingRemote({ panel, inbound: rinb });
+    setFormError('');
+    setSecurityNotice('');
+    setActiveTab('basic');
+    setNodeId(`panel:${panel.id}`);
+    setTag(rinb.tag);
+    setRemark(rinb.remark === rinb.tag ? '' : rinb.remark || '');
+    const proto = (rinb.protocol as InboundProtocol) || 'vless';
+    setProtocol(proto);
+    setCategory(categoryForProtocol(proto));
+    setListenPort(String(rinb.port));
+    setEnabled(rinb.enabled);
+    setModalOpen(true);
+  };
+
+  const targetNodeOptions: SelectOption[] = useMemo(() => {
+    const opts: SelectOption[] = nodes.map((n) => ({
+      value: String(n.id),
+      label: n.name,
+      description: `${n.host} (${n.status})`,
+      rightSlot: <Badge tone={n.status === 'online' ? 'emerald' : 'neutral'}>{t.inbounds.badgeNode}</Badge>,
+    }));
+    for (const p of mixgatePanels) {
+      opts.push({
+        value: `panel:${p.id}`,
+        label: p.name,
+        description: `${p.public_host || p.base_url} (${p.status})`,
+        rightSlot: (
+          <Badge tone={p.permission_level === 'full_control' ? 'indigo' : 'amber'}>
+            {t.inbounds.badgeMixGatePanel}
+          </Badge>
+        ),
+      });
+    }
+    for (const p of thirdPartyPanels) {
+      opts.push({
+        value: `panel:${p.id}`,
+        label: p.name,
+        description: `${p.public_host || p.base_url} · ${t.inbounds.thirdPartyReadOnly}`,
+        rightSlot: <Badge tone="neutral">{t.inbounds.readOnlyBadge}</Badge>,
+      });
+    }
+    return opts;
+  }, [nodes, mixgatePanels, thirdPartyPanels, t]);
+
   const rawInbounds = inboundsQuery.data?.inbounds ?? [];
   const inbounds = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1251,13 +1450,22 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               className="h-8 ps-8 text-xs"
             />
           </div>
-          <div className="w-40">
+          <div className="w-52">
             <Select
               value={nodeFilter}
               onChange={setNodeFilter}
               options={[
                 { value: '', label: t.inbounds.allNodes },
-                ...nodes.map((n) => ({ value: String(n.id), label: n.name })),
+                ...nodes.map((n) => ({
+                  value: String(n.id),
+                  label: n.name,
+                  rightSlot: <Badge tone="emerald">{t.inbounds.badgeNode}</Badge>,
+                })),
+                ...mixgatePanels.map((p) => ({
+                  value: `panel:${p.id}`,
+                  label: p.name,
+                  rightSlot: <Badge tone="indigo">{t.inbounds.badgeMixGatePanel}</Badge>,
+                })),
               ]}
             />
           </div>
@@ -1333,7 +1541,107 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         </div>
       )}
 
-      <div className={cn('mg-sharp overflow-hidden', viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
+      {selectedFilterPanel && (
+        <div className="mg-sharp overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-sharp)] bg-inset px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              <Badge tone="indigo">{t.inbounds.badgeMixGatePanel}</Badge>
+              <span className="font-semibold text-ink">{selectedFilterPanel.name}</span>
+              <span className="font-mono text-[11px] text-inkMuted">{selectedFilterPanel.public_host || selectedFilterPanel.base_url}</span>
+              {selectedFilterPanel.permission_level !== 'full_control' && (
+                <Badge tone="amber">{t.inbounds.readOnlyBadge}</Badge>
+              )}
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => remoteInboundsQuery.refetch()}
+              disabled={remoteInboundsQuery.isFetching}
+            >
+              <ArrowsClockwise size={14} className={remoteInboundsQuery.isFetching ? 'animate-spin' : ''} />
+            </Button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-start text-xs">
+              <thead>
+                <tr className="h-9 border-b border-[var(--border-sharp)] bg-inset text-[11px] font-medium uppercase tracking-wider text-inkMuted">
+                  <th className="px-4 text-start">{t.inbounds.colNameTag}</th>
+                  <th className="px-4 text-start">{t.node}</th>
+                  <th className="px-4 text-start">{t.protocol}</th>
+                  <th className="px-4 text-start">{t.port}</th>
+                  <th className="px-4 text-start">{t.inbounds.colClientsBreakdown}</th>
+                  <th className="px-4 text-start">{t.status}</th>
+                  <th className="px-4 text-end">{t.actions}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {remoteInbounds.map((rinb) => (
+                  <tr key={rinb.id} className="h-12 transition-colors hover:bg-subtle/50">
+                    <td className="px-4">
+                      <div className="font-medium text-ink">{rinb.remark || rinb.tag}</div>
+                      {rinb.remark && rinb.remark !== rinb.tag && (
+                        <div dir="ltr" className="mt-0.5 font-mono text-[10px] text-inkMuted">{rinb.tag}</div>
+                      )}
+                    </td>
+                    <td className="px-4 text-inkSecondary">{rinb.node_name || selectedFilterPanel.name}</td>
+                    <td className="px-4">
+                      <Badge tone="neutral" className="font-mono">{rinb.protocol.toUpperCase()}</Badge>
+                    </td>
+                    <td dir="ltr" className="px-4 font-mono text-inkSecondary">{rinb.port}</td>
+                    <td dir="ltr" className="px-4 font-mono text-inkSecondary">{rinb.client_count}</td>
+                    <td className="px-4">
+                      <Badge tone={rinb.enabled ? 'emerald' : 'neutral'}>
+                        {rinb.enabled ? t.enabled : t.disabled}
+                      </Badge>
+                    </td>
+                    <td className="px-4 text-end">
+                      {canManage && selectedFilterPanel.permission_level === 'full_control' && (
+                        <div className="inline-flex items-center gap-1">
+                          <Switch
+                            checked={rinb.enabled}
+                            onChange={() =>
+                              toggleRemoteMutation.mutate({ panelId: selectedFilterPanel.id, inboundId: rinb.id })
+                            }
+                          />
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 p-0"
+                            onClick={() => openEditRemote(selectedFilterPanel, rinb)}
+                          >
+                            <PencilSimple size={14} />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 p-0 text-bad hover:text-bad"
+                            onClick={async () => {
+                              if (await confirm(t.inbounds.deleteInboundConfirm.replace('{tag}', rinb.tag))) {
+                                deleteRemoteMutation.mutate({ panelId: selectedFilterPanel.id, inboundId: rinb.id });
+                              }
+                            }}
+                          >
+                            <Trash size={14} />
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {remoteInbounds.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-xs text-inkMuted">
+                      {remoteInboundsQuery.isLoading ? t.loading : t.noData}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className={cn('mg-sharp overflow-hidden', !selectedFilterPanel && viewMode === 'table' ? 'hidden md:block' : 'hidden')}>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">
             <thead>
@@ -1654,10 +1962,12 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 disabled={
                   createMutation.isPending ||
                   updateMutation.isPending ||
+                  createRemoteMutation.isPending ||
+                  updateRemoteMutation.isPending ||
                   (protocol === 'amneziawg' && awgErrors.length > 0)
                 }
               >
-                {editing ? t.saveChanges : t.create}
+                {editing || editingRemote ? t.saveChanges : t.create}
               </Button>
             </div>
           </div>
@@ -1715,21 +2025,45 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               </div>
 
               <div className="grid gap-3.5 sm:grid-cols-2">
-                {!editing && (
+                {!editing && !editingRemote && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-inkSecondary">
                       {t.inbounds.selectNode}
                     </label>
                     <Select
                       value={nodeId}
-                      onChange={setNodeId}
+                      onChange={(val) => {
+                        setNodeId(val);
+                        setRemoteNodeId('');
+                      }}
                       placeholder="--"
-                      options={nodes.map((n) => ({
-                        value: String(n.id),
-                        label: n.name,
-                        description: `${n.host} (${n.status})`,
-                      }))}
+                      options={targetNodeOptions}
                     />
+                    {selectedModalPanel && selectedModalPanel.panel_type !== 'mixgate' && (
+                      <p className="mt-1 text-[11px] text-warn">{t.inbounds.thirdPartyReadOnlyHint}</p>
+                    )}
+                    {selectedModalPanel && selectedModalPanel.panel_type === 'mixgate' && selectedModalPanel.permission_level !== 'full_control' && (
+                      <p className="mt-1 text-[11px] text-warn">{t.inbounds.fedFullControlRequired}</p>
+                    )}
+                    {selectedModalPanel && selectedModalPanel.panel_type === 'mixgate' && remoteEligibleNodes.length > 0 && (
+                      <div className="mt-2">
+                        <label className="mb-1 block text-[11px] font-medium text-inkMuted">
+                          {t.inbounds.remoteTargetNode}
+                        </label>
+                        <Select
+                          value={remoteNodeId}
+                          onChange={setRemoteNodeId}
+                          options={[
+                            { value: '', label: t.inbounds.autoSelectRemoteNode },
+                            ...remoteEligibleNodes.map((rn) => ({
+                              value: String(rn.id),
+                              label: rn.name,
+                              description: `${rn.host} (${rn.status})`,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
                 <div>
