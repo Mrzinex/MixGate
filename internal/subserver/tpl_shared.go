@@ -25,7 +25,7 @@ const sharedDefs = `
 
 {{define "notes"}}{{if .OnHold}}<p class="note" data-i18n="onhold.note">Subscription time starts on your first connection.</p>{{end}}{{if not .Serveable}}<p class="note warn" data-i18n="inactive">This subscription is not active, so configs are hidden.</p>{{end}}{{end}}
 
-{{define "unl"}}<span class="unl"><b>âˆ‍</b><span data-i18n="unlimited">Unlimited</span></span>{{end}}
+{{define "unl"}}<span class="unl"><b>∞</b><span data-i18n="unlimited">Unlimited</span></span>{{end}}
 
 {{define "launcher"}}
 <div class="tabs os-tabs" role="tablist">{{range .Launch}}<button class="tab" type="button" role="tab" aria-selected="false" data-os-tab="{{.Key}}">{{.Label}}</button>{{end}}</div>

@@ -32,7 +32,7 @@ const glassBody = `
 </div>
 <div class="ring-box" role="img" aria-label="Traffic usage">
 <svg viewBox="0 0 100 100"><circle class="ring-track" cx="50" cy="50" r="45"/><circle class="ring-fill{{if .BarHot}} hot{{end}}" cx="50" cy="50" r="45"/></svg>
-<div class="ring-center"><span class="ring-pct">{{if .Unlimited}}âˆ‍{{else}}{{.UsedPercent}}%{{end}}</span><span class="ring-sub" data-i18n="used_label">Used</span></div>
+<div class="ring-center"><span class="ring-pct">{{if .Unlimited}}∞{{else}}{{.UsedPercent}}%{{end}}</span><span class="ring-sub" data-i18n="used_label">Used</span></div>
 </div>
 <div class="g-kpis">
 <div class="kpi"><div class="l" data-i18n="kpi.remaining">Remaining Traffic</div><div class="v">{{if .Unlimited}}{{template "unl"}}{{else}}{{.RemainLabel}}{{end}}</div></div>
