@@ -423,9 +423,7 @@ func (s *Server) handleDashboardInfo(w http.ResponseWriter, r *http.Request) {
 			uptimeSec = 1
 		}
 	}
-	var memStats runtime.MemStats
-	runtime.ReadMemStats(&memStats)
-	panelRAMBytes := int64(memStats.Alloc)
+	panelRAMBytes := readProcessRSSBytes()
 	panelGoroutines := runtime.NumGoroutine()
 
 	autoUpdate := !strings.EqualFold(s.store.GetSettingOrDefault(r.Context(), "auto_update_agents", "true"), "false")

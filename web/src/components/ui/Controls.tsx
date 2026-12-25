@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CaretDown, Check } from '@phosphor-icons/react';
+import { CaretDown, Check } from '../icons';
 import { cn } from '../../lib/utils';
 
 interface CheckboxProps {
@@ -35,7 +35,7 @@ export function Checkbox({ checked, onChange, label, disabled = false, className
             : 'border-[var(--border-sharp)] bg-inset hover:border-hairlineHover',
         )}
       >
-        {checked && <Check size={11} weight="bold" />}
+        {checked && <Check size={11} />}
       </button>
       {label && <span className="text-xs font-medium text-ink">{label}</span>}
     </label>
@@ -201,7 +201,6 @@ export function Accordion({ title, badge, defaultOpen = false, children }: Accor
         </span>
         <CaretDown
           size={14}
-          weight="bold"
           className={cn('text-inkMuted transition-transform duration-200 ease-apple', open && 'rotate-180')}
         />
       </button>

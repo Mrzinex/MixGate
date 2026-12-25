@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CaretDown, Check, X } from '@phosphor-icons/react';
+import { CaretDown, Check, X } from '../icons';
 import { cn } from '../../lib/utils';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -147,7 +147,7 @@ export function Select({ value, onChange, options, placeholder, disabled, classN
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{opt.label}</span>
-                {selected && <Check size={14} weight="bold" className="shrink-0 text-accent" />}
+                {selected && <Check size={14} className="shrink-0 text-accent" />}
               </button>
             );
           })}

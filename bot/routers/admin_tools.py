@@ -3087,7 +3087,9 @@ async def admin_delete_old_backups(callback: CallbackQuery):
             details=f"Deleted: {deleted_count} | Space freed: {total_freed_mb:.1f} MB"
         )
     
-    text = t('b_old_backups_deleted_b_b_re_3fdf0e7fc7', lang, fa_parts=lambda: (f'{deleted_count}', f'{failed_count}', f'{total_freed_mb:.1f}', f"{(f'📋 <b>فایل\u200cهای حذف شده:</b>' if deleted_files else '')}"), en_parts=lambda: (f'{deleted_count}', f'{failed_count}', f'{total_freed_mb:.1f}', f"{(f'📋 <b>Deleted files:</b>' if deleted_files else '')}"))
+    deleted_header_fa = '📋 <b>فایل\u200cهای حذف شده:</b>' if deleted_files else ''
+    deleted_header_en = '📋 <b>Deleted files:</b>' if deleted_files else ''
+    text = t('b_old_backups_deleted_b_b_re_3fdf0e7fc7', lang, fa_parts=lambda: (f'{deleted_count}', f'{failed_count}', f'{total_freed_mb:.1f}', deleted_header_fa), en_parts=lambda: (f'{deleted_count}', f'{failed_count}', f'{total_freed_mb:.1f}', deleted_header_en))
     for f in deleted_files[:5]:
         text += f"• {f}\n"
     if len(deleted_files) > 5:

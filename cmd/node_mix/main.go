@@ -7,19 +7,32 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"mixgate/internal/nodeagent"
 	"mixgate/internal/version"
 )
 
+func resolveArgs(args []string) (string, []string) {
+	if len(args) == 0 {
+		return "", nil
+	}
+	first := args[0]
+	if first == "-data-dir" || first == "--data-dir" || strings.HasPrefix(first, "-data-dir=") || strings.HasPrefix(first, "--data-dir=") {
+		return "run", args
+	}
+	return first, args[1:]
+}
+
 func main() {
-	if len(os.Args) < 2 {
+	subcmd, subArgs := resolveArgs(os.Args[1:])
+	if subcmd == "" {
 		printUsage()
 		os.Exit(1)
 	}
 
-	switch os.Args[1] {
+	switch subcmd {
 	case "version":
 		fmt.Fprintf(os.Stdout, "node_mix %s\n", version.Info())
 	case "enroll":
@@ -30,7 +43,7 @@ func main() {
 		host := fs.String("host", "", "Public host/IP to advertise")
 		caCert := fs.String("ca-cert", "", "Path to Master CA certificate PEM for verified HTTPS enrollment")
 		caPin := fs.String("ca-pin", "", "Optional SHA-256 hex fingerprint pin for Master TLS certificate")
-		_ = fs.Parse(os.Args[2:])
+		_ = fs.Parse(subArgs)
 
 		cfg, err := nodeagent.Enroll(context.Background(), *masterURL, *token, *dataDir, *host, *caCert, *caPin)
 		if err != nil {
@@ -41,7 +54,7 @@ func main() {
 	case "run":
 		fs := flag.NewFlagSet("run", flag.ExitOnError)
 		dataDir := fs.String("data-dir", "/var/lib/mixgate/node_mix", "Agent data directory")
-		_ = fs.Parse(os.Args[2:])
+		_ = fs.Parse(subArgs)
 
 		agent, err := nodeagent.NewAgent(*dataDir)
 		if err != nil {
@@ -58,7 +71,7 @@ func main() {
 	case "doctor":
 		fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 		dataDir := fs.String("data-dir", "/var/lib/mixgate/node_mix", "Agent data directory")
-		_ = fs.Parse(os.Args[2:])
+		_ = fs.Parse(subArgs)
 
 		checks := nodeagent.RunDoctor(*dataDir)
 		allOK := true

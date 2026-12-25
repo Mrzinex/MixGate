@@ -27,7 +27,7 @@ import {
   UserPlus,
   Warning,
   WifiHigh,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -50,6 +50,8 @@ import {
 } from '../lib/xrayCapabilities';
 import type { Admin, Inbound, InboundProtocol, RealityProbeResult } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
+import { Tooltip } from '../components/ui/Tooltip';
 import { Combobox, Select, type SelectOption } from '../components/ui/Select';
 import { MultiSelect, TagChips } from '../components/ui/MultiSelect';
 import { Accordion, SegmentedControl, Switch } from '../components/ui/Controls';
@@ -199,6 +201,7 @@ function defaultPortForProtocol(p: InboundProtocol): string {
 }
 
 export function InboundsPage({ currentAdmin }: InboundsPageProps) {
+  const confirm = useConfirm();
   const { lang, t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -1148,7 +1151,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
     }
     if (ids.length === 0) return;
     if (action === 'enable' || action === 'disable' || action === 'reset_traffic') {
-      if (action === 'reset_traffic' && !window.confirm(t.inbounds.resetTrafficConfirm.replace('{tag}', String(ids.length)))) {
+      if (action === 'reset_traffic' && !(await confirm(t.inbounds.resetTrafficConfirm.replace('{tag}', String(ids.length))))) {
         return;
       }
       bulkMutation.mutate({ action, inbound_ids: ids });
@@ -1163,28 +1166,38 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
     }
     return (
       <div dir="ltr" className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
-        <span className="rounded bg-subtle px-1.5 py-0.5 font-semibold text-ink" title={t.inbounds.statTotal}>
-          {total}
-        </span>
-        {st.active > 0 && (
-          <span className="rounded bg-ok/15 px-1.5 py-0.5 font-semibold text-ok" title={t.inbounds.statActive}>
-            {st.active}
+        <Tooltip content={t.inbounds.statTotal}>
+          <span className="rounded bg-subtle px-1.5 py-0.5 font-semibold text-ink">
+            {total}
           </span>
+        </Tooltip>
+        {st.active > 0 && (
+          <Tooltip content={t.inbounds.statActive}>
+            <span className="rounded bg-ok/15 px-1.5 py-0.5 font-semibold text-ok">
+              {st.active}
+            </span>
+          </Tooltip>
         )}
         {st.depleted > 0 && (
-          <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn" title={t.inbounds.statDepleted}>
-            {st.depleted}
-          </span>
+          <Tooltip content={t.inbounds.statDepleted}>
+            <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn">
+              {st.depleted}
+            </span>
+          </Tooltip>
         )}
         {st.expired > 0 && (
-          <span className="rounded bg-bad/15 px-1.5 py-0.5 font-semibold text-bad" title={t.inbounds.statExpired}>
-            {st.expired}
-          </span>
+          <Tooltip content={t.inbounds.statExpired}>
+            <span className="rounded bg-bad/15 px-1.5 py-0.5 font-semibold text-bad">
+              {st.expired}
+            </span>
+          </Tooltip>
         )}
         {st.disabled > 0 && (
-          <span className="rounded bg-hairline px-1.5 py-0.5 font-semibold text-inkMuted" title={t.inbounds.statDisabled}>
-            {st.disabled}
-          </span>
+          <Tooltip content={t.inbounds.statDisabled}>
+            <span className="rounded bg-hairline px-1.5 py-0.5 font-semibold text-inkMuted">
+              {st.disabled}
+            </span>
+          </Tooltip>
         )}
       </div>
     );
@@ -1264,37 +1277,41 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
             </div>
           )}
           <div className="mg-sharp hidden rounded-[4px] bg-inset p-0.5 md:inline-flex">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              title={t.tableView}
-              className={cn(
-                'rounded-[3px] px-2 py-1 text-xs transition-colors',
-                viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
-              )}
-            >
-              <Table size={15} weight="duotone" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              title={t.cardView}
-              className={cn(
-                'rounded-[3px] px-2 py-1 text-xs transition-colors',
-                viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
-              )}
-            >
-              <SquaresFour size={15} weight="duotone" />
-            </button>
+            <Tooltip content={t.tableView}>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-label={t.tableView}
+                className={cn(
+                  'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                  viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
+                )}
+              >
+                <Table size={15} />
+              </button>
+            </Tooltip>
+            <Tooltip content={t.cardView}>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                aria-label={t.cardView}
+                className={cn(
+                  'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                  viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
+                )}
+              >
+                <SquaresFour size={15} />
+              </button>
+            </Tooltip>
           </div>
           {canManage && (
             <>
               <Button size="sm" variant="secondary" onClick={() => setAutoConfigOpen(true)}>
-                <Sparkle size={14} weight="duotone" />
+                <Sparkle size={14} />
                 {t.autoconfig.button}
               </Button>
               <Button size="sm" onClick={openCreate}>
-                <Plus size={14} weight="bold" />
+                <Plus size={14} />
                 {t.inbounds.addInbound}
               </Button>
             </>
@@ -1402,63 +1419,73 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   <td className="px-4">
                     <div className="flex items-center justify-end gap-0.5">
                       {canCreateClient && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0"
-                          title={t.inbounds.quickAddClient}
-                          onClick={() => navigate(`/clients?createInbound=${inb.id}`)}
-                        >
-                          <UserPlus size={14} weight="bold" />
-                        </Button>
+                        <Tooltip content={t.inbounds.quickAddClient}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            aria-label={t.inbounds.quickAddClient}
+                            onClick={() => navigate(`/clients?createInbound=${inb.id}`)}
+                          >
+                            <UserPlus size={14} />
+                          </Button>
+                        </Tooltip>
                       )}
                       {canManage && (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title={t.inbounds.cloneInbound}
-                            disabled={cloneMutation.isPending}
-                            onClick={() => cloneMutation.mutate(inb.id)}
-                          >
-                            <CloneIcon size={14} />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title={t.clients.resetTraffic}
-                            onClick={() => {
-                              if (window.confirm(t.inbounds.resetTrafficConfirm.replace('{tag}', inb.remark || inb.tag))) {
-                                resetTrafficMutation.mutate(inb.id);
-                              }
-                            }}
-                          >
-                            <ArrowsClockwise size={14} weight="bold" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title={t.edit}
-                            onClick={() => openEdit(inb)}
-                          >
-                            <PencilSimple size={14} weight="bold" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0 hover:bg-bad/10 hover:text-bad"
-                            title={t.delete}
-                            onClick={() => {
-                              if (window.confirm(`${t.confirmDelete} (${inb.tag})`)) {
-                                deleteMutation.mutate(inb.id);
-                              }
-                            }}
-                          >
-                            <Trash size={14} weight="bold" />
-                          </Button>
+                          <Tooltip content={t.inbounds.cloneInbound}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              aria-label={t.inbounds.cloneInbound}
+                              disabled={cloneMutation.isPending}
+                              onClick={() => cloneMutation.mutate(inb.id)}
+                            >
+                              <CloneIcon size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t.clients.resetTraffic}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              aria-label={t.clients.resetTraffic}
+                              onClick={async () => {
+                                if (await confirm(t.inbounds.resetTrafficConfirm.replace('{tag}', inb.remark || inb.tag))) {
+                                  resetTrafficMutation.mutate(inb.id);
+                                }
+                              }}
+                            >
+                              <ArrowsClockwise size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t.edit}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              aria-label={t.edit}
+                              onClick={() => openEdit(inb)}
+                            >
+                              <PencilSimple size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t.delete}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 hover:bg-bad/10 hover:text-bad"
+                              aria-label={t.delete}
+                              onClick={async () => {
+                                if (await confirm(`${t.confirmDelete} (${inb.tag})`)) {
+                                  deleteMutation.mutate(inb.id);
+                                }
+                              }}
+                            >
+                              <Trash size={14} />
+                            </Button>
+                          </Tooltip>
                         </>
                       )}
                     </div>
@@ -1520,36 +1547,38 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   variant="secondary"
                   onClick={() => navigate(`/clients?createInbound=${inb.id}`)}
                 >
-                  <UserPlus size={14} weight="bold" />
+                  <UserPlus size={14} />
                   {t.inbounds.quickAddClient}
                 </Button>
               )}
               {canManage && (
                 <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 w-8 p-0"
-                    title={t.inbounds.cloneInbound}
-                    disabled={cloneMutation.isPending}
-                    onClick={() => cloneMutation.mutate(inb.id)}
-                  >
-                    <CloneIcon size={14} />
-                  </Button>
+                  <Tooltip content={t.inbounds.cloneInbound}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 w-8 p-0"
+                      aria-label={t.inbounds.cloneInbound}
+                      disabled={cloneMutation.isPending}
+                      onClick={() => cloneMutation.mutate(inb.id)}
+                    >
+                      <CloneIcon size={14} />
+                    </Button>
+                  </Tooltip>
                   <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => openEdit(inb)}>
-                    <PencilSimple size={14} weight="bold" />
+                    <PencilSimple size={14} />
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     className="h-8 w-8 p-0 hover:bg-bad/10 hover:text-bad"
-                    onClick={() => {
-                      if (window.confirm(`${t.confirmDelete} (${inb.tag})`)) {
+                    onClick={async () => {
+                      if (await confirm(`${t.confirmDelete} (${inb.tag})`)) {
                         deleteMutation.mutate(inb.id);
                       }
                     }}
                   >
-                    <Trash size={14} weight="bold" />
+                    <Trash size={14} />
                   </Button>
                 </>
               )}
@@ -1637,7 +1666,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
         <form id="inbound-builder-form" onSubmit={handleSubmit} className="space-y-4 p-5">
           {securityNotice && (
             <div className="mg-sharp flex items-center gap-2 border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
-              <Info size={14} weight="bold" className="shrink-0" />
+              <Info size={14} className="shrink-0" />
               <span>{securityNotice}</span>
             </div>
           )}
@@ -1763,15 +1792,17 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       value={listenPort}
                       onChange={(e) => setListenPort(e.target.value)}
                     />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => runKeygen('random_port')}
-                      title={t.inbounds.randomPort}
-                    >
-                      <DiceFive size={14} weight="duotone" />
-                    </Button>
+                    <Tooltip content={t.inbounds.randomPort}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => runKeygen('random_port')}
+                        aria-label={t.inbounds.randomPort}
+                      >
+                        <DiceFive size={14} />
+                      </Button>
+                    </Tooltip>
                   </div>
                 </div>
                 <div>
@@ -1836,14 +1867,14 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <WifiHigh size={14} weight="bold" className="text-ok" />
+                      <WifiHigh size={14} className="text-ok" />
                       <span>{protocol === 'amneziawg' ? 'AmneziaWG' : 'WireGuard'}</span>
                       {protocol === 'amneziawg' && (
                         <span className="font-normal text-inkMuted">— {t.inbounds.awgSubtitle}</span>
                       )}
                     </div>
                     <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('wireguard')}>
-                      <Key size={14} weight="bold" />
+                      <Key size={14} />
                       {t.inbounds.generateWG}
                     </Button>
                   </div>
@@ -1917,7 +1948,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                               runKeygen(ssMethod.includes('256') || ssMethod.includes('chacha') ? 'ss2022_32' : 'ss2022_16')
                             }
                           >
-                            <Key size={14} weight="bold" />
+                            <Key size={14} />
                           </Button>
                         </div>
                       </div>
@@ -2080,7 +2111,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <div className="flex gap-1.5">
                         <Input dir="ltr" className="font-mono text-xs" value={hy2ObfsPass} onChange={(e) => setHy2ObfsPass(e.target.value)} />
                         <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('password')}>
-                          <Key size={14} weight="bold" />
+                          <Key size={14} />
                         </Button>
                       </div>
                     </div>
@@ -2115,11 +2146,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <PaperPlaneTilt size={14} weight="duotone" className="text-ok" />
+                      <PaperPlaneTilt size={14} className="text-ok" />
                       <span>MTProto v2 Fake-TLS</span>
                     </div>
                     <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('mtproto')}>
-                      <Lightning size={14} weight="bold" />
+                      <Lightning size={14} />
                       {t.inbounds.generateMTProto}
                     </Button>
                   </div>
@@ -2138,7 +2169,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                     <div className="flex gap-1.5">
                       <Input dir="ltr" className="font-mono text-xs" value={mtBareSecret} onChange={(e) => setMtBareSecret(e.target.value)} />
                       <Button type="button" size="sm" variant="secondary" onClick={() => handleCopy('mt_bare', mtBareSecret)}>
-                        {copiedKey === 'mt_bare' ? <Check size={14} weight="bold" className="text-ok" /> : <Copy size={14} weight="bold" />}
+                        {copiedKey === 'mt_bare' ? <Check size={14} className="text-ok" /> : <Copy size={14} />}
                       </Button>
                     </div>
                   </div>
@@ -2162,7 +2193,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <div className="flex gap-1.5">
                         <Input dir="ltr" className="font-mono text-xs" value={l2tpPsk} onChange={(e) => setL2tpPsk(e.target.value)} />
                         <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('psk')}>
-                          <Key size={14} weight="bold" />
+                          <Key size={14} />
                         </Button>
                       </div>
                     </div>
@@ -2213,7 +2244,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         <div className="mb-1 flex items-center justify-between">
                           <label className="text-xs font-medium text-inkSecondary">{t.inbounds.ovpnTlsCrypt}</label>
                           <Button type="button" size="sm" variant="secondary" onClick={() => runKeygen('openvpn_tlscrypt')}>
-                            <Key size={14} weight="bold" />
+                            <Key size={14} />
                             {t.inbounds.generateTlsCrypt}
                           </Button>
                         </div>
@@ -2245,7 +2276,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-panel p-3.5">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <ShieldCheck size={16} weight="duotone" className="text-ok" />
+                    <ShieldCheck size={16} className="text-ok" />
                     <span>AmneziaWG</span>
                   </div>
                   <div className="text-xs text-inkMuted">{t.inbounds.awgSubtitle}</div>
@@ -2294,7 +2325,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                     variant="secondary"
                     onClick={() => setAwgCustomize(true)}
                   >
-                    <Sliders size={14} weight="bold" />
+                    <Sliders size={14} />
                     {t.inbounds.awgCustomizeToggle}
                   </Button>
                 </div>
@@ -2318,7 +2349,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       variant="secondary"
                       onClick={() => applyAmneziaPreset('random')}
                     >
-                      <Shuffle size={14} weight="bold" />
+                      <Shuffle size={14} />
                       {t.inbounds.awgRandomizeSafe}
                     </Button>
                   </div>
@@ -2442,7 +2473,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                 <div className="mg-sharp space-y-1 border-bad/30 bg-bad/10 p-3 text-xs text-bad">
                   {awgErrors.map((errMsg) => (
                     <div key={errMsg} className="flex items-center gap-2">
-                      <Warning size={14} weight="fill" className="shrink-0" />
+                      <Warning size={14} className="shrink-0" />
                       <span>{errMsg}</span>
                     </div>
                   ))}
@@ -2472,7 +2503,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       <span className="text-xs font-semibold text-ink">REALITY (XTLS)</span>
                       {probeSource && (
                         <Badge tone={probeSource === 'node' ? 'emerald' : 'neutral'} className="text-[10px]">
-                          <Broadcast size={12} weight="bold" />
+                          <Broadcast size={12} />
                           {probeSource === 'node'
                             ? `${t.inbounds.realityProbeSourceNode}${probeSourceNodeName ? `: ${probeSourceNodeName}` : ''}`
                             : t.inbounds.realityProbeSourceMaster}
@@ -2491,9 +2522,9 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         }}
                       >
                         {probing ? (
-                          <CircleNotch size={14} weight="bold" className="animate-spin" />
+                          <CircleNotch size={14} className="animate-spin" />
                         ) : (
-                          <Pulse size={14} weight="bold" />
+                          <Pulse size={14} />
                         )}
                         {probing ? t.inbounds.realityScanning : t.inbounds.realityScanSni}
                       </Button>
@@ -2504,11 +2535,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         disabled={probing}
                         onClick={() => void handleAutoPickBestSni()}
                       >
-                        <Sparkle size={14} weight="fill" className="text-ok" />
+                        <Sparkle size={14} className="text-ok" />
                         {t.inbounds.realityAutoPickBest}
                       </Button>
                       <Button type="button" size="sm" variant="primary" onClick={() => runKeygen('reality')}>
-                        <Key size={14} weight="bold" />
+                        <Key size={14} />
                         {t.inbounds.realityGetCert}
                       </Button>
                     </div>
@@ -2555,9 +2586,9 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                         }}
                       >
                         {probing ? (
-                          <CircleNotch size={14} weight="bold" className="animate-spin" />
+                          <CircleNotch size={14} className="animate-spin" />
                         ) : (
-                          <Lightning size={14} weight="bold" />
+                          <Lightning size={14} />
                         )}
                         {t.inbounds.realityTestCustom}
                       </Button>
@@ -2641,7 +2672,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                           }}
                           className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:opacity-80"
                         >
-                          <DiceFive size={12} weight="duotone" />
+                          <DiceFive size={12} />
                           {t.inbounds.realityRandomShortId}
                         </button>
                       </div>
@@ -2652,9 +2683,11 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-inkSecondary" title={t.inbounds.realitySpiderXHint}>
-                        {t.inbounds.realitySpiderX}
-                      </label>
+                      <Tooltip content={t.inbounds.realitySpiderXHint}>
+                        <label className="mb-1 block text-xs font-medium text-inkSecondary">
+                          {t.inbounds.realitySpiderX}
+                        </label>
+                      </Tooltip>
                       <Input
                         dir="ltr"
                         className="font-mono"
@@ -2964,7 +2997,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   }
                 }}
               >
-                {exportCopied ? <Check size={14} weight="bold" /> : <Copy size={14} weight="bold" />}
+                {exportCopied ? <Check size={14} /> : <Copy size={14} />}
                 {exportCopied ? t.copied : t.inbounds.copyAllLinks}
               </Button>
               <Button
@@ -2981,7 +3014,7 @@ export function InboundsPage({ currentAdmin }: InboundsPageProps) {
                   URL.revokeObjectURL(url);
                 }}
               >
-                <DownloadSimple size={14} weight="bold" />
+                <DownloadSimple size={14} />
                 {t.inbounds.downloadTxt}
               </Button>
             </div>

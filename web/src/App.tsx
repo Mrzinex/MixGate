@@ -7,6 +7,7 @@ import { useI18n } from './i18n/I18nContext';
 import { canAccessSection, getFirstPermittedPath, type SectionKey } from './lib/permissions';
 import type { Admin } from './types';
 import { Layout } from './components/Layout';
+import { ConfirmProvider } from './components/ui/ConfirmModal';
 import { ToastHost } from './components/ui/ToastHost';
 import { LoginPage } from './pages/LoginPage';
 import { InfoPage } from './pages/InfoPage';
@@ -67,7 +68,8 @@ export function App() {
   const currentAdmin = meQuery.data?.admin ?? null;
 
   return (
-    <BrowserRouter basename={getBasePath() || '/'}>
+    <ConfirmProvider>
+      <BrowserRouter basename={getBasePath() || '/'}>
       {!currentAdmin ? (
         <LoginPage
           onSuccess={() => {
@@ -189,7 +191,8 @@ export function App() {
         </Layout>
       )}
       <ToastHost />
-    </BrowserRouter>
+      </BrowserRouter>
+    </ConfirmProvider>
   );
 }
 

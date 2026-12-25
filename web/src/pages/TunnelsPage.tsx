@@ -22,7 +22,7 @@ import {
   Trash,
   Warning,
   X,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -37,6 +37,8 @@ import type {
   TunnelTestResponse,
 } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
+import { Tooltip } from '../components/ui/Tooltip';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { Accordion, SegmentedControl, Switch, Tabs } from '../components/ui/Controls';
 
@@ -136,6 +138,7 @@ function requiredPortsForTunnel(tun: TunnelItem): string[] {
 }
 
 export function TunnelsPage() {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
@@ -518,7 +521,7 @@ export function TunnelsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {tab === 'tunnels' && (
             <Button onClick={openCreateTunnel}>
-              <Plus size={16} weight="bold" />
+              <Plus size={16} />
               {t.tunnels.newTunnel}
             </Button>
           )}
@@ -531,7 +534,7 @@ export function TunnelsPage() {
                 setRelayModalOpen(true);
               }}
             >
-              <Plus size={16} weight="bold" />
+              <Plus size={16} />
               {t.tunnels.addIranRelay}
             </Button>
           )}
@@ -549,7 +552,7 @@ export function TunnelsPage() {
         >
           <span>{feedback.text}</span>
           <button type="button" onClick={() => setFeedback(null)} className="opacity-70 hover:opacity-100">
-            <X size={14} weight="bold" />
+            <X size={14} />
           </button>
         </div>
       )}
@@ -577,7 +580,7 @@ export function TunnelsPage() {
           {filteredTunnels.length === 0 ? (
             <Card className="p-10 text-center">
               <div className="mg-sharp mx-auto mb-3 flex h-12 w-12 items-center justify-center bg-accent/12 text-accent">
-                <Network size={22} weight="duotone" />
+                <Network size={22} />
               </div>
               <div className="text-sm font-semibold text-ink">
                 {t.tunnels.noTunnelsTitle}
@@ -587,7 +590,7 @@ export function TunnelsPage() {
               </p>
               <div className="mt-4">
                 <Button onClick={openCreateTunnel}>
-                  <Plus size={16} weight="bold" />
+                  <Plus size={16} />
                   {t.tunnels.createFirstTunnel}
                 </Button>
               </div>
@@ -626,14 +629,14 @@ export function TunnelsPage() {
                           {tun.status.toUpperCase()}
                         </Badge>
                         {reqPorts.map((p) => (
-                          <span
-                            key={p}
-                            dir="ltr"
-                            title={t.tunnels.iranFirewallPort}
-                            className="mg-sharp bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-inkMuted"
-                          >
-                            {p}
-                          </span>
+                          <Tooltip key={p} content={t.tunnels.iranFirewallPort}>
+                            <span
+                              dir="ltr"
+                              className="mg-sharp bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-inkMuted"
+                            >
+                              {p}
+                            </span>
+                          </Tooltip>
                         ))}
                       </div>
 
@@ -647,7 +650,7 @@ export function TunnelsPage() {
                           {testingId === tun.id ? (
                             <CircleNotch size={14} className="animate-spin" />
                           ) : (
-                            <Lightning size={14} weight="duotone" />
+                            <Lightning size={14} />
                           )}
                           {t.nodes.testLink}
                         </Button>
@@ -655,28 +658,32 @@ export function TunnelsPage() {
                           checked={tun.enabled}
                           onChange={() => toggleTunnelMutation.mutate(tun.id)}
                         />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 w-8 p-0"
-                          title={t.edit}
-                          onClick={() => openEditTunnel(tun)}
-                        >
-                          <PencilSimple size={15} weight="duotone" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 w-8 p-0 hover:bg-bad/10 hover:text-bad"
-                          title={t.delete}
-                          onClick={() => {
-                            if (window.confirm(t.confirmDelete)) {
-                              deleteTunnelMutation.mutate(tun.id);
-                            }
-                          }}
-                        >
-                          <Trash size={15} weight="duotone" />
-                        </Button>
+                        <Tooltip content={t.edit}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 p-0"
+                            aria-label={t.edit}
+                            onClick={() => openEditTunnel(tun)}
+                          >
+                            <PencilSimple size={15} />
+                          </Button>
+                        </Tooltip>
+                        <Tooltip content={t.delete}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 w-8 p-0 hover:bg-bad/10 hover:text-bad"
+                            aria-label={t.delete}
+                            onClick={async () => {
+                              if (await confirm(t.confirmDelete)) {
+                                deleteTunnelMutation.mutate(tun.id);
+                              }
+                            }}
+                          >
+                            <Trash size={15} />
+                          </Button>
+                        </Tooltip>
                       </div>
                     </div>
 
@@ -788,7 +795,7 @@ export function TunnelsPage() {
           {mixelRelays.length === 0 ? (
             <Card className="p-10 text-center">
               <div className="mg-sharp mx-auto mb-3 flex h-12 w-12 items-center justify-center bg-accent/12 text-accent">
-                <Broadcast size={22} weight="duotone" />
+                <Broadcast size={22} />
               </div>
               <div className="text-sm font-semibold text-ink">
                 {t.tunnels.noRelaysTitle}
@@ -805,7 +812,7 @@ export function TunnelsPage() {
                     setRelayModalOpen(true);
                   }}
                 >
-                  <Plus size={16} weight="bold" />
+                  <Plus size={16} />
                   {t.tunnels.addIranRelay}
                 </Button>
               </div>
@@ -846,43 +853,45 @@ export function TunnelsPage() {
                           onClick={() => updateRelayMutation.mutate(relay.id)}
                           disabled={!isOnline || updateRelayMutation.isPending}
                         >
-                          <CloudArrowDown size={14} weight="duotone" />
+                          <CloudArrowDown size={14} />
                           {t.update}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => restartRelayMutation.mutate({ id: relay.id, engine: 'tunnels' })}
-                          disabled={!isOnline || restartRelayMutation.isPending}
-                          title={t.tunnels.restartTunnelEngines}
-                        >
-                          <ArrowsClockwise size={14} />
-                          {t.restart}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            if (window.confirm(t.info.restartAgentConfirm)) {
-                              restartRelayMutation.mutate({ id: relay.id, engine: 'agent' });
-                            }
-                          }}
-                          disabled={!isOnline || restartRelayMutation.isPending}
-                          title={t.info.restartAgent}
-                        >
-                          {t.info.restartAgent}
-                        </Button>
+                        <Tooltip content={t.tunnels.restartTunnelEngines}>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => restartRelayMutation.mutate({ id: relay.id, engine: 'tunnels' })}
+                            disabled={!isOnline || restartRelayMutation.isPending}
+                          >
+                            <ArrowsClockwise size={14} />
+                            {t.restart}
+                          </Button>
+                        </Tooltip>
+                        <Tooltip content={t.info.restartAgent}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={async () => {
+                              if (await confirm(t.info.restartAgentConfirm)) {
+                                restartRelayMutation.mutate({ id: relay.id, engine: 'agent' });
+                              }
+                            }}
+                            disabled={!isOnline || restartRelayMutation.isPending}
+                          >
+                            {t.info.restartAgent}
+                          </Button>
+                        </Tooltip>
                         <Button
                           size="sm"
                           variant="ghost"
                           className="h-8 w-8 p-0 hover:bg-bad/10 hover:text-bad"
-                          onClick={() => {
-                            if (window.confirm(t.confirmDelete)) {
+                          onClick={async () => {
+                            if (await confirm(t.confirmDelete)) {
                               deleteRelayMutation.mutate(relay.id);
                             }
                           }}
                         >
-                          <Trash size={15} weight="duotone" />
+                          <Trash size={15} />
                         </Button>
                       </div>
                     </div>
@@ -915,7 +924,7 @@ export function TunnelsPage() {
                           onClick={() => setExpandedErrRelay(showErrs ? null : relay.id)}
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-warn"
                         >
-                          <Warning size={14} weight="duotone" />
+                          <Warning size={14} />
                           <span>
                             {t.info.errorLogs} ({relay.error_logs.length})
                           </span>
@@ -982,7 +991,7 @@ export function TunnelsPage() {
           <div className="mg-sharp overflow-hidden">
             <div className="flex items-center justify-between border-b border-[var(--border-sharp)] bg-subtle/50 px-5 py-3.5">
               <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <Stack size={16} weight="duotone" className="text-accent" />
+                <Stack size={16} className="text-accent" />
                 {t.tunnels.engineMatrixTitle}
               </div>
               <Badge tone="neutral">
@@ -1025,7 +1034,7 @@ export function TunnelsPage() {
                         </td>
                         <td className="px-4 py-3.5">
                           <Badge tone="emerald">
-                            <Check size={12} weight="bold" />
+                            <Check size={12} />
                             {engines.native?.version || n.agent_version || 'v0.4.0'}
                           </Badge>
                         </td>
@@ -1049,7 +1058,7 @@ export function TunnelsPage() {
                                   {busy ? (
                                     <CircleNotch size={12} className="animate-spin" />
                                   ) : (
-                                    <CloudArrowDown size={13} weight="duotone" />
+                                    <CloudArrowDown size={13} />
                                   )}
                                   {info?.installed ? t.update : t.install}
                                 </Button>
@@ -1215,7 +1224,7 @@ export function TunnelsPage() {
                   type="button"
                   onClick={() => setTunListenPort(String(randomPort()))}
                 >
-                  <DiceFive size={15} weight="duotone" />
+                  <DiceFive size={15} />
                 </Button>
               </div>
             </div>
@@ -1418,7 +1427,7 @@ export function TunnelsPage() {
                 {createRelayTokenMutation.isPending ? (
                   <CircleNotch size={15} className="animate-spin" />
                 ) : (
-                  <ShieldCheck size={16} weight="duotone" />
+                  <ShieldCheck size={16} />
                 )}
                 {t.tunnels.generateBootstrapCmd}
               </Button>
@@ -1427,11 +1436,11 @@ export function TunnelsPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-inkMuted">
                 <span className="flex items-center gap-1.5">
-                  <TerminalWindow size={15} weight="duotone" className="text-accent" />
+                  <TerminalWindow size={15} className="text-accent" />
                   {t.tunnels.runOnIranServer}
                 </span>
                 <span className="flex items-center gap-1 font-mono">
-                  <Clock size={14} weight="duotone" />
+                  <Clock size={14} />
                   {Math.floor(remainingSec / 60)}:{String(remainingSec % 60).padStart(2, '0')}
                 </span>
               </div>
@@ -1451,7 +1460,7 @@ export function TunnelsPage() {
                   }
                 }}
               >
-                {copiedCmd ? <Check size={15} weight="bold" /> : <Copy size={15} weight="duotone" />}
+                {copiedCmd ? <Check size={15} /> : <Copy size={15} />}
                 {copiedCmd ? t.copied : t.copy}
               </Button>
             </div>

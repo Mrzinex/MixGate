@@ -15,55 +15,72 @@ import (
 )
 
 type cardView struct {
-	Index       int
-	Label       string
-	Kind        string
-	KindLabel   string
-	Filename    string
-	Content     string
-	ShareURI    string
-	IsText      bool
-	DownloadURL string
-	QR          template.HTML
-	HasQR       bool
-	OpenURL     template.URL
-	OpenLabel   string
-	IsRemote    bool
-	RemoteName  string
+	Index         int
+	Label         string
+	Kind          string
+	KindLabel     string
+	Category      string
+	Filename      string
+	Content       string
+	ShareURI      string
+	IsText        bool
+	IsMultiline   bool
+	DownloadURL   string
+	DownloadLabel string
+	DownloadI18n  string
+	QR            template.HTML
+	HasQR         bool
+	OpenURL       template.URL
+	OpenLabel     string
+	IsRemote      bool
+	RemoteName    string
+}
+
+type configGroupView struct {
+	Key      string
+	Title    string
+	I18nKey  string
+	Icon     template.HTML
+	Count    int
+	Expanded bool
+	CopyText string
+	Cards    []cardView
 }
 
 type pageView struct {
-	Nonce        string
-	Theme        string
-	ThemeCSS     template.CSS
-	BaseCSS      template.CSS
-	BackdropHTML template.HTML
-	Script       template.JS
-	Brand        string
-	ClientName   string
-	Status       string
-	StatusLabel  string
-	Announcement string
-	SupportURL   template.URL
-	Serveable    bool
-	OnHold       bool
-	TotalLabel   string
-	UsedLabel    string
-	RemainLabel  string
-	DaysLabel    string
-	ExpiryLabel  string
-	ExpiryUnix   int64
-	Devices      int
-	UsedPercent  string
-	RingOffset   string
-	BarHot       bool
-	Unlimited    bool
-	SubURL       string
-	SubQR        template.HTML
-	HasSubQR     bool
-	Cards        []cardView
-	Hub          []hubView
-	DeepLinks    []AppLink
+	Nonce          string
+	Theme          string
+	ThemeCSS       template.CSS
+	BaseCSS        template.CSS
+	BackdropHTML   template.HTML
+	Script         template.JS
+	Brand          string
+	ClientName     string
+	Status         string
+	StatusLabel    string
+	Announcement   string
+	SupportURL     template.URL
+	Serveable      bool
+	OnHold         bool
+	TotalLabel     string
+	UsedLabel      string
+	RemainLabel    string
+	DaysLabel      string
+	ExpiryLabel    string
+	ExpiryUnix     int64
+	Devices        int
+	UsedPercent    string
+	RingOffset     string
+	BarHot         bool
+	Unlimited      bool
+	SubURL         string
+	SubQR          template.HTML
+	HasSubQR       bool
+	Cards          []cardView
+	ConfigGroups   []configGroupView
+	AllConfigsText string
+	Hub            []hubView
+	DeepLinks      []AppLink
 }
 
 type hubView struct {
@@ -98,13 +115,23 @@ var statusLabels = map[string]string{
 
 func itemKind(item models.ExportedConfigItem) string {
 	lowerFile := strings.ToLower(item.Filename)
+	lowerURI := strings.ToLower(strings.TrimSpace(item.ShareURI))
 	switch {
+	case strings.HasPrefix(lowerURI, "tg://") || strings.HasPrefix(lowerURI, "https://t.me/proxy") || strings.HasPrefix(lowerURI, "http://t.me/proxy"):
+		return "mtproto"
 	case item.IsRemote:
 		if item.RemoteProtocol != "" {
-			return item.RemoteProtocol
+			return strings.ToLower(item.RemoteProtocol)
+		}
+		if lowerURI != "" {
+			scheme := lowerURI[:strings.Index(lowerURI+":", ":")]
+			if scheme == "ss" {
+				return "shadowsocks"
+			}
+			return scheme
 		}
 		return "remote"
-	case strings.HasSuffix(lowerFile, ".conf"):
+	case strings.HasSuffix(lowerFile, ".conf") || (strings.Contains(item.Content, "[Interface]") && strings.Contains(item.Content, "[Peer]")):
 		if strings.EqualFold(item.Protocol, "amneziawg") || strings.Contains(lowerFile, "awg") || strings.Contains(strings.ToLower(item.Label), "amnezia") {
 			return "amneziawg"
 		}
@@ -113,10 +140,8 @@ func itemKind(item models.ExportedConfigItem) string {
 		return "openvpn"
 	case strings.HasSuffix(lowerFile, ".mobileconfig"):
 		return "mobileconfig"
-	case strings.HasPrefix(item.ShareURI, "tg://"):
-		return "mtproto"
-	case item.ShareURI != "":
-		scheme := strings.ToLower(item.ShareURI[:strings.Index(item.ShareURI+":", ":")])
+	case lowerURI != "":
+		scheme := lowerURI[:strings.Index(lowerURI+":", ":")]
 		if scheme == "ss" {
 			return "shadowsocks"
 		}
@@ -126,8 +151,126 @@ func itemKind(item models.ExportedConfigItem) string {
 	case strings.Contains(lowerFile, "l2tp"):
 		return "l2tp"
 	default:
+		if item.Protocol != "" {
+			return strings.ToLower(item.Protocol)
+		}
 		return "config"
 	}
+}
+
+func configCategory(item models.ExportedConfigItem, kind string) string {
+	lowerURI := strings.ToLower(strings.TrimSpace(item.ShareURI))
+	lowerKind := strings.ToLower(strings.TrimSpace(kind))
+	lowerProto := strings.ToLower(strings.TrimSpace(item.Protocol))
+
+	if strings.HasPrefix(lowerURI, "tg://") || strings.HasPrefix(lowerURI, "https://t.me/proxy") || strings.HasPrefix(lowerURI, "http://t.me/proxy") || lowerKind == "mtproto" || lowerProto == "mtproto" {
+		return "mtproto"
+	}
+	if isWireGuardItem(item) || lowerKind == "wireguard" || lowerKind == "amneziawg" || lowerProto == "wireguard" || lowerProto == "amneziawg" || strings.HasPrefix(lowerURI, "wireguard://") || (strings.Contains(item.Content, "[Interface]") && strings.Contains(item.Content, "[Peer]")) {
+		return "wireguard"
+	}
+	v2raySchemes := []string{"vless://", "vmess://", "trojan://", "ss://", "hy2://", "hysteria2://", "hysteria://", "tuic://"}
+	for _, p := range v2raySchemes {
+		if strings.HasPrefix(lowerURI, p) {
+			return "v2ray"
+		}
+	}
+	switch lowerKind {
+	case "vless", "vmess", "trojan", "shadowsocks", "ss", "hy2", "hysteria2", "hysteria", "tuic":
+		return "v2ray"
+	}
+	switch lowerProto {
+	case "vless", "vmess", "trojan", "shadowsocks", "ss", "hy2", "hysteria2", "hysteria", "tuic":
+		return "v2ray"
+	}
+	return "classic"
+}
+
+type categoryMeta struct {
+	Key     string
+	Title   string
+	I18nKey string
+	Icon    template.HTML
+}
+
+var categoryOrder = []categoryMeta{
+	{
+		Key:     "v2ray",
+		Title:   "V2Ray / Xray",
+		I18nKey: "cat.v2ray",
+		Icon:    template.HTML(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`),
+	},
+	{
+		Key:     "wireguard",
+		Title:   "WireGuard",
+		I18nKey: "cat.wireguard",
+		Icon:    template.HTML(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`),
+	},
+	{
+		Key:     "mtproto",
+		Title:   "Telegram Proxy (MTProto)",
+		I18nKey: "cat.mtproto",
+		Icon:    template.HTML(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`),
+	},
+	{
+		Key:     "classic",
+		Title:   "Classic / Other Protocols",
+		I18nKey: "cat.classic",
+		Icon:    template.HTML(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`),
+	},
+}
+
+func joinGroupCopyText(key string, cards []cardView) string {
+	parts := make([]string, 0, len(cards))
+	multiline := key == "wireguard"
+	for _, c := range cards {
+		val := strings.TrimSpace(c.Content)
+		if val == "" {
+			val = strings.TrimSpace(c.ShareURI)
+		}
+		if val == "" {
+			continue
+		}
+		if strings.Contains(val, "\n") {
+			multiline = true
+		}
+		parts = append(parts, val)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	if multiline {
+		return strings.Join(parts, "\n\n")
+	}
+	return strings.Join(parts, "\n")
+}
+
+func buildAllConfigsCopyText(cards []cardView) string {
+	uriLines := make([]string, 0, len(cards))
+	wgBlocks := make([]string, 0)
+	otherBlocks := make([]string, 0)
+	for _, c := range cards {
+		uri := strings.TrimSpace(c.ShareURI)
+		content := strings.TrimSpace(c.Content)
+		if uri != "" && !strings.Contains(uri, "\n") && c.Category != "wireguard" {
+			uriLines = append(uriLines, uri)
+			continue
+		}
+		if c.Category == "wireguard" && content != "" {
+			wgBlocks = append(wgBlocks, content)
+			continue
+		}
+		if content != "" {
+			otherBlocks = append(otherBlocks, content)
+		}
+	}
+	if len(uriLines) > 0 {
+		return strings.Join(uriLines, "\n")
+	}
+	if len(wgBlocks) > 0 {
+		return strings.Join(wgBlocks, "\n\n")
+	}
+	return strings.Join(otherBlocks, "\n\n")
 }
 
 func kindLabel(kind string) string {
@@ -240,23 +383,31 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 	var firstWGDownloadURL, firstAWGDownloadURL string
 	if pv.Serveable {
 		wgIndex := 0
+		grouped := make(map[string][]cardView, len(categoryOrder))
 		for i, item := range items {
 			kind := itemKind(item)
+			cat := configCategory(item, kind)
 			card := cardView{
-				Index:      i,
-				Label:      item.Label,
-				Kind:       kind,
-				KindLabel:  kindLabel(kind),
-				Filename:   item.Filename,
-				Content:    item.Content,
-				ShareURI:   item.ShareURI,
-				IsRemote:   item.IsRemote,
-				RemoteName: item.RemotePanelName,
+				Index:         i,
+				Label:         item.Label,
+				Kind:          kind,
+				KindLabel:     kindLabel(kind),
+				Category:      cat,
+				Filename:      item.Filename,
+				Content:       item.Content,
+				ShareURI:      item.ShareURI,
+				IsRemote:      item.IsRemote,
+				RemoteName:    item.RemotePanelName,
+				DownloadLabel: "Download",
+				DownloadI18n:  "download",
 			}
 			switch {
 			case isWireGuardItem(item):
 				dl := fmt.Sprintf("%s/wg/%d.conf", subURL, wgIndex)
 				card.DownloadURL = dl
+				card.DownloadLabel = "Download .conf"
+				card.DownloadI18n = "download_conf"
+				card.IsMultiline = true
 				if kind == "amneziawg" {
 					if firstAWGDownloadURL == "" {
 						firstAWGDownloadURL = dl
@@ -272,6 +423,7 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 				}
 			case isOpenVPNItem(item):
 				card.DownloadURL = subURL + "/ovpn"
+				card.IsMultiline = strings.Contains(item.Content, "\n")
 			case item.ShareURI != "":
 				card.Content = item.ShareURI
 				if qr, ok := QRSVG(item.ShareURI); ok {
@@ -283,13 +435,32 @@ func buildPageViewFromData(subURL string, client *models.Client, items []models.
 				}
 			default:
 				card.IsText = true
+				card.IsMultiline = strings.Contains(item.Content, "\n")
 				if strings.HasSuffix(strings.ToLower(item.Filename), ".mobileconfig") {
 					card.IsText = false
 					card.DownloadURL = fmt.Sprintf("%s/file/%d", subURL, i)
 				}
 			}
 			pv.Cards = append(pv.Cards, card)
+			grouped[cat] = append(grouped[cat], card)
 		}
+		for _, meta := range categoryOrder {
+			cards := grouped[meta.Key]
+			if len(cards) == 0 {
+				continue
+			}
+			pv.ConfigGroups = append(pv.ConfigGroups, configGroupView{
+				Key:      meta.Key,
+				Title:    meta.Title,
+				I18nKey:  meta.I18nKey,
+				Icon:     meta.Icon,
+				Count:    len(cards),
+				Expanded: len(pv.ConfigGroups) == 0,
+				CopyText: joinGroupCopyText(meta.Key, cards),
+				Cards:    cards,
+			})
+		}
+		pv.AllConfigsText = buildAllConfigsCopyText(pv.Cards)
 	}
 
 	name := url.PathEscape(client.EmailOrName)
@@ -438,7 +609,8 @@ const pageHTML = `<!doctype html>
 <p class="note" data-i18n="sub.hint">Import this link into your VPN app or scan the QR code.</p>
 <div class="mono" id="sub-url">{{.SubURL}}</div>
 <div class="imports">
-<button class="btn primary" type="button" data-copy="sub-url"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy">Copy</span></button>
+<button class="btn primary" type="button" data-copy="sub-url"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy_sub_link">Copy Subscription Link</span></button>
+{{if and .Serveable .AllConfigsText}}<button class="btn" type="button" data-copy="all-configs-payload"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy_all_configs">Copy All Configs</span></button>{{end}}
 {{if .HasSubQR}}<button class="btn" type="button" data-qr-open="qr-master" data-qr-title="{{.Brand}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg><span data-i18n="qr">QR</span></button>{{end}}
 </div>
 <div class="imports">
@@ -447,22 +619,50 @@ const pageHTML = `<!doctype html>
 </div>
 </div>
 </div>
-{{if .Serveable}}{{if .Cards}}
+{{if .Serveable}}{{if .ConfigGroups}}
 <div class="card">
+<div class="configs-hd">
 <h2 data-i18n="configs.title">All Configs</h2>
+{{if .AllConfigsText}}
+<button class="btn small primary" type="button" data-copy="all-configs-payload"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy_all_configs">Copy All Configs</span></button>
+<pre class="hidden" id="all-configs-payload">{{.AllConfigsText}}</pre>
+{{end}}
+</div>
+<div class="acc-list">
+{{range .ConfigGroups}}
+<section class="acc-item{{if .Expanded}} open{{end}}" data-acc-group="{{.Key}}">
+<div class="acc-hd" role="button" tabindex="0" aria-expanded="{{if .Expanded}}true{{else}}false{{end}}" aria-controls="acc-panel-{{.Key}}" data-acc-toggle="{{.Key}}">
+<div class="acc-title-wrap">
+<span class="acc-ic">{{.Icon}}</span>
+<span class="acc-title" data-i18n="{{.I18nKey}}">{{.Title}}</span>
+<span class="acc-count">{{.Count}}</span>
+</div>
+<div class="acc-actions">
+{{if .CopyText}}
+<button class="btn small acc-copy" type="button" data-copy="group-copy-{{.Key}}" data-stop-toggle="1"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy">Copy</span></button>
+<pre class="hidden" id="group-copy-{{.Key}}">{{.CopyText}}</pre>
+{{end}}
+<span class="acc-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+</div>
+</div>
+<div class="acc-body{{if not .Expanded}} hidden{{end}}" id="acc-panel-{{.Key}}">
 {{range .Cards}}
 <div class="cfg">
 <div class="hd"><div class="title"><span>{{.Label}}</span><span class="tag">{{.KindLabel}}</span>{{if .IsRemote}}<span class="tag">{{.RemoteName}}</span>{{end}}</div>
 <div class="imports">
-{{if .DownloadURL}}<a class="btn small" href="{{.DownloadURL}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg><span data-i18n="download">Download</span></a>{{end}}
-{{if .OpenURL}}<a class="btn small primary" href="{{.OpenURL}}"><span data-i18n="open">Open in Telegram</span></a>{{end}}
+{{if .DownloadURL}}<a class="btn small" href="{{.DownloadURL}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg><span data-i18n="{{.DownloadI18n}}">{{.DownloadLabel}}</span></a>{{end}}
+{{if .OpenURL}}<a class="btn small primary" href="{{.OpenURL}}" rel="noopener noreferrer" target="_blank"><span data-i18n="open">Open in Telegram</span></a>{{end}}
 {{if .Content}}<button class="btn small" type="button" data-copy="cfg-{{.Index}}"><svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg><span data-i18n="copy">Copy</span></button>{{end}}
 {{if .HasQR}}<button class="btn small" type="button" data-qr-open="qr-{{.Index}}" data-qr-title="{{.Label}}"><span data-i18n="qr">QR</span></button>{{end}}
 </div></div>
-<div class="mono" id="cfg-{{.Index}}">{{.Content}}</div>
+<div class="mono{{if .IsMultiline}} pre{{end}}" id="cfg-{{.Index}}">{{.Content}}</div>
 {{if .HasQR}}<div class="hidden" id="qr-{{.Index}}">{{.QR}}</div>{{end}}
 </div>
 {{end}}
+</div>
+</section>
+{{end}}
+</div>
 </div>
 {{end}}{{end}}
 <div class="card" id="download-apps">

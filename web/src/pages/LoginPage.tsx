@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Key, Lock, User } from '@phosphor-icons/react';
+import { Key, Lock, User } from '../components/icons';
 import { BrandLogo } from '../components/BrandLogo';
 import { GithubIcon } from '../components/icons';
 import { api, ApiError } from '../lib/api';

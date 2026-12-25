@@ -205,6 +205,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/settings", protected(s.handleGetSettings))
 	mux.Handle("PUT /api/settings", superOnly(s.handleUpdateSettings))
 	mux.Handle("POST /api/settings/nginx/apply", superOnly(s.handleApplyNginxSettings))
+	mux.Handle("POST /api/settings/nginx/disable", superOnly(s.handleDisableNginxSettings))
 	mux.Handle("PATCH /api/settings/panel-path", superOnly(s.handleUpdatePanelPath))
 	mux.Handle("GET /api/settings/sub-template", superOnly(s.handleGetSubTemplate))
 	mux.Handle("POST /api/settings/sub-template", superOnly(s.handleUploadSubTemplate))

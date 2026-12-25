@@ -3093,7 +3093,9 @@ async def delete_old_before_restore(callback: CallbackQuery):
                 failed_count += 1
                 logger.error(f"❌ Error deleting {f}: {e}")
     
-    text = t('b_old_before_restore_backups_dbcd63ac46', lang, fa_parts=lambda: (f'{deleted_count}', f'{failed_count}', f"{(f'📋 <b>فایل\u200cهای حذف شده:</b>' if deleted_files else '')}"), en_parts=lambda: (f'{deleted_count}', f'{failed_count}', f"{(f'📋 <b>Deleted files:</b>' if deleted_files else '')}"))
+    deleted_header_fa = '📋 <b>فایل\u200cهای حذف شده:</b>' if deleted_files else ''
+    deleted_header_en = '📋 <b>Deleted files:</b>' if deleted_files else ''
+    text = t('b_old_before_restore_backups_dbcd63ac46', lang, fa_parts=lambda: (f'{deleted_count}', f'{failed_count}', deleted_header_fa), en_parts=lambda: (f'{deleted_count}', f'{failed_count}', deleted_header_en))
     for f in deleted_files[:10]:
         text += f"• {f}\n"
     if len(deleted_files) > 10:

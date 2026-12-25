@@ -14,11 +14,12 @@ import {
   ShieldWarning,
   Trash,
   X,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import type { Admin, RoutingRule, WARPMode, WhitelistMode } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { SegmentedControl, Switch } from '../components/ui/Controls';
 
@@ -112,6 +113,7 @@ function defaultRoutingForm(nodeId: string): RoutingFormState {
 }
 
 export function RoutingPage({ currentAdmin }: RoutingPageProps) {
+  const confirm = useConfirm();
   const { t, dir } = useI18n();
   const isRTL = dir === 'rtl';
   const queryClient = useQueryClient();
@@ -428,7 +430,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
           </Button>
           {canMutate && (
             <Button size="sm" onClick={openCreateModal} disabled={allInbounds.length === 0}>
-              <Plus size={14} weight="bold" />
+              <Plus size={14} />
               {t.routing.addRule}
             </Button>
           )}
@@ -436,7 +438,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
       </div>
 
       <div className="mg-sharp flex items-start gap-2.5 border-ok/30 bg-ok/10 px-4 py-3 text-xs text-ok">
-        <Info size={16} weight="duotone" className="mt-0.5 shrink-0" />
+        <Info size={16} className="mt-0.5 shrink-0" />
         <span>{t.routing.isolationBanner}</span>
       </div>
 
@@ -455,7 +457,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
         <Card className="p-8 text-center text-xs text-inkMuted">{t.loading}</Card>
       ) : rules.length === 0 ? (
         <Card className="p-10 text-center">
-          <GitBranch size={32} weight="duotone" className="mx-auto mb-2.5 text-inkMuted/60" />
+          <GitBranch size={32} className="mx-auto mb-2.5 text-inkMuted/60" />
           <p className="text-sm text-inkSecondary">{t.routing.empty}</p>
         </Card>
       ) : (
@@ -475,7 +477,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                   <div className="flex flex-1 flex-wrap items-center gap-3">
                     <div className="mg-sharp min-w-[180px] bg-inset px-3 py-2">
                       <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-inkMuted">
-                        <HardDrives size={12} weight="duotone" />
+                        <HardDrives size={12} />
                         <span>{rule.node_name || `#${rule.node_id}`}</span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -487,7 +489,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                         )}
                         {isKernelWG && (
                           <Badge tone="amber">
-                            <Cpu size={12} weight="duotone" />
+                            <Cpu size={12} />
                             {t.routing.kernelPbrBridge}
                           </Badge>
                         )}
@@ -503,7 +505,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                         {rule.use_warp && rule.warp_outbound_tag ? (
                           <Badge tone="amber">
-                            <Cloud size={12} weight="duotone" />
+                            <Cloud size={12} />
                             {destLabel}
                           </Badge>
                         ) : rule.outbound_tag ? (
@@ -517,7 +519,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                     <div className="flex flex-wrap items-center gap-1.5">
                       {rule.block_private_ips && (
                         <Badge tone="neutral">
-                          <ShieldWarning size={12} weight="duotone" />
+                          <ShieldWarning size={12} />
                           {t.routing.privateBlockedBadge}
                         </Badge>
                       )}
@@ -528,7 +530,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                       )}
                       {rule.ip_whitelist.length > 0 && (
                         <Badge tone="emerald">
-                          <ShieldCheck size={12} weight="duotone" />
+                          <ShieldCheck size={12} />
                           {t.routing.whitelistBadge}: {rule.ip_whitelist.length}
                         </Badge>
                       )}
@@ -545,19 +547,19 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
                           }
                         />
                         <Button variant="secondary" size="sm" onClick={() => openEditModal(rule)}>
-                          <PencilSimple size={14} weight="duotone" />
+                          <PencilSimple size={14} />
                           {t.edit}
                         </Button>
                         <Button
                           variant="danger"
                           size="sm"
-                          onClick={() => {
-                            if (window.confirm(t.routing.deleteConfirm)) {
+                          onClick={async () => {
+                            if (await confirm(t.routing.deleteConfirm)) {
                               deleteMutation.mutate(rule.id);
                             }
                           }}
                         >
-                          <Trash size={14} weight="duotone" />
+                          <Trash size={14} />
                         </Button>
                       </>
                     )}
@@ -642,7 +644,7 @@ export function RoutingPage({ currentAdmin }: RoutingPageProps) {
           <div className="mg-sharp space-y-3 bg-inset p-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                <Cloud size={16} weight="duotone" className="text-warn" />
+                <Cloud size={16} className="text-warn" />
                 {t.routing.warpSection}
               </span>
               <Switch

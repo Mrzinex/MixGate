@@ -16,6 +16,7 @@ import (
 	"mixgate/internal/crypto"
 	"mixgate/internal/database"
 	"mixgate/internal/models"
+	"mixgate/internal/subserver"
 )
 
 const mixGateFederationVersion = "0.5.0"
@@ -902,14 +903,7 @@ func (s *Server) handleFedExportClient(w http.ResponseWriter, r *http.Request) {
 	globalDNS := s.store.GetSettingOrDefault(r.Context(), "global_dns", "1.1.1.1, 8.8.8.8")
 	hosts, _ := s.store.ListEnabledInboundHosts(r.Context(), inb.ID)
 	items, primaryURI, qrPayload := buildClientExportsWithHosts(client, inb, host, globalDNS, hosts)
-	subHost := s.store.GetSettingOrDefault(r.Context(), "sub_domain", "")
-	if subHost == "" {
-		subHost = s.store.GetSettingOrDefault(r.Context(), "panel_domain", s.cfg.PublicIP)
-	}
-	if subHost == "" {
-		subHost = host
-	}
-	subURL := fmt.Sprintf("http://%s:%d/sub/%s", subHost, s.cfg.SubPort, client.SubToken)
+	subURL := subserver.SubLink(r.Context(), s.store, s.cfg, client.SubToken)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"protocol":    inb.Protocol,
 		"configs":     items,

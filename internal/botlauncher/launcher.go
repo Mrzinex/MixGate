@@ -632,15 +632,16 @@ func (m *Manager) Status(ctx context.Context) StatusReport {
 }
 
 func (m *Manager) runSystemctlPrivileged(ctx context.Context, args ...string) ([]byte, error) {
-	if m.isNonRoot() {
-		bin := "systemctl"
-		if resolved, err := m.lookPath("systemctl"); err == nil {
-			bin = resolved
-		}
-		sudoArgs := append([]string{"-n", bin}, args...)
-		return m.runner(ctx, "", "sudo", sudoArgs...)
+	directOut, directErr := m.runner(ctx, "", "systemctl", args...)
+	if directErr == nil || !m.isNonRoot() {
+		return directOut, directErr
 	}
-	return m.runner(ctx, "", "systemctl", args...)
+	bin := "systemctl"
+	if resolved, err := m.lookPath("systemctl"); err == nil {
+		bin = resolved
+	}
+	sudoArgs := append([]string{"-n", bin}, args...)
+	return m.runner(ctx, "", "sudo", sudoArgs...)
 }
 
 var pyMinorVersionPattern = regexp.MustCompile(`^3\.[0-9]+$`)

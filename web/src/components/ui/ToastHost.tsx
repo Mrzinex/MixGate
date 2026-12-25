@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check } from '@phosphor-icons/react';
+import { Check } from '../icons';
 import { subscribeCopyToast } from '../../lib/clipboard';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -31,7 +31,7 @@ export function ToastHost() {
       aria-live="polite"
       className="mg-glass pointer-events-none fixed bottom-4 end-4 z-[100] flex items-center gap-2 rounded-[14px] px-3.5 py-2 text-xs font-medium text-ink"
     >
-      <Check size={14} weight="bold" className="text-accent" />
+      <Check size={14} className="text-accent" />
       <span>{message}</span>
     </div>
   );

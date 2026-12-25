@@ -19,7 +19,7 @@ import {
   Trash,
   Users,
   Warning,
-} from '@phosphor-icons/react';
+} from './icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -35,6 +35,8 @@ import type {
   UnifiedRemoteClient,
 } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from './ui/Primitives';
+import { useConfirm } from './ui/ConfirmModal';
+import { Tooltip } from './ui/Tooltip';
 import { Select, type SelectOption } from './ui/Select';
 import { SegmentedControl, Switch, Tabs } from './ui/Controls';
 import { DateDurationPicker } from './ui/DateDurationPicker';
@@ -44,6 +46,7 @@ interface NodePanelsTabProps {
 }
 
 export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
@@ -431,7 +434,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-ink">{t.nodes.connectedPanels}</h2>
           <Button size="sm" onClick={openCreatePanelModal}>
-            <Plus size={14} weight="bold" />
+            <Plus size={14} />
             {t.nodes.addNodePanel}
           </Button>
         </div>
@@ -451,7 +454,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                           is3xui ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok'
                         }`}
                       >
-                        {is3xui ? <Globe size={18} weight="duotone" /> : <HardDrives size={18} weight="duotone" />}
+                        {is3xui ? <Globe size={18} /> : <HardDrives size={18} />}
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -501,7 +504,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
 
                   {panel.last_error && (
                     <div className="mg-sharp mt-2.5 flex items-start gap-2 border-bad/30 bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad">
-                      <Warning size={14} weight="fill" className="mt-0.5 shrink-0" />
+                      <Warning size={14} className="mt-0.5 shrink-0" />
                       <span dir="ltr" className="break-all font-mono">
                         {panel.last_error}
                       </span>
@@ -530,7 +533,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                       disabled={testPanelMutation.isPending}
                       onClick={() => testPanelMutation.mutate(panel.id)}
                     >
-                      <PlugsConnected size={14} weight="bold" />
+                      <PlugsConnected size={14} />
                       {t.nodes.testConnection}
                     </Button>
                     <Button
@@ -542,22 +545,22 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                         setAddRemoteClientOpen(false);
                       }}
                     >
-                      <Stack size={14} weight="bold" />
+                      <Stack size={14} />
                       {t.nodes.exploreManage}
                     </Button>
                     <Button size="sm" variant="secondary" onClick={() => openEditPanelModal(panel)}>
-                      <PencilSimple size={14} weight="bold" />
+                      <PencilSimple size={14} />
                     </Button>
                     <Button
                       size="sm"
                       variant="danger"
-                      onClick={() => {
-                        if (window.confirm(`${t.nodes.deletePanelConfirm} "${panel.name}"?`)) {
+                      onClick={async () => {
+                        if (await confirm(`${t.nodes.deletePanelConfirm} "${panel.name}"?`)) {
                           deletePanelMutation.mutate(panel.id);
                         }
                       }}
                     >
-                      <Trash size={14} weight="bold" />
+                      <Trash size={14} />
                     </Button>
                   </div>
                 </Card>
@@ -571,7 +574,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
         <div className="space-y-3 border-t border-hairline pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Key size={16} weight="duotone" className="text-accent" />
+              <Key size={16} className="text-accent" />
               <h2 className="text-sm font-semibold text-ink">{t.nodes.incomingFedKeys}</h2>
             </div>
             <Button
@@ -587,7 +590,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                 setFedModalOpen(true);
               }}
             >
-              <Plus size={14} weight="bold" />
+              <Plus size={14} />
               {t.nodes.generateFedKey}
             </Button>
           </div>
@@ -636,13 +639,13 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => {
-                              if (window.confirm(`${t.nodes.revokeFedKeyConfirm} "${fk.name}"?`)) {
+                            onClick={async () => {
+                              if (await confirm(`${t.nodes.revokeFedKeyConfirm} "${fk.name}"?`)) {
                                 deleteFedKeyMutation.mutate(fk.id);
                               }
                             }}
                           >
-                            <Trash size={14} weight="bold" />
+                            <Trash size={14} />
                           </Button>
                         </div>
                       </td>
@@ -669,7 +672,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
               disabled={!pBaseUrl.trim() || testDraftMutation.isPending}
               onClick={() => testDraftMutation.mutate()}
             >
-              <PlugsConnected size={14} weight="bold" />
+              <PlugsConnected size={14} />
               {testDraftMutation.isPending ? t.nodes.testing : t.nodes.testConnection}
             </Button>
             <div className="flex items-center gap-2">
@@ -936,7 +939,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
           <div className="space-y-3">
             <div className="mg-sharp border-warn/30 bg-warn/10 p-3 text-xs text-warn">
               <div className="flex items-center gap-1.5 font-semibold">
-                <ShieldCheck size={16} weight="duotone" />
+                <ShieldCheck size={16} />
                 {t.nodes.fedKeyCreatedNotice}
               </div>
             </div>
@@ -944,9 +947,9 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
               <Input dir="ltr" readOnly value={fkRawToken} className="font-mono text-xs" />
               <Button size="sm" variant="secondary" onClick={() => handleCopy('fedkey', fkRawToken)}>
                 {copiedKey === 'fedkey' ? (
-                  <Check size={14} weight="bold" className="text-ok" />
+                  <Check size={14} className="text-ok" />
                 ) : (
-                  <Copy size={14} weight="bold" />
+                  <Copy size={14} />
                 )}
               </Button>
             </div>
@@ -1040,12 +1043,12 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                   {
                     id: 'inbounds',
                     label: `${t.nodes.remoteInbounds} (${remoteInbounds.length})`,
-                    icon: <Stack size={14} weight="duotone" />,
+                    icon: <Stack size={14} />,
                   },
                   {
                     id: 'clients',
                     label: `${t.nodes.remoteClients} (${remoteClients.length})`,
-                    icon: <Users size={14} weight="duotone" />,
+                    icon: <Users size={14} />,
                   },
                 ]}
               />
@@ -1058,7 +1061,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                     remoteClientsQuery.refetch();
                   }}
                 >
-                  <ArrowsClockwise size={14} weight="bold" />
+                  <ArrowsClockwise size={14} />
                 </Button>
                 {explorerPanel.permission_level !== 'read_only' && (
                   <Button
@@ -1075,7 +1078,7 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                       setAddRemoteClientOpen((v) => !v);
                     }}
                   >
-                    <Plus size={14} weight="bold" />
+                    <Plus size={14} />
                     {t.nodes.addRemoteClient}
                   </Button>
                 )}
@@ -1241,14 +1244,16 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                             </td>
                             <td className="px-3 py-2">
                               <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  title={t.nodes.shareLinks}
-                                  onClick={() => handleExportRemoteClient(c)}
-                                >
-                                  <QrCode size={14} weight="bold" />
-                                </Button>
+                                <Tooltip content={t.nodes.shareLinks}>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    aria-label={t.nodes.shareLinks}
+                                    onClick={() => handleExportRemoteClient(c)}
+                                  >
+                                    <QrCode size={14} />
+                                  </Button>
+                                </Tooltip>
                                 {explorerPanel.permission_level !== 'read_only' && (
                                   <>
                                     <Button
@@ -1256,26 +1261,28 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                                       variant="secondary"
                                       onClick={() => toggleRemoteClientMutation.mutate(c)}
                                     >
-                                      <Power size={14} weight="bold" />
+                                      <Power size={14} />
                                     </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
-                                      title={t.nodes.resetTraffic}
-                                      onClick={() => resetRemoteTrafficMutation.mutate(c)}
-                                    >
-                                      <ArrowCounterClockwise size={14} weight="bold" />
-                                    </Button>
+                                    <Tooltip content={t.nodes.resetTraffic}>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        aria-label={t.nodes.resetTraffic}
+                                        onClick={() => resetRemoteTrafficMutation.mutate(c)}
+                                      >
+                                        <ArrowCounterClockwise size={14} />
+                                      </Button>
+                                    </Tooltip>
                                     <Button
                                       size="sm"
                                       variant="danger"
-                                      onClick={() => {
-                                        if (window.confirm(`Delete remote client "${c.email}"?`)) {
+                                      onClick={async () => {
+                                        if (await confirm(`${t.confirmDelete} (${c.email})`)) {
                                           deleteRemoteClientMutation.mutate(c);
                                         }
                                       }}
                                     >
-                                      <Trash size={14} weight="bold" />
+                                      <Trash size={14} />
                                     </Button>
                                   </>
                                 )}
@@ -1328,9 +1335,9 @@ export function NodePanelsTab({ openCreateSignal = 0 }: NodePanelsTabProps) {
                       onClick={() => handleCopy(`uri-${idx}`, uri)}
                     >
                       {copiedKey === `uri-${idx}` ? (
-                        <Check size={14} weight="bold" className="text-ok" />
+                        <Check size={14} className="text-ok" />
                       ) : (
-                        <Copy size={14} weight="bold" />
+                        <Copy size={14} />
                       )}
                       {copiedKey === `uri-${idx}` ? t.copied : t.copy}
                     </Button>

@@ -3381,7 +3381,9 @@ async def change_package_inbound(callback: CallbackQuery):
     
     current_inbound = order.get('inbound_id')
     
-    text = t('b_change_inbound_for_order_b_2d0e93d68b', lang, fa_parts=lambda: (f'{oid}', f"{(current_inbound if current_inbound else '❌ تنظیم نشده (استفاده از پیش\u200cفرض)')}"), en_parts=lambda: (f'{oid}', f"{(current_inbound if current_inbound else '❌ Not set (using default)')}"))
+    current_inbound_fa = str(current_inbound) if current_inbound else '❌ تنظیم نشده (استفاده از پیش\u200cفرض)'
+    current_inbound_en = str(current_inbound) if current_inbound else '❌ Not set (using default)'
+    text = t('b_change_inbound_for_order_b_2d0e93d68b', lang, fa_parts=lambda: (f'{oid}', current_inbound_fa), en_parts=lambda: (f'{oid}', current_inbound_en))
     
     buttons = []
     buttons.append([InlineKeyboardButton(

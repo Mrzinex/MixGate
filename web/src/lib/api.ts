@@ -221,6 +221,27 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  disableNginxSettings: () =>
+    request<{
+      status: string;
+      strict_domain_lock: boolean;
+      ssl_mode: string;
+      nginx_active: boolean;
+      effective_sub_host: string;
+      effective_sub_url: string;
+      result: {
+        disabled: boolean;
+        removed_config: boolean;
+        nginx_installed: boolean;
+        nginx_reloaded: boolean;
+        config_path: string;
+        message: string;
+      };
+    }>('/api/settings/nginx/disable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
   updatePanelPath: (panel_path: string) =>
     request<{ panel_path: string }>('/api/settings/panel-path', {
       method: 'PATCH',

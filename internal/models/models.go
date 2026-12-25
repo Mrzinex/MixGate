@@ -612,6 +612,7 @@ type PanelSettings struct {
 	PanelDomain              string `json:"panel_domain"`
 	SubDomain                string `json:"sub_domain"`
 	StrictDomainLock         bool   `json:"strict_domain_lock"`
+	NginxActive              bool   `json:"nginx_active"`
 	PanelPath                string `json:"panel_path,omitempty"`
 	EffectiveSubHost         string `json:"effective_sub_host"`
 	EffectiveSubURL          string `json:"effective_sub_url"`

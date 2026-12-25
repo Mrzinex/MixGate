@@ -13,12 +13,13 @@ import {
   ShieldCheck,
   Sparkle,
   Trash,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { cn } from '../lib/utils';
 import type { Admin, Outbound, OutboundProtocol } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { MultiSelect } from '../components/ui/MultiSelect';
 import { SegmentedControl, Switch } from '../components/ui/Controls';
@@ -329,6 +330,7 @@ function buildSettingsPayload(form: OutboundFormState): Record<string, unknown> 
 }
 
 export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
@@ -550,7 +552,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
           </Button>
           {canMutate && (
             <Button size="sm" onClick={openCreateModal} disabled={nodes.length === 0}>
-              <Plus size={14} weight="bold" />
+              <Plus size={14} />
               {t.outbounds.addOutbound}
             </Button>
           )}
@@ -594,7 +596,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
         <Card className="p-8 text-center text-xs text-inkMuted">{t.loading}</Card>
       ) : outbounds.length === 0 ? (
         <Card className="p-10 text-center">
-          <Globe size={32} weight="duotone" className="mx-auto mb-2.5 text-inkMuted/60" />
+          <Globe size={32} className="mx-auto mb-2.5 text-inkMuted/60" />
           <p className="text-sm text-inkSecondary">{t.outbounds.empty}</p>
         </Card>
       ) : (
@@ -615,16 +617,16 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
                         </span>
                         <Badge tone={protocolBadgeTone(ob.protocol)}>
                           {ob.protocol === 'warp' ? (
-                            <Cloud size={12} weight="duotone" />
+                            <Cloud size={12} />
                           ) : (
-                            <ShieldCheck size={12} weight="duotone" />
+                            <ShieldCheck size={12} />
                           )}
                           {ob.protocol.toUpperCase()}
                         </Badge>
                         {!ob.enabled && <Badge tone="rose">{t.disabled}</Badge>}
                       </div>
                       <div className="mt-1 flex items-center gap-1.5 text-xs text-inkMuted">
-                        <HardDrives size={13} weight="duotone" className="shrink-0" />
+                        <HardDrives size={13} className="shrink-0" />
                         <span className="truncate">{ob.node_name || `#${ob.node_id}`}</span>
                       </div>
                     </div>
@@ -656,12 +658,12 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
                       <div className="mt-0.5 flex items-center gap-1.5">
                         {testMsg ? (
                           <Badge tone={testMsg.ok ? 'emerald' : 'rose'}>
-                            <Pulse size={12} weight="bold" />
+                            <Pulse size={12} />
                             <span dir="ltr">{testMsg.text}</span>
                           </Badge>
                         ) : ob.last_ping_ms !== null && ob.last_ping_ms !== undefined ? (
                           <Badge tone="emerald">
-                            <Pulse size={12} weight="bold" />
+                            <Pulse size={12} />
                             <span dir="ltr">{ob.last_ping_ms} ms</span>
                           </Badge>
                         ) : (
@@ -679,25 +681,25 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
                     disabled={isTesting}
                     onClick={() => handleTestOutbound(ob)}
                   >
-                    <Lightning size={14} weight="duotone" className={cn(isTesting && 'animate-pulse')} />
+                    <Lightning size={14} className={cn(isTesting && 'animate-pulse')} />
                     {isTesting ? t.outbounds.testing : t.outbounds.testBtn}
                   </Button>
                   {canMutate && (
                     <>
                       <Button variant="secondary" size="sm" onClick={() => openEditModal(ob)}>
-                        <PencilSimple size={14} weight="duotone" />
+                        <PencilSimple size={14} />
                         {t.edit}
                       </Button>
                       <Button
                         variant="danger"
                         size="sm"
-                        onClick={() => {
-                          if (window.confirm(t.outbounds.deleteConfirm)) {
+                        onClick={async () => {
+                          if (await confirm(t.outbounds.deleteConfirm)) {
                             deleteMutation.mutate(ob.id);
                           }
                         }}
                       >
-                        <Trash size={14} weight="duotone" />
+                        <Trash size={14} />
                       </Button>
                     </>
                   )}
@@ -731,7 +733,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
         <div className="space-y-4">
           <div className="mg-sharp bg-inset p-3">
             <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink">
-              <DownloadSimple size={14} weight="bold" className="text-accent" />
+              <DownloadSimple size={14} className="text-accent" />
               <span>{t.outbounds.quickImportTitle}</span>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -816,7 +818,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
             <div className="mg-sharp space-y-3 border-warn/30 bg-warn/5 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                  <Cloud size={16} weight="duotone" className="text-warn" />
+                  <Cloud size={16} className="text-warn" />
                   <span>Cloudflare WARP WireGuard</span>
                 </div>
                 <Button
@@ -824,7 +826,7 @@ export function OutboundsPage({ currentAdmin }: OutboundsPageProps) {
                   disabled={warpRegisterMutation.isPending}
                   onClick={() => warpRegisterMutation.mutate()}
                 >
-                  <Sparkle size={14} weight="duotone" />
+                  <Sparkle size={14} />
                   {warpRegisterMutation.isPending
                     ? t.outbounds.generatingWarp
                     : t.outbounds.autoGenerateWarp}

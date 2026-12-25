@@ -394,7 +394,18 @@ async def admin_ai_test(callback: CallbackQuery):
     # ============================================
     # جمع‌بندی نهایی
     # ============================================
-    text = t('b_ai_test_results_b_time_b_g_a2f55011c6', lang, fa_parts=lambda: (f"{now_tehran().strftime('%Y-%m-%d %H:%M:%S')}", f'{gemini_test_result}', f"{(f'📝 {gemini_test_detail}' if gemini_test_detail else '')}", f'{real_test_result}', f"{(f'💡 <b>راه\u200cحل پیشنهادی:</b> کلید API Gemini را بررسی کنید.' if '❌' in gemini_test_result else '⚠️ <b>هشدار:</b> پاسخ کامل نیست — GEMINI_MAX_TOKENS را افزایش دهید.' if '⚠️' in gemini_test_result else '✅ سرویس Gemini به درستی کار می\u200cکند.')}"), en_parts=lambda: (f"{now_tehran().strftime('%Y-%m-%d %H:%M:%S')}", f'{gemini_test_result}', f"{(f'📝 {gemini_test_detail}' if gemini_test_detail else '')}", f'{real_test_result}', f"{(f'💡 <b>Solution:</b> Check your Gemini API key.' if '❌' in gemini_test_result else '⚠️ <b>Warning:</b> Response is incomplete — increase GEMINI_MAX_TOKENS.' if '⚠️' in gemini_test_result else '✅ All services are working properly.')}"))
+    gemini_detail_part = f'📝 {gemini_test_detail}' if gemini_test_detail else ''
+    if '❌' in gemini_test_result:
+        gemini_summary_fa = '💡 <b>راه\u200cحل پیشنهادی:</b> کلید API Gemini را بررسی کنید.'
+        gemini_summary_en = '💡 <b>Solution:</b> Check your Gemini API key.'
+    elif '⚠️' in gemini_test_result:
+        gemini_summary_fa = '⚠️ <b>هشدار:</b> پاسخ کامل نیست — GEMINI_MAX_TOKENS را افزایش دهید.'
+        gemini_summary_en = '⚠️ <b>Warning:</b> Response is incomplete — increase GEMINI_MAX_TOKENS.'
+    else:
+        gemini_summary_fa = '✅ سرویس Gemini به درستی کار می\u200cکند.'
+        gemini_summary_en = '✅ All services are working properly.'
+    now_str = now_tehran().strftime('%Y-%m-%d %H:%M:%S')
+    text = t('b_ai_test_results_b_time_b_g_a2f55011c6', lang, fa_parts=lambda: (now_str, f'{gemini_test_result}', gemini_detail_part, f'{real_test_result}', gemini_summary_fa), en_parts=lambda: (now_str, f'{gemini_test_result}', gemini_detail_part, f'{real_test_result}', gemini_summary_en))
     
     buttons = [
         [InlineKeyboardButton(

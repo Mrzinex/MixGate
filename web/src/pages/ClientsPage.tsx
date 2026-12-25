@@ -30,13 +30,15 @@ import {
   Trash,
   Warning,
   X,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { bytesToGB, cn, formatBytes, gbToBytes } from '../lib/utils';
 import type { Admin, ClientExportResponse, ClientGroup, ClientItem, Inbound } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
+import { Tooltip } from '../components/ui/Tooltip';
 import { Select } from '../components/ui/Select';
 import { Checkbox, Switch } from '../components/ui/Controls';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
@@ -127,7 +129,7 @@ function InboundMultiPicker({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       {checked ? (
-                        <CheckSquare size={14} weight="fill" className="shrink-0 text-accent" />
+                        <CheckSquare size={14} className="shrink-0 text-accent" />
                       ) : (
                         <Square size={14} className="shrink-0 text-inkMuted" />
                       )}
@@ -154,6 +156,7 @@ function InboundMultiPicker({
 }
 
 export function ClientsPage({ currentAdmin }: ClientsPageProps) {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -513,28 +516,32 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="mg-sharp hidden rounded-[4px] bg-inset p-0.5 md:inline-flex">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              title={t.tableView}
-              className={cn(
-                'rounded-[3px] px-2 py-1 text-xs transition-colors',
-                viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
-              )}
-            >
-              <Table size={15} weight="duotone" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              title={t.cardView}
-              className={cn(
-                'rounded-[3px] px-2 py-1 text-xs transition-colors',
-                viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
-              )}
-            >
-              <SquaresFour size={15} weight="duotone" />
-            </button>
+            <Tooltip content={t.tableView}>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-label={t.tableView}
+                className={cn(
+                  'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                  viewMode === 'table' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
+                )}
+              >
+                <Table size={15} />
+              </button>
+            </Tooltip>
+            <Tooltip content={t.cardView}>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                aria-label={t.cardView}
+                className={cn(
+                  'rounded-[3px] px-2 py-1 text-xs transition-colors',
+                  viewMode === 'cards' ? 'bg-elevated text-ink ring-1 ring-[var(--border-sharp)]' : 'text-inkMuted hover:text-ink',
+                )}
+              >
+                <SquaresFour size={15} />
+              </button>
+            </Tooltip>
           </div>
           {(canCreate || canEdit) && (
             <Button
@@ -550,13 +557,13 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                 setGroupModalOpen(true);
               }}
             >
-              <FolderPlus size={15} weight="duotone" />
+              <FolderPlus size={15} />
               {t.clients.manageGroups}
             </Button>
           )}
           {canCreate && (
             <Button size="sm" onClick={openCreate}>
-              <Plus size={14} weight="bold" />
+              <Plus size={14} />
               {t.clients.addClient}
             </Button>
           )}
@@ -574,7 +581,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
               : 'bg-surface text-inkSecondary hover:border-hairlineHover hover:text-ink',
           )}
         >
-          <Tag size={12} weight="duotone" />
+          <Tag size={12} />
           <span>{t.clients.allGroups}</span>
         </button>
         {groups.map((g) => (
@@ -644,17 +651,18 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
           </div>
           <div className="flex items-center justify-end md:col-span-1">
             {(canEdit || canDelete) && clients.length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                variant={allVisibleSelected ? 'primary' : 'secondary'}
-                onClick={toggleSelectAllVisible}
-                title={t.clients.selectAll}
-                className="w-full"
-              >
-                {allVisibleSelected ? <CheckSquare size={14} weight="fill" /> : <Square size={14} />}
-                {t.all}
-              </Button>
+              <Tooltip content={t.clients.selectAll} className="w-full">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={allVisibleSelected ? 'primary' : 'secondary'}
+                  onClick={toggleSelectAllVisible}
+                  className="w-full"
+                >
+                  {allVisibleSelected ? <CheckSquare size={14} /> : <Square size={14} />}
+                  {t.all}
+                </Button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -670,7 +678,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
         >
           <span>{bulkFeedback.text}</span>
           <button type="button" onClick={() => setBulkFeedback(null)} className="p-0.5 hover:opacity-75">
-            <X size={14} weight="bold" />
+            <X size={14} />
           </button>
         </div>
       )}
@@ -696,7 +704,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     setBulkModal('attach_inbounds');
                   }}
                 >
-                  <Stack size={14} weight="duotone" className="text-ok" />
+                  <Stack size={14} className="text-ok" />
                   {t.clients.bulkAttachInbounds}
                 </Button>
                 <Button
@@ -710,15 +718,15 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   {t.clients.bulkDetachInbounds}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setBulkModal('adjust_expiry')}>
-                  <CalendarPlus size={14} weight="duotone" className="text-accent" />
+                  <CalendarPlus size={14} className="text-accent" />
                   {t.clients.bulkAdjustDays}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setBulkModal('adjust_traffic')}>
-                  <HardDrive size={14} weight="duotone" className="text-warn" />
+                  <HardDrive size={14} className="text-warn" />
                   {t.clients.bulkAdjustTraffic}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setBulkModal('set_group')}>
-                  <Tag size={14} weight="duotone" />
+                  <Tag size={14} />
                   {t.clients.bulkMoveGroup}
                 </Button>
                 <Button
@@ -752,13 +760,13 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                 size="sm"
                 variant="danger"
                 disabled={bulkMutation.isPending}
-                onClick={() => {
-                  if (window.confirm(`${t.confirmDelete} (${selectedIds.length})`)) {
+                onClick={async () => {
+                  if (await confirm(`${t.confirmDelete} (${selectedIds.length})`)) {
                     bulkMutation.mutate({ action: 'delete', client_ids: selectedIds });
                   }
                 }}
               >
-                <Trash size={14} weight="bold" />
+                <Trash size={14} />
                 {t.clients.bulkDelete}
               </Button>
             )}
@@ -916,82 +924,96 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     </td>
                     <td className="px-3">
                       <div className="flex items-center justify-end gap-0.5">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0"
-                          title={t.clients.clientInfo}
-                          onClick={() => setInfoClientId(cl.id)}
-                        >
-                          <Info size={14} weight="bold" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0"
-                          title={t.clients.exportConfig}
-                          onClick={() => openExport(cl)}
-                        >
-                          <QrCode size={14} weight="bold" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0"
-                          title={t.clients.copySubLink}
-                          onClick={() => handleCopy(`row-sub-${cl.id}`, buildClientSubUrl(cl.sub_token))}
-                        >
-                          {copiedKey === `row-sub-${cl.id}` ? (
-                            <Check size={14} weight="bold" className="text-accent" />
-                          ) : (
-                            <Link size={14} weight="bold" />
-                          )}
-                        </Button>
-                        {canEdit && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0"
-                              title={t.clients.toggleEnable}
-                              onClick={() => toggleMutation.mutate(cl.id)}
-                            >
-                              <Power size={14} weight="bold" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0"
-                              title={t.clients.resetTraffic}
-                              onClick={() => resetMutation.mutate(cl.id)}
-                            >
-                              <ArrowCounterClockwise size={14} weight="bold" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 w-7 p-0"
-                              title={t.edit}
-                              onClick={() => openEdit(cl)}
-                            >
-                              <PencilSimple size={14} weight="bold" />
-                            </Button>
-                          </>
-                        )}
-                        {canDelete && (
+                        <Tooltip content={t.clients.clientInfo}>
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 w-7 p-0 hover:bg-bad/10 hover:text-bad"
-                            title={t.delete}
-                            onClick={() => {
-                              if (window.confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
-                                deleteMutation.mutate(cl.id);
-                              }
-                            }}
+                            className="h-7 w-7 p-0"
+                            aria-label={t.clients.clientInfo}
+                            onClick={() => setInfoClientId(cl.id)}
                           >
-                            <Trash size={14} weight="bold" />
+                            <Info size={14} />
                           </Button>
+                        </Tooltip>
+                        <Tooltip content={t.clients.exportConfig}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            aria-label={t.clients.exportConfig}
+                            onClick={() => openExport(cl)}
+                          >
+                            <QrCode size={14} />
+                          </Button>
+                        </Tooltip>
+                        <Tooltip content={t.clients.copySubLink}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            aria-label={t.clients.copySubLink}
+                            onClick={() => handleCopy(`row-sub-${cl.id}`, buildClientSubUrl(cl.sub_token))}
+                          >
+                            {copiedKey === `row-sub-${cl.id}` ? (
+                              <Check size={14} className="text-accent" />
+                            ) : (
+                              <Link size={14} />
+                            )}
+                          </Button>
+                        </Tooltip>
+                        {canEdit && (
+                          <>
+                            <Tooltip content={t.clients.toggleEnable}>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0"
+                                aria-label={t.clients.toggleEnable}
+                                onClick={() => toggleMutation.mutate(cl.id)}
+                              >
+                                <Power size={14} />
+                              </Button>
+                            </Tooltip>
+                            <Tooltip content={t.clients.resetTraffic}>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0"
+                                aria-label={t.clients.resetTraffic}
+                                onClick={() => resetMutation.mutate(cl.id)}
+                              >
+                                <ArrowCounterClockwise size={14} />
+                              </Button>
+                            </Tooltip>
+                            <Tooltip content={t.edit}>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0"
+                                aria-label={t.edit}
+                                onClick={() => openEdit(cl)}
+                              >
+                                <PencilSimple size={14} />
+                              </Button>
+                            </Tooltip>
+                          </>
+                        )}
+                        {canDelete && (
+                          <Tooltip content={t.delete}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 hover:bg-bad/10 hover:text-bad"
+                              aria-label={t.delete}
+                              onClick={async () => {
+                                if (await confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
+                                  deleteMutation.mutate(cl.id);
+                                }
+                              }}
+                            >
+                              <Trash size={14} />
+                            </Button>
+                          </Tooltip>
                         )}
                       </div>
                     </td>
@@ -1057,15 +1079,17 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 w-7 p-0 text-accent hover:bg-accent/10"
-                      title={t.clients.clientInfo}
-                      onClick={() => setInfoClientId(cl.id)}
-                    >
-                      <Info size={14} weight="bold" />
-                    </Button>
+                    <Tooltip content={t.clients.clientInfo}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 w-7 p-0 text-accent hover:bg-accent/10"
+                        aria-label={t.clients.clientInfo}
+                        onClick={() => setInfoClientId(cl.id)}
+                      >
+                        <Info size={14} />
+                      </Button>
+                    </Tooltip>
                     <Badge tone={cl.enabled ? 'emerald' : 'rose'}>
                       {cl.enabled ? t.active : t.disabled}
                     </Badge>
@@ -1089,7 +1113,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   ))}
                   {attached.length > 4 && <Badge tone="neutral">+{attached.length - 4}</Badge>}
                   <Badge tone="neutral">
-                    <DeviceMobile size={12} weight="bold" />{' '}
+                    <DeviceMobile size={12} />{' '}
                     <span>
                       {t.clients.connectedShort}{' '}
                       <span dir="ltr" className="font-mono">
@@ -1099,19 +1123,19 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   </Badge>
                   {isWaitingHold && (
                     <Badge tone="amber">
-                      <Clock size={12} weight="bold" /> {t.clients.onHold} ({Math.round(cl.on_hold_duration_sec / 86400)}d)
+                      <Clock size={12} /> {t.clients.onHold} ({Math.round(cl.on_hold_duration_sec / 86400)}d)
                     </Badge>
                   )}
                   {cl.flapping_count > 0 && (
                     <Badge tone="rose">
-                      <Warning size={12} weight="fill" /> {t.clients.flappingWarning} ({cl.flapping_count})
+                      <Warning size={12} /> {t.clients.flappingWarning} ({cl.flapping_count})
                     </Badge>
                   )}
                 </div>
 
                 {cl.note && (
                   <div className="mg-sharp flex items-center gap-1.5 truncate bg-subtle/60 px-2 py-1 text-[11px] text-inkSecondary">
-                    <Note size={12} weight="duotone" className="shrink-0 text-inkMuted" />
+                    <Note size={12} className="shrink-0 text-inkMuted" />
                     <span className="truncate">{cl.note}</span>
                   </div>
                 )}
@@ -1154,7 +1178,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     className="w-full justify-center whitespace-nowrap px-2"
                     onClick={() => openExport(cl)}
                   >
-                    <QrCode size={14} weight="bold" className="shrink-0" />
+                    <QrCode size={14} className="shrink-0" />
                     <span className="truncate">{t.clients.exportConfig}</span>
                   </Button>
                   <Button
@@ -1167,9 +1191,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     onClick={() => handleCopy(`row-sub-${cl.id}`, buildClientSubUrl(cl.sub_token))}
                   >
                     {copiedKey === `row-sub-${cl.id}` ? (
-                      <Check size={14} weight="bold" className="shrink-0 text-ok" />
+                      <Check size={14} className="shrink-0 text-ok" />
                     ) : (
-                      <Link size={14} weight="bold" className="shrink-0 text-accent" />
+                      <Link size={14} className="shrink-0 text-accent" />
                     )}
                     <span className="truncate">
                       {copiedKey === `row-sub-${cl.id}` ? t.copied : t.clients.copySubLink}
@@ -1181,7 +1205,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     rel="noopener noreferrer"
                     className="mg-sharp inline-flex w-full items-center justify-center gap-1 whitespace-nowrap rounded-[4px] bg-subtle px-2 py-1.5 text-xs font-medium text-ink transition-colors hover:border-hairlineHover"
                   >
-                    <ArrowSquareOut size={14} weight="bold" className="shrink-0 text-accent" />
+                    <ArrowSquareOut size={14} className="shrink-0 text-accent" />
                     <span className="truncate">{t.clients.openSubPage}</span>
                   </a>
                 </div>
@@ -1194,49 +1218,57 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                     <div className="flex items-center gap-1">
                       {canEdit && (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title={t.clients.toggleEnable}
-                            onClick={() => toggleMutation.mutate(cl.id)}
-                          >
-                            <Power size={14} weight="bold" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title={t.clients.resetTraffic}
-                            onClick={() => resetMutation.mutate(cl.id)}
-                          >
-                            <ArrowCounterClockwise size={14} weight="bold" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title={t.edit}
-                            onClick={() => openEdit(cl)}
-                          >
-                            <PencilSimple size={14} weight="bold" />
-                          </Button>
+                          <Tooltip content={t.clients.toggleEnable}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              aria-label={t.clients.toggleEnable}
+                              onClick={() => toggleMutation.mutate(cl.id)}
+                            >
+                              <Power size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t.clients.resetTraffic}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              aria-label={t.clients.resetTraffic}
+                              onClick={() => resetMutation.mutate(cl.id)}
+                            >
+                              <ArrowCounterClockwise size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t.edit}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0"
+                              aria-label={t.edit}
+                              onClick={() => openEdit(cl)}
+                            >
+                              <PencilSimple size={14} />
+                            </Button>
+                          </Tooltip>
                         </>
                       )}
                       {canDelete && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0 text-bad hover:bg-bad/10 hover:text-bad"
-                          title={t.delete}
-                          onClick={() => {
-                            if (window.confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
-                              deleteMutation.mutate(cl.id);
-                            }
-                          }}
-                        >
-                          <Trash size={14} weight="bold" />
-                        </Button>
+                        <Tooltip content={t.delete}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-bad hover:bg-bad/10 hover:text-bad"
+                            aria-label={t.delete}
+                            onClick={async () => {
+                              if (await confirm(`${t.confirmDelete} (${cl.email_or_name})`)) {
+                                deleteMutation.mutate(cl.id);
+                              }
+                            }}
+                          >
+                            <Trash size={14} />
+                          </Button>
+                        </Tooltip>
                       )}
                     </div>
                   </div>
@@ -1428,19 +1460,19 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         setGrpError('');
                       }}
                     >
-                      <PencilSimple size={14} weight="bold" />
+                      <PencilSimple size={14} />
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       className="text-bad"
-                      onClick={() => {
-                        if (window.confirm(`${t.confirmDelete} (${g.name})`)) {
+                      onClick={async () => {
+                        if (await confirm(`${t.confirmDelete} (${g.name})`)) {
                           deleteGroupMutation.mutate(g.id);
                         }
                       }}
                     >
-                      <Trash size={14} weight="bold" />
+                      <Trash size={14} />
                     </Button>
                   </div>
                 </div>
@@ -1761,7 +1793,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
 
                   {warnings.length > 0 && (
                     <div className="mg-sharp flex items-start gap-2 border-warn/35 bg-warn/10 px-3 py-2 text-xs text-warn">
-                      <Warning size={15} weight="fill" className="mt-0.5 shrink-0" />
+                      <Warning size={15} className="mt-0.5 shrink-0" />
                       <div className="space-y-0.5">
                         {warnings.map((w, idx) => (
                           <div key={idx}>{w}</div>
@@ -1789,7 +1821,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                         variant={copiedKey === 'cfg' ? 'primary' : 'secondary'}
                         onClick={() => handleCopy('cfg', activeConfig.content)}
                       >
-                        {copiedKey === 'cfg' ? <Check size={14} weight="bold" /> : <Copy size={14} weight="bold" />}
+                        {copiedKey === 'cfg' ? <Check size={14} /> : <Copy size={14} />}
                         {copiedKey === 'cfg' ? t.copied : t.copy}
                       </Button>
                       {canDownloadFile && (
@@ -1798,7 +1830,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                           variant="primary"
                           onClick={() => handleDownload(activeConfig.filename, activeConfig.content)}
                         >
-                          <DownloadSimple size={14} weight="bold" />
+                          <DownloadSimple size={14} />
                           {downloadLabel}
                         </Button>
                       )}
@@ -1823,9 +1855,9 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   onClick={() => handleCopy('sub', exportData.sub_url)}
                 >
                   {copiedKey === 'sub' ? (
-                    <Check size={14} weight="bold" className="text-accent" />
+                    <Check size={14} className="text-accent" />
                   ) : (
-                    <Copy size={14} weight="bold" />
+                    <Copy size={14} />
                   )}
                   {copiedKey === 'sub' ? t.copied : t.clients.copySubLink}
                 </Button>
@@ -1835,7 +1867,7 @@ export function ClientsPage({ currentAdmin }: ClientsPageProps) {
                   rel="noopener noreferrer"
                   className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-transparent bg-accent px-3 text-xs font-medium text-accentFg transition-colors hover:bg-accentHover"
                 >
-                  <ArrowSquareOut size={14} weight="bold" />
+                  <ArrowSquareOut size={14} />
                   {t.clients.openSubPage}
                 </a>
               </div>

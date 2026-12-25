@@ -1,4 +1,4 @@
-import { Stack } from '@phosphor-icons/react';
+import { Stack } from '../components/icons';
 import { useI18n } from '../i18n/I18nContext';
 import { Badge, Card } from '../components/ui/Primitives';
 
@@ -24,7 +24,7 @@ export function PlaceholderPage({ title, phase, description, highlights }: Place
       <Card className="p-5">
         <div className="flex items-start gap-3.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] bg-accent/15 text-accent">
-            <Stack size={20} weight="duotone" />
+            <Stack size={20} />
           </div>
           <div className="space-y-3">
             <h2 className="text-sm font-semibold text-ink">{t.placeholder.capabilities}</h2>

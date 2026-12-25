@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CaretDown, Check, MagnifyingGlass } from '@phosphor-icons/react';
+import { CaretDown, Check, MagnifyingGlass } from '../icons';
 import { cn } from '../../lib/utils';
 
 export interface SelectOption {
@@ -174,7 +174,6 @@ export function Select({
         </span>
         <CaretDown
           size={14}
-          weight="bold"
           className={cn('shrink-0 text-inkMuted transition-transform', open && 'rotate-180')}
         />
       </button>
@@ -227,7 +226,7 @@ export function Select({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {opt.rightSlot}
-                    {isSelected && <Check size={14} weight="bold" className="shrink-0 text-accent" />}
+                    {isSelected && <Check size={14} className="shrink-0 text-accent" />}
                   </span>
                 </button>
               );
@@ -374,7 +373,7 @@ export function Combobox({
           }}
           className="absolute end-1.5 top-2 rounded p-0.5 text-inkMuted hover:text-ink"
         >
-          <CaretDown size={14} weight="bold" className={cn('transition-transform', open && 'rotate-180')} />
+          <CaretDown size={14} className={cn('transition-transform', open && 'rotate-180')} />
         </button>
       </div>
 
@@ -395,7 +394,7 @@ export function Combobox({
           >
             {!allowCustom && (
               <div className="mb-1 flex items-center gap-1.5 border-b border-hairline px-2 py-1 text-[11px] text-inkMuted">
-                <MagnifyingGlass size={12} weight="bold" />
+                <MagnifyingGlass size={12} />
                 <span>{filtered.length}</span>
               </div>
             )}
@@ -425,7 +424,7 @@ export function Combobox({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {opt.rightSlot}
-                    {isSelected && <Check size={14} weight="bold" className="shrink-0 text-accent" />}
+                    {isSelected && <Check size={14} className="shrink-0 text-accent" />}
                   </span>
                 </button>
               );

@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BIN_PATH="/usr/local/bin/node_mix-bin"
+if [[ -x "/usr/local/bin/node_mix-agent" ]]; then
+  BIN_PATH="/usr/local/bin/node_mix-agent"
+else
+  BIN_PATH="/usr/local/bin/node_mix-bin"
+fi
 CLI_PATH="/usr/local/bin/node_mix"
-DATA_DIR="${NODE_MIX_DATA_DIR:-/var/lib/mixgate/node_mix}"
+if [[ -n "${NODE_MIX_DATA_DIR:-}" ]]; then
+  DATA_DIR="${NODE_MIX_DATA_DIR}"
+elif [[ -f "/etc/mixgate/node_mix/agent.json" ]]; then
+  DATA_DIR="/etc/mixgate/node_mix"
+else
+  DATA_DIR="/var/lib/mixgate/node_mix"
+fi
 ENGINE_DIR="/usr/local/lib/mixgate"
 ENGINE_BIN="${ENGINE_DIR}/mg-engine"
 SERVICE_NAME="node_mix.service"
@@ -231,7 +241,13 @@ show_menu() {
   else
     svc_state="${RED}STOPPED${RESET}"
   fi
-  ver_str="$("${BIN_PATH}" version 2>/dev/null || echo unknown)"
+  if [[ -x "/usr/local/bin/node_mix-agent" ]]; then
+    ver_str="$(/usr/local/bin/node_mix-agent version 2>/dev/null || echo unknown)"
+  elif [[ -x "${BIN_PATH}" ]]; then
+    ver_str="$("${BIN_PATH}" version 2>/dev/null || echo unknown)"
+  else
+    ver_str="unknown"
+  fi
 
   printf "\n${BOLD}${CYAN}==========================================${RESET}\n"
   printf "${BOLD} MixGate Node Server CLI (node_mix)${RESET}\n"

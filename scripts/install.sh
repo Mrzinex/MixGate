@@ -295,7 +295,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${NODE_BIN_PATH} -data-dir ${NODE_CRED_DIR}
+ExecStart=${NODE_BIN_PATH} run --data-dir ${NODE_CRED_DIR}
 Restart=always
 RestartSec=3
 LimitNOFILE=1048576
@@ -321,6 +321,43 @@ ensure_mixgate_user() {
   if ! id -u mixgate >/dev/null 2>&1; then
     useradd --system --gid mixgate --no-create-home --shell /usr/sbin/nologin mixgate
   fi
+  local grp
+  for grp in systemd-journal adm; do
+    if getent group "${grp}" >/dev/null 2>&1; then
+      usermod -aG "${grp}" mixgate >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+configure_mixgate_polkit() {
+  local rules_dir="/etc/polkit-1/rules.d"
+  local rules_file="${rules_dir}/50-mixgate-bot.rules"
+  if [[ ! -d "${rules_dir}" ]]; then
+    return 0
+  fi
+  cat > "${rules_file}" <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "mixgate") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var unit = action.lookup("unit");
+    if (action.id === "org.freedesktop.systemd1.manage-units" && unit === "mixgate-bot.service") {
+        var verb = action.lookup("verb");
+        if (verb === "start" || verb === "stop" || verb === "restart") {
+            return polkit.Result.YES;
+        }
+    }
+    if (action.id === "org.freedesktop.systemd1.manage-unit-files" && unit === "mixgate-bot.service") {
+        var verb = action.lookup("verb");
+        if (verb === "enable" || verb === "disable" || !verb) {
+            return polkit.Result.YES;
+        }
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+EOF
+  chown root:root "${rules_file}"
+  chmod 0644 "${rules_file}"
 }
 
 configure_mixgate_sudoers() {
@@ -417,6 +454,7 @@ write_systemd_unit() {
   fi
 
   configure_mixgate_sudoers
+  configure_mixgate_polkit
   install_bot_prerequisites
   write_bot_systemd_unit
 
@@ -454,7 +492,6 @@ Type=simple
 User=mixgate
 Group=mixgate
 AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 PrivateTmp=true
 ProtectHome=true
 EnvironmentFile=${ENV_FILE}

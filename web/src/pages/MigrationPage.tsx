@@ -12,7 +12,7 @@ import {
   Square,
   UploadSimple,
   Warning,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { cn, formatBytes } from '../lib/utils';
@@ -24,6 +24,7 @@ import type {
   MigrationSourcePanel,
 } from '../types';
 import { Badge, Button, Card, Input } from '../components/ui/Primitives';
+import { FileDropButton } from '../components/ui/FileDropButton';
 import { Tabs } from '../components/ui/Controls';
 import { Select } from '../components/ui/Select';
 import { Switch } from '../components/ui/Controls';
@@ -195,9 +196,9 @@ export function MigrationPage() {
             )}
           >
             {step > s.num ? (
-              <CheckCircle size={16} weight="duotone" className="text-ok" />
+              <CheckCircle size={16} className="text-ok" />
             ) : (
-              <ArrowsLeftRight size={14} weight="duotone" />
+              <ArrowsLeftRight size={14} />
             )}
             <span>{s.label}</span>
           </div>
@@ -206,7 +207,7 @@ export function MigrationPage() {
 
       {errorMsg && (
         <div className="mg-sharp flex items-start gap-2 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs text-bad">
-          <Warning size={16} weight="duotone" className="mt-0.5 shrink-0" />
+          <Warning size={16} className="mt-0.5 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -237,7 +238,7 @@ export function MigrationPage() {
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
-                      <Database size={16} weight="duotone" className="text-accent" />
+                      <Database size={16} className="text-accent" />
                       <Badge tone={sourcePanel === sc.id ? 'emerald' : 'neutral'}>{sc.badge}</Badge>
                     </div>
                     <span className="text-xs font-semibold">{sc.label}</span>
@@ -255,29 +256,22 @@ export function MigrationPage() {
                   value={sourceMode}
                   onChange={setSourceMode}
                   tabs={[
-                    { id: 'file', label: t.migration.modeFile, icon: <UploadSimple size={14} weight="bold" /> },
-                    { id: 'api', label: t.migration.modeLiveApi, icon: <Globe size={14} weight="duotone" /> },
+                    { id: 'file', label: t.migration.modeFile, icon: <UploadSimple size={14} /> },
+                    { id: 'api', label: t.migration.modeLiveApi, icon: <Globe size={14} /> },
                   ]}
                 />
               </div>
             )}
 
             {sourceMode === 'file' || !supportsLiveApi ? (
-              <div className="mg-sharp border-dashed bg-inset p-5 text-center space-y-2">
-                <UploadSimple size={24} weight="duotone" className="mx-auto text-accent" />
-                <div className="text-xs font-medium text-ink">{t.migration.uploadFile}</div>
-                <input
-                  type="file"
-                  accept=".db,.sqlite,.sqlite3,.json,.csv"
-                  onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                  className="mx-auto block text-xs text-inkSecondary file:me-3 file:rounded-[4px] file:border file:border-[var(--border-sharp)] file:bg-subtle file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink hover:file:border-hairlineHover"
-                />
-                {uploadFile && (
-                  <div dir="ltr" className="font-mono text-[11px] text-ok">
-                    {uploadFile.name} ({formatBytes(uploadFile.size)})
-                  </div>
-                )}
-              </div>
+              <FileDropButton
+                variant="dropzone"
+                accept=".db,.sqlite,.sqlite3,.json,.csv"
+                label={t.migration.uploadFile}
+                selectedName={uploadFile ? `${uploadFile.name} (${formatBytes(uploadFile.size)})` : undefined}
+                icon={<UploadSimple size={22} className="text-accent" />}
+                onFileSelect={(file) => setUploadFile(file)}
+              />
             ) : (
               <div className="mg-sharp space-y-4 bg-inset p-4">
                 {sourcePanel === '3xui' && connected3xuiPanels.length > 0 && (
@@ -379,7 +373,7 @@ export function MigrationPage() {
 
             <div className="flex justify-end">
               <Button type="submit" disabled={busy}>
-                {busy ? <CircleNotch size={15} className="animate-spin" /> : <ArrowRight size={15} weight="bold" mirrored={isRTL} />}
+                {busy ? <CircleNotch size={15} className="animate-spin" /> : <ArrowRight size={15} mirrored={isRTL} />}
                 {busy ? t.migration.scanning : t.migration.previewBtn}
               </Button>
             </div>
@@ -420,7 +414,7 @@ export function MigrationPage() {
             <Card className="border-warn/35 bg-warn/10 p-3.5 text-xs text-warn space-y-1">
               {preview.warnings.map((w, i) => (
                 <div key={i} className="flex items-start gap-2">
-                  <Warning size={14} weight="duotone" className="mt-0.5 shrink-0" />
+                  <Warning size={14} className="mt-0.5 shrink-0" />
                   <span>{w}</span>
                 </div>
               ))}
@@ -480,11 +474,11 @@ export function MigrationPage() {
                       >
                         <span className="flex items-center gap-2 truncate">
                           {checked ? (
-                            <CheckSquare size={14} weight="fill" className="text-accent" />
+                            <CheckSquare size={14} className="text-accent" />
                           ) : (
                             <Square size={14} className="text-inkMuted" />
                           )}
-                          <HardDrives size={14} weight="duotone" className="text-accent" />
+                          <HardDrives size={14} className="text-accent" />
                           <span className="truncate font-medium">{n.name}</span>
                         </span>
                         <Badge tone={n.status === 'online' ? 'emerald' : 'rose'}>
@@ -517,7 +511,7 @@ export function MigrationPage() {
                       >
                         <span className="flex items-center gap-2 truncate">
                           {checked ? (
-                            <CheckSquare size={14} weight="fill" className="text-accent" />
+                            <CheckSquare size={14} className="text-accent" />
                           ) : (
                             <Square size={14} className="text-inkMuted" />
                           )}
@@ -611,7 +605,7 @@ export function MigrationPage() {
                 {t.migration.backBtn}
               </Button>
               <Button type="button" disabled={busy} onClick={handleExecute}>
-                {busy ? <CircleNotch size={15} className="animate-spin" /> : <CheckCircle size={16} weight="duotone" />}
+                {busy ? <CircleNotch size={15} className="animate-spin" /> : <CheckCircle size={16} />}
                 {busy ? t.migration.executing : t.migration.executeBtn}
               </Button>
             </div>
@@ -622,7 +616,7 @@ export function MigrationPage() {
       {step === 3 && report && (
         <Card className="p-5 space-y-4">
           <div className="flex items-center gap-2.5 text-ok">
-            <CheckCircle size={20} weight="duotone" />
+            <CheckCircle size={20} />
             <h2 className="text-base font-semibold">{t.migration.reportTitle}</h2>
           </div>
 

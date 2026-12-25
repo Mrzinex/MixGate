@@ -106,14 +106,14 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		subPort = s.cfg.SubPort
 	}
 
-	useTLS := subserver.TLSEnabled(ctx, s.store, s.cfg)
 	effectiveHost := subserver.ResolveSubHost(subDomain, panelDomain, s.cfg.PublicIP)
-	effectiveURL := subserver.ResolveSubURL(subDomain, panelDomain, s.cfg.PublicIP, subPort, useTLS)
+	effectiveURL := subserver.BaseURL(ctx, s.store, s.cfg)
 
 	settings := models.PanelSettings{
 		PanelDomain:              panelDomain,
 		SubDomain:                subDomain,
 		StrictDomainLock:         strictDomainLock,
+		NginxActive:              nginxmgr.IsNginxHTTPProxyActive(),
 		PanelPath:                panelPath,
 		EffectiveSubHost:         effectiveHost,
 		EffectiveSubURL:          effectiveURL,
@@ -505,10 +505,10 @@ func (s *Server) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 type applyNginxRequest struct {
-	PanelDomain      string `json:"panel_domain"`
-	SubDomain        string `json:"sub_domain"`
-	StrictDomainLock *bool  `json:"strict_domain_lock"`
-	DryRun           bool   `json:"dry_run"`
+	PanelDomain      string  `json:"panel_domain"`
+	SubDomain        *string `json:"sub_domain"`
+	StrictDomainLock *bool   `json:"strict_domain_lock"`
+	DryRun           bool    `json:"dry_run"`
 }
 
 func (s *Server) handleApplyNginxSettings(w http.ResponseWriter, r *http.Request) {
@@ -522,8 +522,10 @@ func (s *Server) handleApplyNginxSettings(w http.ResponseWriter, r *http.Request
 	if panelDomain == "" {
 		panelDomain = strings.TrimSpace(s.store.GetSettingOrDefault(ctx, "panel_domain", s.cfg.PanelDomain))
 	}
-	subDomain := strings.TrimSpace(req.SubDomain)
-	if subDomain == "" {
+	var subDomain string
+	if req.SubDomain != nil {
+		subDomain = strings.TrimSpace(*req.SubDomain)
+	} else {
 		subDomain = strings.TrimSpace(s.store.GetSettingOrDefault(ctx, "sub_domain", s.cfg.SubDomain))
 	}
 	strictLock := true
@@ -569,6 +571,43 @@ func (s *Server) handleApplyNginxSettings(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"installed_nginx": res.InstalledNginx,
 		"result":          res,
+	})
+}
+
+func (s *Server) handleDisableNginxSettings(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	if err := s.store.SetSetting(ctx, "strict_domain_lock", "false", false); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to disable strict_domain_lock")
+		return
+	}
+	if err := s.store.SetSetting(ctx, "ssl_mode", "none", false); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to reset ssl_mode")
+		return
+	}
+
+	res, err := nginxmgr.DisableNginxConfig(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error":  err.Error(),
+			"result": res,
+		})
+		return
+	}
+
+	panelDomain := s.store.GetSettingOrDefault(ctx, "panel_domain", s.cfg.PanelDomain)
+	subDomain := s.store.GetSettingOrDefault(ctx, "sub_domain", s.cfg.SubDomain)
+	effectiveHost := subserver.ResolveSubHost(subDomain, panelDomain, s.cfg.PublicIP)
+	effectiveURL := subserver.BaseURL(ctx, s.store, s.cfg)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":             "disabled",
+		"strict_domain_lock": false,
+		"ssl_mode":           "none",
+		"nginx_active":       nginxmgr.IsNginxHTTPProxyActive(),
+		"effective_sub_host": effectiveHost,
+		"effective_sub_url":  effectiveURL,
+		"result":             res,
 	})
 }
 

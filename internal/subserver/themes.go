@@ -68,6 +68,28 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Vazirmatn","Seg
 .linkbox{flex:1;min-width:220px}
 .linkbox p{margin:0 0 10px;font-size:.84rem;color:var(--muted)}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.76rem;background:var(--card-2);border:1px solid var(--border);border-radius:var(--r-btn);padding:10px 12px;word-break:break-all;max-height:112px;overflow:auto;direction:ltr;text-align:left}
+.mono.pre{white-space:pre-wrap;word-break:break-word;max-height:220px}
+.configs-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.configs-hd h2{margin:0}
+.acc-list{display:flex;flex-direction:column;gap:10px}
+.acc-item{border:1px solid var(--border);border-radius:var(--r-btn);background:var(--card-2);overflow:hidden;transition:border-color .16s ease}
+.acc-item.open{border-color:var(--border-strong)}
+.acc-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;cursor:pointer;user-select:none;transition:background-color .16s ease}
+.acc-hd:hover{background:var(--card)}
+.acc-hd:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.acc-title-wrap{display:flex;align-items:center;gap:8px;min-width:0}
+.acc-ic{width:26px;height:26px;border-radius:7px;background:var(--accent-soft);color:var(--accent);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.acc-ic svg{width:14px;height:14px}
+.acc-title{font-weight:600;font-size:.88rem;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acc-count{font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--card);border:1px solid var(--border);color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.acc-actions{display:flex;align-items:center;gap:6px;flex:none}
+.acc-copy{min-height:28px;padding:4px 9px;font-size:.74rem}
+.acc-chev{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;color:var(--muted);transition:transform .2s cubic-bezier(.22,1,.36,1),color .16s ease}
+.acc-chev svg{width:15px;height:15px}
+.acc-item.open .acc-chev{transform:rotate(180deg);color:var(--fg)}
+.acc-body{padding:10px 12px 12px;border-top:1px solid var(--border);background:var(--card)}
+.acc-body:not(.hidden){animation:fadeIn .2s ease both}
+.acc-body .cfg{background:var(--card-2)}
 .imports{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .import-chip{display:inline-flex;align-items:center;padding:6px 11px;border-radius:var(--r-btn);border:1px solid var(--border);background:var(--card-2);color:var(--fg);font-size:.78rem;font-weight:500;text-decoration:none;transition:background-color .16s ease,border-color .16s ease,transform .16s ease}
 .import-chip:hover{border-color:var(--accent);color:var(--accent)}
@@ -139,8 +161,12 @@ body{--bg:#F2F2F7;--fg:#000000;--muted:#6C6C70;--card:#FFFFFF;--card-2:#FFFFFF;-
 .kpi .l{font-size:.92rem;text-transform:none;letter-spacing:0;font-weight:400;color:var(--fg)}
 .kpi .v{margin-top:0;font-size:.95rem;font-weight:400;color:var(--muted)}
 .kpi .s{width:100%;text-align:end;margin-top:0}
+.acc-item{border:.5px solid var(--border);background:var(--card)}
+.acc-hd:hover{background:rgba(120,120,128,.08)}
+.acc-body{border-top:.5px solid var(--border);background:var(--card)}
 .cfg{border:0;background:none;padding:12px 0 0;margin:12px 0 0;border-radius:0;border-top:.5px solid var(--border)}
 .cfg:first-of-type{border-top:0;padding-top:0;margin-top:0}
+.acc-body .cfg{background:none}
 .app{background:none;border:0;border-radius:0;border-top:.5px solid var(--border);padding:12px 2px}
 .apps{gap:0}
 .apps .app:first-child{border-top:0}
@@ -173,7 +199,7 @@ body{--bg:#0F1115;--fg:#E6E8EC;--muted:#8B93A1;--card:#161920;--card-2:#1B1F27;-
 body{--bg:#0A0A0A;--fg:#EDEDED;--muted:#8A8A8A;--card:#0F0F0F;--card-2:#0F0F0F;--border:#262626;--border-strong:#404040;--accent:#EDEDED;--accent-fg:#0A0A0A;--accent-soft:#1A1A1A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--ring-track:#262626;--seg-active:#1F1F1F;--seg-active-fg:#FFFFFF;--r-card:4px;--r-btn:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:14px}
 .card h2{text-transform:none;letter-spacing:0;font-size:.78rem}
 .card h2::before{content:"> ";color:var(--muted)}
-.card,.btn,.badge,.tag,.countdown-pill,.mono,.import-chip,.app,.tab,.tabs,.cfg,.notice,.qr,.qr-dialog,.toast,.logo{border-radius:4px}
+.card,.btn,.badge,.tag,.countdown-pill,.mono,.import-chip,.app,.tab,.tabs,.cfg,.notice,.qr,.qr-dialog,.toast,.logo,.acc-item,.acc-ic,.acc-count{border-radius:4px}
 .badge,.tag,.countdown-pill{border-radius:3px}
 .kpis{display:block}
 .kpi{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;background:none;border:0;border-bottom:1px dashed var(--border);border-radius:0;padding:7px 0}
@@ -225,7 +251,8 @@ const pageJS = `
 var FA={
 "status.active":"فعال","status.on_hold":"در انتظار (از اولین اتصال شروع می‌شود)","status.expired":"منقضی شده","status.depleted":"ترافیک تمام شده","status.disabled":"غیرفعال",
 "kpi.total":"ترافیک کل","kpi.used":"مصرف شده","kpi.remaining":"باقی‌مانده","kpi.days":"زمان باقی‌مانده","kpi.devices":"محدودیت دستگاه",
-"sub.title":"لینک اشتراک","sub.hint":"این لینک را در برنامه‌ی VPN خود وارد کنید یا کد QR را اسکن کنید.","copy":"کپی","copied":"کپی شد","download":"دانلود","qr":"کد QR","open":"باز کردن","close":"بستن",
+"sub.title":"لینک اشتراک","sub.hint":"این لینک را در برنامه‌ی VPN خود وارد کنید یا کد QR را اسکن کنید.","copy":"کپی","copied":"کپی شد","copy_sub_link":"کپی لینک اشتراک","copy_all_configs":"کپی همه کانفیگ‌ها","download":"دانلود","download_conf":"دانلود .conf","qr":"کد QR","open":"باز کردن در تلگرام","close":"بستن",
+"cat.v2ray":"V2Ray / Xray","cat.wireguard":"وایرگارد (WireGuard)","cat.mtproto":"پروکسی تلگرام (MTProto)","cat.classic":"پروتکل‌های کلاسیک / سایر",
 "configs.title":"همه‌ی کانفیگ‌ها","apps.title":"دانلود برنامه‌ها","import.title":"ورود سریع با یک کلیک","support":"پشتیبانی","unlimited":"نامحدود","inactive":"این اشتراک فعال نیست و کانفیگ‌ها نمایش داده نمی‌شوند.","onhold.note":"زمان اشتراک با اولین اتصال شروع می‌شود.","days":"روز","lang":"English","used_label":"مصرف شده","expires_in":"باقی‌مانده:","expired_now":"منقضی شده","sub_qr":"کد QR اشتراک"
 };
 var savedLang=null;
@@ -285,8 +312,31 @@ return;
 }
 if(fallbackCopy(text)){done();}
 }
-document.querySelectorAll("[data-copy]").forEach(function(btn){btn.addEventListener("click",function(){
+document.querySelectorAll("[data-copy]").forEach(function(btn){btn.addEventListener("click",function(ev){
+if(btn.hasAttribute("data-stop-toggle")){ev.stopPropagation();}
 var src=document.getElementById(btn.getAttribute("data-copy"));copyText(src?src.textContent:"",btn);});});
+document.querySelectorAll("[data-acc-toggle]").forEach(function(hd){
+function toggle(){
+var key=hd.getAttribute("data-acc-toggle");
+var sec=hd.closest("[data-acc-group]");
+var panel=document.getElementById("acc-panel-"+key);
+if(!sec||!panel){return;}
+var isOpen=sec.classList.toggle("open");
+hd.setAttribute("aria-expanded",isOpen?"true":"false");
+panel.classList.toggle("hidden",!isOpen);
+}
+hd.addEventListener("click",function(ev){
+if(ev.target&&ev.target.closest&&ev.target.closest("[data-stop-toggle]")){return;}
+toggle();
+});
+hd.addEventListener("keydown",function(ev){
+if(ev.key==="Enter"||ev.key===" "){
+if(ev.target&&ev.target.closest&&ev.target.closest("[data-stop-toggle]")){return;}
+ev.preventDefault();
+toggle();
+}
+});
+});
 var modal=document.getElementById("mg-qr-modal");
 var modalTitle=document.getElementById("mg-qr-title");
 var modalBody=document.getElementById("mg-qr-body");

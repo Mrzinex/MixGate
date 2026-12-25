@@ -14,7 +14,7 @@ import {
   Trash,
   Warning,
   WarningCircle,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import type { BotLauncherStatus } from '../types';
@@ -273,7 +273,7 @@ export function BotPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="mg-sharp flex h-10 w-10 items-center justify-center bg-subtle text-ink">
-            <Robot size={22} weight="duotone" />
+            <Robot size={22} />
           </div>
           <div>
             <h1 className="text-base font-semibold text-ink">
@@ -293,7 +293,7 @@ export function BotPage() {
       {status && !status.systemd_available && (
         <div className="mg-sharp border-warn/35 bg-warn/10 p-3.5 text-xs text-inkSecondary">
           <div className="flex items-start gap-2.5">
-            <Warning size={16} weight="duotone" className="mt-0.5 shrink-0 text-warn" />
+            <Warning size={16} className="mt-0.5 shrink-0 text-warn" />
             <div>
               <div className="font-medium text-ink">
                 {t.bot.systemdUnavailable}
@@ -308,7 +308,7 @@ export function BotPage() {
 
       {error && (
         <div className="mg-sharp flex items-start gap-2 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs text-bad">
-          <WarningCircle size={15} weight="duotone" className="mt-0.5 shrink-0" />
+          <WarningCircle size={15} className="mt-0.5 shrink-0" />
           <span className="min-w-0 flex-1 break-words">{error}</span>
         </div>
       )}
@@ -449,7 +449,7 @@ export function BotPage() {
                   {isFailedOrIncomplete ? (
                     <ArrowsClockwise size={14} />
                   ) : (
-                    <Play size={14} weight="fill" />
+                    <Play size={14} />
                   )}
                   {isInstalling
                     ? t.bot.installingBtn
@@ -478,7 +478,7 @@ export function BotPage() {
                   dir="ltr"
                   className="mg-sharp flex w-full items-start gap-2.5 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs leading-relaxed text-bad"
                 >
-                  <WarningCircle size={16} weight="duotone" className="mt-0.5 shrink-0" />
+                  <WarningCircle size={16} className="mt-0.5 shrink-0" />
                   <div className="min-w-0 flex-1 break-words whitespace-pre-wrap font-mono">
                     {status.job_error}
                   </div>
@@ -563,7 +563,7 @@ export function BotPage() {
                     onClick={() => void handleServiceAction('stop')}
                     disabled={Boolean(busyAction) || isInstalling}
                   >
-                    <Stop size={14} weight="fill" />
+                    <Stop size={14} />
                     {t.stop}
                   </Button>
                 ) : isFailedOrIncomplete ? (
@@ -583,7 +583,7 @@ export function BotPage() {
                     onClick={() => void handleServiceAction('start')}
                     disabled={Boolean(busyAction) || isInstalling || unitMissing}
                   >
-                    <Play size={14} weight="fill" />
+                    <Play size={14} />
                     {t.start}
                   </Button>
                 )}
@@ -604,7 +604,7 @@ export function BotPage() {
                   onClick={() => void handleServiceAction('update')}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <ArrowCircleUp size={15} weight="duotone" />
+                  <ArrowCircleUp size={15} />
                   {t.bot.updateBundledBtn}
                 </Button>
 
@@ -614,7 +614,7 @@ export function BotPage() {
                   onClick={() => void handleSaveConfig(true)}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <Key size={14} weight="duotone" />
+                  <Key size={14} />
                   {t.bot.rotateKeyBtn}
                 </Button>
 
@@ -624,7 +624,7 @@ export function BotPage() {
                   onClick={() => setUninstallOpen(true)}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <Trash size={14} weight="duotone" />
+                  <Trash size={14} />
                   {t.bot.uninstallBtn}
                 </Button>
               </div>
@@ -647,7 +647,7 @@ export function BotPage() {
                     dir="ltr"
                     className="mg-sharp flex w-full items-start gap-2.5 border-bad/35 bg-bad/10 px-3.5 py-2.5 text-xs leading-relaxed text-bad"
                   >
-                    <WarningCircle size={16} weight="duotone" className="mt-0.5 shrink-0" />
+                    <WarningCircle size={16} className="mt-0.5 shrink-0" />
                     <div className="min-w-0 flex-1 break-words whitespace-pre-wrap font-mono">
                       {status.job_error}
                     </div>
@@ -677,7 +677,7 @@ export function BotPage() {
                     : 'border-transparent text-inkMuted hover:text-ink',
                 )}
               >
-                <GearSix size={15} weight="duotone" />
+                <GearSix size={15} />
                 {t.bot.tabConfig}
               </button>
               <button
@@ -690,7 +690,7 @@ export function BotPage() {
                     : 'border-transparent text-inkMuted hover:text-ink',
                 )}
               >
-                <TerminalWindow size={15} weight="duotone" />
+                <TerminalWindow size={15} />
                 {t.bot.tabLogs}
               </button>
             </div>
@@ -787,7 +787,7 @@ export function BotPage() {
                   onClick={() => void handleSaveConfig(false)}
                   disabled={Boolean(busyAction) || isInstalling}
                 >
-                  <FloppyDisk size={14} weight="duotone" />
+                  <FloppyDisk size={14} />
                   {t.bot.saveRestartBtn}
                 </Button>
               </div>
@@ -818,7 +818,7 @@ export function BotPage() {
                     {t.refresh}
                   </Button>
                   <Button variant="secondary" size="sm" onClick={() => void handleCopyLogs()} disabled={logLines.length === 0}>
-                    {copiedLogs ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
+                    {copiedLogs ? <Check size={14} /> : <Copy size={14} />}
                     {copiedLogs ? t.copied : t.copy}
                   </Button>
                 </div>
@@ -849,7 +849,7 @@ export function BotPage() {
               onClick={() => void handleServiceAction('uninstall')}
               disabled={busyAction === 'uninstall'}
             >
-              <Trash size={14} weight="duotone" />
+              <Trash size={14} />
               {t.bot.confirmUninstall}
             </Button>
           </div>
@@ -870,7 +870,7 @@ export function BotPage() {
                   : 'bg-subtle',
               )}
             >
-              {keepData && <Check size={11} weight="bold" />}
+              {keepData && <Check size={11} />}
             </span>
             <span className="text-ink">{t.bot.keepDataLabel}</span>
           </button>

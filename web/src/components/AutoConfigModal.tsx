@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Sparkle,
   type Icon,
-} from '@phosphor-icons/react';
+} from './icons';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import type {
@@ -214,7 +214,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
       <div>
         {step === 'review' && (
           <Button variant="secondary" size="sm" onClick={() => setStep('select')}>
-            <ArrowLeft size={14} weight="bold" mirrored={isRTL} />
+            <ArrowLeft size={14} mirrored={isRTL} />
             {t.autoconfig.backBtn}
           </Button>
         )}
@@ -232,9 +232,9 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
             disabled={!foreignNodeId || analyzeMutation.isPending}
           >
             {analyzeMutation.isPending ? (
-              <CircleNotch size={14} weight="bold" className="animate-spin" />
+              <CircleNotch size={14} className="animate-spin" />
             ) : (
-              <Sparkle size={14} weight="fill" />
+              <Sparkle size={14} />
             )}
             {analyzeMutation.isPending ? t.autoconfig.analyzing : t.autoconfig.analyzeBtn}
           </Button>
@@ -242,9 +242,9 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
         {step === 'review' && (
           <Button size="sm" onClick={handleApply} disabled={applyMutation.isPending}>
             {applyMutation.isPending ? (
-              <CircleNotch size={14} weight="bold" className="animate-spin" />
+              <CircleNotch size={14} className="animate-spin" />
             ) : (
-              <MagicWand size={14} weight="duotone" />
+              <MagicWand size={14} />
             )}
             {applyMutation.isPending ? t.autoconfig.applying : t.autoconfig.applyBtn}
           </Button>
@@ -335,7 +335,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
                             : 'bg-inset text-inkMuted'
                         }`}
                       >
-                        <IconCmp size={17} weight={active ? 'fill' : 'duotone'} />
+                        <IconCmp size={17} />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-ink">{item.title}</div>
@@ -480,7 +480,7 @@ export function AutoConfigModal({ open, onClose }: AutoConfigModalProps) {
         {step === 'done' && applied && (
           <div className="space-y-4">
             <div className="mg-sharp flex items-center gap-3 border-ok/30 bg-ok/10 p-3.5 text-xs text-ok">
-              <CheckCircle size={18} weight="fill" className="shrink-0" />
+              <CheckCircle size={18} className="shrink-0" />
               <span className="font-medium">{t.autoconfig.appliedSummary}</span>
             </div>
 

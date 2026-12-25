@@ -143,6 +143,50 @@ ensure_mixgate_user() {
   if ! id -u mixgate >/dev/null 2>&1; then
     useradd --system --gid mixgate --no-create-home --shell /usr/sbin/nologin mixgate
   fi
+  local grp
+  for grp in systemd-journal adm; do
+    if getent group "${grp}" >/dev/null 2>&1; then
+      usermod -aG "${grp}" mixgate >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+configure_mixgate_polkit() {
+  local rules_dir="/etc/polkit-1/rules.d"
+  local rules_file="${rules_dir}/50-mixgate-bot.rules"
+  if [[ ! -d "${rules_dir}" ]]; then
+    return 0
+  fi
+  cat > "${rules_file}" <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "mixgate") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var unit = action.lookup("unit");
+    if (action.id === "org.freedesktop.systemd1.manage-units" && unit === "mixgate-bot.service") {
+        var verb = action.lookup("verb");
+        if (verb === "start" || verb === "stop" || verb === "restart") {
+            return polkit.Result.YES;
+        }
+    }
+    if (action.id === "org.freedesktop.systemd1.manage-unit-files" && unit === "mixgate-bot.service") {
+        var verb = action.lookup("verb");
+        if (verb === "enable" || verb === "disable" || !verb) {
+            return polkit.Result.YES;
+        }
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+EOF
+  chown root:root "${rules_file}"
+  chmod 0644 "${rules_file}"
+}
+
+patch_mixgate_service_capabilities() {
+  local svc_path="/etc/systemd/system/${SERVICE_NAME}"
+  if [[ -f "${svc_path}" ]] && grep -q '^CapabilityBoundingSet=CAP_NET_BIND_SERVICE' "${svc_path}" 2>/dev/null; then
+    sed -i '/^CapabilityBoundingSet=CAP_NET_BIND_SERVICE$/d' "${svc_path}" || true
+  fi
 }
 
 configure_mixgate_sudoers() {
@@ -229,6 +273,8 @@ prepare_bot_environment() {
   install_bot_prerequisites
   write_bot_systemd_unit
   configure_mixgate_sudoers
+  configure_mixgate_polkit
+  patch_mixgate_service_capabilities
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
   fi

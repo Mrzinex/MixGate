@@ -159,8 +159,9 @@ func BaseURL(ctx context.Context, store *database.Store, cfg *config.Config) str
 		}
 	}
 	useTLS := TLSEnabled(ctx, store, cfg)
+	hasDomain := strings.TrimSpace(subDomain) != "" || strings.TrimSpace(panelDomain) != ""
 	effectiveHost := ResolveSubHost(subDomain, panelDomain, publicIP)
-	if nginxmgr.HasActiveHTTPSForDomain(effectiveHost) {
+	if nginxmgr.HasActiveHTTPSForDomain(effectiveHost) || (useTLS && hasDomain && nginxmgr.IsNginxHTTPProxyActive()) {
 		return ResolveSubURL(subDomain, panelDomain, publicIP, 443, true)
 	}
 	return ResolveSubURL(subDomain, panelDomain, publicIP, subPort, useTLS)

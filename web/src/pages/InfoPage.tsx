@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -32,8 +32,8 @@ import {
   Users,
   WarningCircle,
   WifiHigh,
-} from '@phosphor-icons/react';
-import type { Icon } from '@phosphor-icons/react';
+} from '../components/icons';
+import type { Icon } from '../components/icons';
 import type { ComponentType } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError } from '../lib/api';
@@ -42,11 +42,44 @@ import { useTheme } from '../theme/ThemeContext';
 import { cn, formatBytes } from '../lib/utils';
 import type { Admin, NodeServer, ReleaseEntry, TelemetryWindow, TunnelItem } from '../types';
 import { Badge, Button, Input, Modal } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
+import { FileDropButton } from '../components/ui/FileDropButton';
+import { Tooltip as UiTooltip } from '../components/ui/Tooltip';
 import { Select } from '../components/ui/Select';
 import { CloneIcon, ConfigCodeIcon, MetricsChartIcon, SwapLayersIcon } from '../components/icons';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 type MetricKey = 'network' | 'sockets' | 'online' | 'resources';
+type SeriesKey = 'rxKB' | 'txKB' | 'tcp' | 'udp' | 'online' | 'cpu' | 'ram' | 'swap' | 'disk';
+
+interface ChartPoint {
+  ts: number;
+  rxKB: number;
+  txKB: number;
+  tcp: number;
+  udp: number;
+  online: number;
+  cpu: number;
+  ram: number;
+  swap: number;
+  disk: number;
+}
+
+interface SeriesDef {
+  key: SeriesKey;
+  name: string;
+  color: string;
+  dashed?: boolean;
+  opacity?: number;
+}
+
+const WINDOW_DURATION_MS: Record<TelemetryWindow, number> = {
+  '2m': 2 * 60 * 1000,
+  '10m': 10 * 60 * 1000,
+  '30m': 30 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+};
 
 function formatLocalTime(iso: string): string {
   if (!iso) return '';
@@ -60,6 +93,83 @@ function formatLocalTime(iso: string): string {
     second: '2-digit',
     hour12: false,
   });
+}
+
+function formatAxisTime(tsMs: number, windowRange: TelemetryWindow): string {
+  const d = new Date(tsMs);
+  if (Number.isNaN(d.getTime())) return '';
+  if (windowRange === '2m' || windowRange === '10m') {
+    return d.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  }
+  return d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function formatTooltipTime(tsMs: number): string {
+  const d = new Date(tsMs);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
+}
+
+function formatBytesPair(used: number, total: number): string {
+  const u = formatBytes(used);
+  const t = formatBytes(total);
+  const uParts = u.split(' ');
+  const tParts = t.split(' ');
+  if (uParts.length === 2 && tParts.length === 2 && uParts[1] === tParts[1]) {
+    return `${uParts[0]} / ${tParts[0]} ${tParts[1]}`;
+  }
+  return `${u} / ${t}`;
+}
+
+function computeNiceScale(maxVal: number, integerOnly: boolean): { domain: [number, number]; ticks: number[] } {
+  if (!Number.isFinite(maxVal) || maxVal <= 0) {
+    return { domain: [0, 4], ticks: [0, 1, 2, 3, 4] };
+  }
+  const targetTop = Math.max(maxVal * 1.18, integerOnly ? 1 : 0.4);
+  const roughStep = targetTop / 4;
+  const exp = Math.floor(Math.log10(roughStep));
+  const pow10 = Math.pow(10, exp);
+  const frac = roughStep / pow10;
+  let niceFrac = 10;
+  if (frac <= 1) niceFrac = 1;
+  else if (frac <= 2) niceFrac = 2;
+  else if (frac <= 2.5) niceFrac = integerOnly && pow10 < 10 ? 5 : 2.5;
+  else if (frac <= 5) niceFrac = 5;
+
+  let step = niceFrac * pow10;
+  if (integerOnly) {
+    step = Math.max(1, Math.ceil(step));
+  }
+  let top = Math.ceil(targetTop / step) * step;
+  if (top < maxVal * 1.15) {
+    top += step;
+  }
+  top = Number(top.toFixed(2));
+  const count = Math.max(1, Math.round(top / step));
+  const ticks: number[] = [];
+  for (let i = 0; i <= count; i++) {
+    ticks.push(Number((i * step).toFixed(2)));
+  }
+  return { domain: [0, top], ticks };
 }
 
 function formatUptime(sec?: number): string {
@@ -92,7 +202,7 @@ function Tile({ icon: IconCmp, tone = 'accent' }: { icon: Icon; tone?: 'accent' 
         : 'bg-accent/15 text-accent';
   return (
     <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px]', toneCls)}>
-      <IconCmp size={19} weight="duotone" />
+      <IconCmp size={19} />
     </span>
   );
 }
@@ -112,12 +222,14 @@ function Ring({
   value,
   icon: IconCmp,
   sub,
+  subLine2,
   muted,
 }: {
   label: string;
   value: number;
   icon: Icon | ComponentType<{ size?: number; className?: string }>;
   sub: string;
+  subLine2?: string;
   muted?: boolean;
 }) {
   const pct = clampPct(value);
@@ -125,6 +237,7 @@ function Ring({
   const stroke = 7;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
+  const tooltipText = subLine2 ? `${sub} · ${subLine2}` : sub;
   return (
     <div className="flex min-w-0 flex-col items-center gap-1.5">
       <div className="relative" style={{ width: size, height: size }}>
@@ -154,9 +267,12 @@ function Ring({
           <IconCmp size={13} className="shrink-0 text-inkMuted" />
           {label}
         </span>
-        <span dir="ltr" className="max-w-full truncate font-mono text-[10px] text-inkMuted" title={sub}>
-          {sub}
-        </span>
+        <UiTooltip content={tooltipText}>
+          <div dir="ltr" className="flex flex-col items-center font-mono text-[10px] leading-[1.35] text-inkMuted">
+            <span className="whitespace-nowrap">{sub}</span>
+            {subLine2 && <span className="whitespace-nowrap text-[9.5px] opacity-85">{subLine2}</span>}
+          </div>
+        </UiTooltip>
       </div>
     </div>
   );
@@ -212,10 +328,12 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const { t } = useI18n();
   const { theme } = useTheme();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const isSuper = !currentAdmin || currentAdmin.role === 'super_admin';
   const [expandedNode, setExpandedNode] = useState<number | null>(null);
   const [metric, setMetric] = useState<MetricKey>('network');
   const [windowRange, setWindowRange] = useState<TelemetryWindow>('10m');
+  const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
 
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [configNodeId, setConfigNodeId] = useState<string>('');
@@ -228,7 +346,6 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restorePassphrase, setRestorePassphrase] = useState('');
-  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   const [restartingPanel, setRestartingPanel] = useState(false);
 
@@ -437,21 +554,57 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
   const dbEngine = (data?.db_engine || 'sqlite').toLowerCase();
   const dbEngineLabel = dbEngine === 'postgres' || dbEngine === 'postgresql' ? 'PostgreSQL' : 'SQLite';
   const liveXrayVersion = data?.xray_version || '';
-  const chartData = useMemo(() => {
+  const responseWindowMatches = !data?.window || data.window === windowRange;
+  const chartTimeline = useMemo(() => {
+    const windowMs = WINDOW_DURATION_MS[windowRange];
+    const anchorNow = infoQuery.dataUpdatedAt > 0 ? infoQuery.dataUpdatedAt : Date.now();
+    const emptyDomain: [number, number] = [anchorNow - windowMs, anchorNow];
+    const makeTicks = (start: number, end: number): number[] => {
+      const span = end - start;
+      return [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(start + span * f));
+    };
+    if (!responseWindowMatches) {
+      return {
+        points: [] as ChartPoint[],
+        domain: emptyDomain,
+        ticks: makeTicks(emptyDomain[0], emptyDomain[1]),
+      };
+    }
     const source = (data?.live_metrics && data.live_metrics.length > 0 ? data.live_metrics : data?.traffic_timeline) ?? [];
-    return source.map((pt) => ({
-      time: formatLocalTime(pt.timestamp),
-      rxKB: Number((pt.rx_bytes / 1024).toFixed(1)),
-      txKB: Number((pt.tx_bytes / 1024).toFixed(1)),
-      tcp: pt.tcp_connections ?? 0,
-      udp: pt.udp_connections ?? 0,
-      online: pt.online_clients ?? 0,
-      cpu: Number((pt.cpu_usage ?? 0).toFixed(1)),
-      ram: Number((pt.ram_usage ?? 0).toFixed(1)),
-      swap: Number((pt.swap_usage ?? 0).toFixed(1)),
-      disk: Number((pt.disk_usage ?? 0).toFixed(1)),
-    }));
-  }, [data?.live_metrics, data?.traffic_timeline]);
+    const parsed: ChartPoint[] = [];
+    for (const pt of source) {
+      const ts = Date.parse(pt.timestamp);
+      if (!Number.isFinite(ts)) continue;
+      parsed.push({
+        ts,
+        rxKB: Number(Math.max(0, pt.rx_bytes / 1024).toFixed(1)),
+        txKB: Number(Math.max(0, pt.tx_bytes / 1024).toFixed(1)),
+        tcp: Math.max(0, pt.tcp_connections ?? 0),
+        udp: Math.max(0, pt.udp_connections ?? 0),
+        online: Math.max(0, pt.online_clients ?? 0),
+        cpu: Number(clampNumber(pt.cpu_usage ?? 0, 0, 100).toFixed(1)),
+        ram: Number(clampNumber(pt.ram_usage ?? 0, 0, 100).toFixed(1)),
+        swap: Number(clampNumber(pt.swap_usage ?? 0, 0, 100).toFixed(1)),
+        disk: Number(clampNumber(pt.disk_usage ?? 0, 0, 100).toFixed(1)),
+      });
+    }
+    parsed.sort((a, b) => a.ts - b.ts);
+    const latestTs = parsed.length > 0 ? parsed[parsed.length - 1].ts : anchorNow;
+    let domainEnd = Math.max(anchorNow, latestTs);
+    let domainStart = domainEnd - windowMs;
+    let points = parsed.filter((p) => p.ts >= domainStart && p.ts <= domainEnd);
+    if (parsed.length > 0 && points.length === 0) {
+      domainEnd = latestTs;
+      domainStart = domainEnd - windowMs;
+      points = parsed.filter((p) => p.ts >= domainStart && p.ts <= domainEnd);
+    }
+    return {
+      points,
+      domain: [domainStart, domainEnd] as [number, number],
+      ticks: makeTicks(domainStart, domainEnd),
+    };
+  }, [data?.live_metrics, data?.traffic_timeline, responseWindowMatches, windowRange, infoQuery.dataUpdatedAt]);
+  const chartData = chartTimeline.points;
   const lastPoint = chartData.length > 0 ? chartData[chartData.length - 1] : null;
 
   const allNodes = data?.nodes ?? [];
@@ -503,7 +656,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
   const totalRamUsed = onlineNodes.reduce((acc, n) => acc + (n.ram_used_bytes || n.engine_status?.ram_used_bytes || 0), 0);
   const totalRamBytes = onlineNodes.reduce((acc, n) => acc + (n.ram_total_bytes || n.engine_status?.ram_total_bytes || 0), 0);
-  const ramSub = totalRamBytes > 0 ? `${formatBytes(totalRamUsed)} / ${formatBytes(totalRamBytes)}` : ringSub;
+  const ramSub = totalRamBytes > 0 ? formatBytesPair(totalRamUsed, totalRamBytes) : ringSub;
 
   const totalSwapUsed = onlineNodes.reduce((acc, n) => acc + (n.swap_used_bytes || n.engine_status?.swap_used_bytes || 0), 0);
   const totalSwapBytes = onlineNodes.reduce((acc, n) => acc + (n.swap_total_bytes || n.engine_status?.swap_total_bytes || 0), 0);
@@ -511,15 +664,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
     totalSwapBytes > 0
       ? (totalSwapUsed / totalSwapBytes) * 100
       : avgOf((n) => n.swap_percent || n.engine_status?.swap_percent || 0);
-  const swapSub = totalSwapBytes > 0 ? `${formatBytes(totalSwapUsed)} / ${formatBytes(totalSwapBytes)}` : t.info.swapOff;
+  const swapSub = totalSwapBytes > 0 ? formatBytesPair(totalSwapUsed, totalSwapBytes) : t.info.swapOff;
 
   const totalDiskUsed = onlineNodes.reduce((acc, n) => acc + (n.disk_used_bytes || n.engine_status?.disk_used_bytes || 0), 0);
   const totalDiskBytes = onlineNodes.reduce((acc, n) => acc + (n.disk_total_bytes || n.engine_status?.disk_total_bytes || 0), 0);
   const totalDiskFree = onlineNodes.reduce((acc, n) => acc + (n.disk_free_bytes || n.engine_status?.disk_free_bytes || 0), 0);
-  const diskSub =
-    totalDiskBytes > 0
-      ? `${formatBytes(totalDiskUsed)} / ${formatBytes(totalDiskBytes)} · ${formatBytes(totalDiskFree)} ${t.info.freeLabel}`
-      : ringSub;
+  const diskSub = totalDiskBytes > 0 ? formatBytesPair(totalDiskUsed, totalDiskBytes) : ringSub;
+  const diskSubLine2 = totalDiskBytes > 0 ? `${formatBytes(totalDiskFree)} ${t.info.freeLabel}` : undefined;
 
   const maxOsUptimeSec = onlineNodes.reduce(
     (max, n) => Math.max(max, n.os_uptime_sec || n.engine_status?.os_uptime_sec || n.engine_status?.uptime_sec || 0),
@@ -579,25 +730,65 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
     },
   ];
 
-  const series =
-    metric === 'network'
-      ? [
-          { key: 'rxKB', name: `${t.info.rxRate} (KB/s)`, color: 'var(--accent-primary)' },
-          { key: 'txKB', name: `${t.info.txRate} (KB/s)`, color: '#10B981' },
-        ]
-      : metric === 'sockets'
-        ? [
-            { key: 'tcp', name: 'TCP', color: 'var(--accent-primary)' },
-            { key: 'udp', name: 'UDP', color: '#10B981' },
-          ]
-        : metric === 'resources'
-          ? [
-              { key: 'cpu', name: `${t.info.cpu} (%)`, color: 'var(--accent-primary)' },
-              { key: 'ram', name: `${t.info.ram} (%)`, color: '#10B981' },
-              { key: 'swap', name: `${t.info.swap} (%)`, color: '#F59E0B' },
-              { key: 'disk', name: `${t.info.disk} (%)`, color: '#8B5CF6' },
-            ]
-          : [{ key: 'online', name: t.info.onlineUsers, color: 'var(--accent-primary)' }];
+  const series: SeriesDef[] = useMemo(() => {
+    if (metric === 'network') {
+      return [
+        { key: 'rxKB', name: `${t.info.rxRate} (KB/s)`, color: 'var(--accent-primary)' },
+        { key: 'txKB', name: `${t.info.txRate} (KB/s)`, color: '#10B981' },
+      ];
+    }
+    if (metric === 'sockets') {
+      return [
+        { key: 'tcp', name: 'TCP', color: 'var(--accent-primary)' },
+        { key: 'udp', name: 'UDP', color: '#10B981' },
+      ];
+    }
+    if (metric === 'resources') {
+      const items: SeriesDef[] = [
+        { key: 'cpu', name: `${t.info.cpu} (%)`, color: 'var(--accent-primary)' },
+        { key: 'ram', name: `${t.info.ram} (%)`, color: '#10B981' },
+      ];
+      if (totalSwapBytes > 0) {
+        items.push({ key: 'swap', name: `${t.info.swap} (%)`, color: '#F59E0B' });
+      }
+      items.push({ key: 'disk', name: `${t.info.disk} (%)`, color: '#8B5CF6', dashed: true, opacity: 0.78 });
+      return items;
+    }
+    return [{ key: 'online', name: t.info.onlineUsers, color: 'var(--accent-primary)' }];
+  }, [metric, totalSwapBytes, t.info.rxRate, t.info.txRate, t.info.cpu, t.info.ram, t.info.swap, t.info.disk, t.info.onlineUsers]);
+
+  const visibleSeries = useMemo(
+    () => series.filter((s) => !hiddenSeries[s.key]),
+    [series, hiddenSeries],
+  );
+  const primarySeriesKey = visibleSeries[0]?.key ?? null;
+
+  const yAxisConfig = useMemo(() => {
+    if (metric === 'resources') {
+      return {
+        domain: [0, 100] as [number, number],
+        ticks: [0, 25, 50, 75, 100],
+        tickFormatter: (v: number) => `${v}%`,
+      };
+    }
+    let maxVal = 0;
+    for (const pt of chartData) {
+      for (const s of visibleSeries) {
+        const val = pt[s.key];
+        if (val > maxVal) maxVal = val;
+      }
+    }
+    const scale = computeNiceScale(maxVal, metric !== 'network');
+    return {
+      domain: scale.domain,
+      ticks: scale.ticks,
+      tickFormatter: (v: number) => String(v),
+    };
+  }, [metric, chartData, visibleSeries]);
+
+  const toggleSeries = (key: SeriesKey) => {
+    setHiddenSeries((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const windowOptions: { value: TelemetryWindow; label: string }[] = [
     { value: '2m', label: t.info.window2m },
@@ -655,7 +846,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                 {node.agent_version && <span>· {node.agent_version}</span>}
                 {eng?.uptime_sec ? (
                   <span className="inline-flex items-center gap-1 text-inkSecondary">
-                    <Clock size={11} weight="bold" /> {formatUptime(eng.uptime_sec)}
+                    <Clock size={11} /> {formatUptime(eng.uptime_sec)}
                   </span>
                 ) : null}
               </div>
@@ -671,7 +862,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   disabled={restartEngineMutation.isPending}
                   onClick={() => restartEngineMutation.mutate({ id: node.id, engine: 'all' })}
                 >
-                  <ArrowsClockwise size={13} weight="bold" />
+                  <ArrowsClockwise size={13} />
                   {isMixel ? t.info.restartTunnels : t.info.restartEngine}
                 </Button>
                 {isMixel && (
@@ -679,13 +870,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                     size="sm"
                     variant="ghost"
                     disabled={restartEngineMutation.isPending}
-                    onClick={() => {
-                      if (window.confirm(t.info.restartAgentConfirm)) {
+                    onClick={async () => {
+                      if (await confirm(t.info.restartAgentConfirm)) {
                         restartEngineMutation.mutate({ id: node.id, engine: 'agent' });
                       }
                     }}
                   >
-                    <Power size={13} weight="bold" />
+                    <Power size={13} />
                     {t.info.restartAgent}
                   </Button>
                 )}
@@ -696,9 +887,9 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   onClick={() => updateNodeMutation.mutate(node.id)}
                 >
                   {isUpdating ? (
-                    <CircleNotch size={13} weight="bold" className="animate-spin" />
+                    <CircleNotch size={13} className="animate-spin" />
                   ) : (
-                    <CloudArrowDown size={13} weight="bold" />
+                    <CloudArrowDown size={13} />
                   )}
                   {isOutdated ? t.info.updateNow : t.update}
                 </Button>
@@ -706,12 +897,11 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             )}
             <Button size="sm" variant="ghost" onClick={() => setExpandedNode(expanded ? null : node.id)}>
               <WarningCircle
-                size={13}
-                weight={combinedErrors.length > 0 ? 'fill' : 'bold'}
+                size={13}
                 className={combinedErrors.length > 0 ? 'text-warn' : undefined}
               />
               {t.info.errorLogs} ({combinedErrors.length})
-              {expanded ? <CaretUp size={11} weight="bold" /> : <CaretDown size={11} weight="bold" />}
+              {expanded ? <CaretUp size={11} /> : <CaretDown size={11} />}
             </Button>
           </div>
         </div>
@@ -788,7 +978,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       <div className="mg-sharp flex flex-wrap items-stretch justify-between gap-y-2">
         <div className="flex flex-wrap items-stretch text-xs">
           <StripCell>
-            <Package size={14} weight="duotone" className="text-inkMuted" />
+            <Package size={14} className="text-inkMuted" />
             <span className="text-inkMuted">{t.info.panelLabel}</span>
             <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
               {masterVersion}
@@ -807,7 +997,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             )}
           </StripCell>
           <StripCell>
-            <ShieldCheck size={14} weight="duotone" className="text-inkMuted" />
+            <ShieldCheck size={14} className="text-inkMuted" />
             <span className="text-inkMuted">Xray</span>
             <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
               {liveXrayVersion || '-'}
@@ -827,14 +1017,14 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             )}
           </StripCell>
           <StripCell>
-            <Database size={14} weight="duotone" className="text-inkMuted" />
+            <Database size={14} className="text-inkMuted" />
             <span className="text-inkMuted">{t.info.dbLabel}</span>
             <span dir="ltr" className="font-mono font-semibold text-ink">
               {dbEngineLabel}
             </span>
           </StripCell>
           <StripCell>
-            <Clock size={14} weight="duotone" className="text-ok" />
+            <Clock size={14} className="text-ok" />
             <span className="text-inkMuted">{t.info.panelUptime}</span>
             <span dir="ltr" className="font-mono font-semibold tabular-nums text-ok">
               {formatUptime(data?.panel_uptime_sec)}
@@ -867,40 +1057,36 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             </>
           )}
           <button type="button" className={stripActionCls} onClick={() => infoQuery.refetch()} disabled={infoQuery.isFetching}>
-            <ArrowsClockwise size={13} weight="bold" className={infoQuery.isFetching ? 'animate-spin' : undefined} />
+            <ArrowsClockwise size={13} className={infoQuery.isFetching ? 'animate-spin' : undefined} />
             {t.refresh}
           </button>
           {isSuper && (
             <>
               <button type="button" className={stripActionCls} disabled={backupBusy} onClick={handleQuickBackup}>
-                <DownloadSimple size={13} weight="bold" />
+                <DownloadSimple size={13} />
                 {t.info.quickBackup}
               </button>
-              <input
-                ref={restoreInputRef}
-                type="file"
+              <FileDropButton
                 accept=".mgbak,application/octet-stream"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
+                label={t.info.quickRestore}
+                disabled={backupBusy}
+                buttonVariant="ghost"
+                size="sm"
+                icon={<UploadSimple size={13} />}
+                onFileSelect={(f) => {
                   if (f) {
                     setRestoreFile(f);
                     setRestoreOpen(true);
                   }
-                  e.target.value = '';
                 }}
               />
-              <button type="button" className={stripActionCls} disabled={backupBusy} onClick={() => restoreInputRef.current?.click()}>
-                <UploadSimple size={13} weight="bold" />
-                {t.info.quickRestore}
-              </button>
               <button
                 type="button"
                 className={cn(stripActionCls, 'text-bad hover:text-bad')}
                 disabled={restartingPanel}
                 onClick={() => setRestartConfirmOpen(true)}
               >
-                <Power size={13} weight="bold" />
+                <Power size={13} />
                 {t.info.restartPanel}
               </button>
             </>
@@ -910,7 +1096,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
       {restartingPanel && (
         <div className="mg-sharp flex items-center gap-3 px-4 py-3 text-xs text-warn">
-          <CircleNotch size={16} weight="bold" className="shrink-0 animate-spin" />
+          <CircleNotch size={16} className="shrink-0 animate-spin" />
           <div>
             <div className="font-semibold">{t.info.restartingPanelTitle}</div>
             <div className="mt-0.5 opacity-90">{t.info.restartingPanelDesc}</div>
@@ -928,7 +1114,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             <Ring label={t.info.cpu} value={avgOf((n) => n.cpu_usage)} icon={Cpu} sub={cpuSub} />
             <Ring label={t.info.ram} value={avgOf((n) => n.ram_usage)} icon={Memory} sub={ramSub} />
             <Ring label={t.info.swap} value={swapPct} icon={SwapLayersIcon} sub={swapSub} muted={totalSwapBytes === 0 && swapPct === 0} />
-            <Ring label={t.info.disk} value={avgOf((n) => n.disk_usage)} icon={HardDrive} sub={diskSub} />
+            <Ring label={t.info.disk} value={avgOf((n) => n.disk_usage)} icon={HardDrive} sub={diskSub} subLine2={diskSubLine2} />
           </div>
           <div className="mt-5 grid flex-1 grid-cols-2 border-t border-hairline">
             {kpis.map((kpi, idx) => (
@@ -972,7 +1158,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   style={active ? { borderColor: 'rgb(var(--accent))', boxShadow: 'inset 0 -2px 0 rgb(var(--accent))' } : undefined}
                 >
                   <span className="flex items-center gap-1.5 text-[11px] font-semibold">
-                    <TabIcon size={13} weight={active ? 'fill' : 'bold'} className={active ? 'text-accent' : undefined} />
+                    <TabIcon size={13} className={active ? 'text-accent' : undefined} />
                     <span className="truncate">{tab.label}</span>
                   </span>
                   <span dir="ltr" className="font-mono text-[18px] font-semibold leading-tight tabular-nums text-ink">
@@ -988,13 +1174,32 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
           <div className="mg-sharp mt-3 flex-1 p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-inkMuted">
-              <div className="flex flex-wrap items-center gap-3">
-                {series.map((s) => (
-                  <span key={s.key} className="flex items-center gap-1.5">
-                    <span className="h-[3px] w-3" style={{ background: s.color }} />
-                    {s.name}
-                  </span>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                {series.map((s) => {
+                  const isHidden = Boolean(hiddenSeries[s.key]);
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      aria-pressed={!isHidden}
+                      onClick={() => toggleSeries(s.key)}
+                      className={cn(
+                        'inline-flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 transition-opacity hover:bg-subtle hover:text-ink',
+                        isHidden && 'line-through opacity-40',
+                      )}
+                    >
+                      {s.dashed ? (
+                        <span
+                          className="w-3.5 border-t-2 border-dashed"
+                          style={{ borderColor: s.color, opacity: s.opacity ?? 1 }}
+                        />
+                      ) : (
+                        <span className="h-[3px] w-3.5 rounded-full" style={{ background: s.color }} />
+                      )}
+                      <span>{s.name}</span>
+                    </button>
+                  );
+                })}
               </div>
               <div className="w-28 shrink-0">
                 <Select
@@ -1007,19 +1212,57 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
             <div dir="ltr" className="h-64 w-full xl:h-72">
               {chartData.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartData}>
+                  <AreaChart
+                    key={`${metric}-${windowRange}`}
+                    data={chartData}
+                    margin={{ top: 12, right: 12, bottom: 8, left: 4 }}
+                  >
                     <defs>
                       {series.map((s) => (
                         <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={s.color} stopOpacity={0.28} />
+                          <stop offset="5%" stopColor={s.color} stopOpacity={0.14} />
                           <stop offset="95%" stopColor={s.color} stopOpacity={0} />
                         </linearGradient>
                       ))}
                     </defs>
                     <CartesianGrid vertical={false} strokeDasharray="1 4" stroke={gridColor} />
-                    <XAxis dataKey="time" stroke={axisColor} tickLine={false} axisLine={false} fontSize={10} minTickGap={28} />
-                    <YAxis stroke={axisColor} tickLine={false} axisLine={false} fontSize={10} width={38} allowDecimals={metric === 'network'} />
+                    <XAxis
+                      dataKey="ts"
+                      type="number"
+                      scale="time"
+                      domain={chartTimeline.domain}
+                      ticks={chartTimeline.ticks}
+                      tickFormatter={(val: number) => formatAxisTime(val, windowRange)}
+                      padding={{ left: 6, right: 6 }}
+                      stroke={axisColor}
+                      tickLine={false}
+                      axisLine={false}
+                      fontSize={10}
+                      minTickGap={24}
+                    />
+                    <YAxis
+                      domain={yAxisConfig.domain}
+                      ticks={yAxisConfig.ticks}
+                      tickFormatter={yAxisConfig.tickFormatter}
+                      padding={{ top: 8, bottom: 8 }}
+                      stroke={axisColor}
+                      tickLine={false}
+                      axisLine={false}
+                      fontSize={10}
+                      width={metric === 'resources' ? 42 : 40}
+                      allowDecimals={metric === 'network'}
+                    />
                     <Tooltip
+                      allowEscapeViewBox={{ x: false, y: false }}
+                      wrapperStyle={{ zIndex: 20, pointerEvents: 'none' }}
+                      labelFormatter={(val) => formatTooltipTime(Number(val))}
+                      formatter={(val, name) => {
+                        const num = typeof val === 'number' ? val : Number(val);
+                        if (!Number.isFinite(num)) return [String(val ?? ''), String(name ?? '')];
+                        if (metric === 'resources') return [`${num}%`, String(name ?? '')];
+                        if (metric === 'network') return [`${num} KB/s`, String(name ?? '')];
+                        return [String(Math.round(num)), String(name ?? '')];
+                      }}
                       contentStyle={{
                         backgroundColor: 'rgb(var(--bg-panel))',
                         border: '1px solid var(--border-sharp)',
@@ -1028,19 +1271,26 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         fontSize: '12px',
                       }}
                     />
-                    {series.map((s) => (
-                      <Area
-                        key={s.key}
-                        type="monotone"
-                        dataKey={s.key}
-                        name={s.name}
-                        stroke={s.color}
-                        strokeWidth={2}
-                        fill={`url(#grad-${s.key})`}
-                        isAnimationActive
-                        animationDuration={450}
-                      />
-                    ))}
+                    {visibleSeries.map((s) => {
+                      const isPrimary = s.key === primarySeriesKey;
+                      return (
+                        <Area
+                          key={s.key}
+                          type="linear"
+                          dataKey={s.key}
+                          name={s.name}
+                          stroke={s.color}
+                          strokeWidth={1.75}
+                          strokeDasharray={s.dashed ? '4 3' : undefined}
+                          strokeOpacity={s.opacity ?? 1}
+                          fill={isPrimary ? `url(#grad-${s.key})` : 'none'}
+                          fillOpacity={isPrimary ? 1 : 0}
+                          dot={false}
+                          activeDot={{ r: 3.5, strokeWidth: 1.5 }}
+                          isAnimationActive={false}
+                        />
+                      );
+                    })}
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
@@ -1082,7 +1332,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           <div className="mg-glass p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <Network size={17} weight="duotone" className="text-accent" />
+                <Network size={17} className="text-accent" />
                 {t.info.tunnelsHealthTitle}
               </h2>
               <span dir="ltr" className="font-mono text-[11px] tabular-nums text-inkMuted">
@@ -1111,7 +1361,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         <span className="truncate text-warn">{tun.iran_node_name}</span>
                         <span className="tabular-nums">:{tun.listen_port}</span>
                         <span className="text-inkMuted">───</span>
-                        <ArrowRight size={11} weight="bold" className="shrink-0 text-inkMuted" />
+                        <ArrowRight size={11} className="shrink-0 text-inkMuted" />
                         <span className="truncate text-ok">{tun.foreign_node_name}</span>
                         <span className="tabular-nums">:{tun.target_port}</span>
                       </span>
@@ -1130,7 +1380,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
           <div className="mg-glass p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <Trophy size={17} weight="duotone" className="text-accent" />
+                <Trophy size={17} className="text-accent" />
                 {t.info.topTrafficTitle}
               </h2>
               <span className="text-[11px] text-inkMuted">{t.info.topFiveBadge}</span>
@@ -1181,7 +1431,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
         <div className="mg-glass p-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <Globe size={17} weight="duotone" className="text-accent" />
+              <Globe size={17} className="text-accent" />
               {t.info.remotePanelsGroup}
             </h2>
             <Badge tone="emerald">
@@ -1230,7 +1480,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                   </div>
                   {panel.last_error && (
                     <div className="mt-2 flex items-start gap-2 text-[11px] text-bad">
-                      <WarningCircle size={14} weight="fill" className="mt-0.5 shrink-0" />
+                      <WarningCircle size={14} className="mt-0.5 shrink-0" />
                       <span dir="ltr" className="break-all font-mono">
                         {panel.last_error}
                       </span>
@@ -1245,28 +1495,28 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
       <div className="mg-sharp flex flex-wrap items-stretch text-xs">
         <StripCell>
-          <Clock size={13} weight="duotone" className="text-inkMuted" />
+          <Clock size={13} className="text-inkMuted" />
           <span className="text-inkMuted">{t.info.osUptime}</span>
           <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
             {formatUptime(maxOsUptimeSec)}
           </span>
         </StripCell>
         <StripCell>
-          <ShieldCheck size={13} weight="duotone" className="text-inkMuted" />
+          <ShieldCheck size={13} className="text-inkMuted" />
           <span className="text-inkMuted">{t.info.xrayUptime}</span>
           <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
             {formatUptime(maxXrayUptimeSec)}
           </span>
         </StripCell>
         <StripCell>
-          <Memory size={13} weight="duotone" className="text-inkMuted" />
+          <Memory size={13} className="text-inkMuted" />
           <span className="text-inkMuted">{t.info.panelRam}</span>
           <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
             {formatBytes(data?.panel_ram_bytes ?? 0)}
           </span>
         </StripCell>
         <StripCell>
-          <Cpu size={13} weight="duotone" className="text-inkMuted" />
+          <Cpu size={13} className="text-inkMuted" />
           <span className="text-inkMuted">{t.info.goroutines}</span>
           <span dir="ltr" className="font-mono font-semibold tabular-nums text-ink">
             {data?.panel_goroutines ?? 0}
@@ -1316,7 +1566,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                       setTimeout(() => setConfigCopied(false), 1800);
                     }}
                   >
-                    {configCopied ? <Check size={14} weight="bold" /> : <CloneIcon size={14} />}
+                    {configCopied ? <Check size={14} /> : <CloneIcon size={14} />}
                     {configCopied ? t.copied : t.copy}
                   </Button>
                 </div>
@@ -1324,7 +1574,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
               {xrayConfigQuery.isLoading ? (
                 <div className="flex items-center justify-center gap-2 py-12 text-xs text-inkMuted">
-                  <CircleNotch size={16} weight="bold" className="animate-spin" />
+                  <CircleNotch size={16} className="animate-spin" />
                   {t.loading}
                 </div>
               ) : xrayConfigQuery.isError ? (
@@ -1376,7 +1626,6 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                 >
                   <ArrowsClockwise
                     size={13}
-                    weight="bold"
                     className={xrayMetricsQuery.isFetching ? 'animate-spin' : undefined}
                   />
                   {t.refresh}
@@ -1385,7 +1634,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
               {xrayMetricsQuery.isLoading ? (
                 <div className="flex items-center justify-center gap-2 py-12 text-xs text-inkMuted">
-                  <CircleNotch size={16} weight="bold" className="animate-spin" />
+                  <CircleNotch size={16} className="animate-spin" />
                   {t.loading}
                 </div>
               ) : xrayMetricsQuery.isError ? (
@@ -1565,13 +1814,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               dir="ltr"
               className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
             >
-              Releases <ArrowSquareOut size={12} weight="bold" />
+              Releases <ArrowSquareOut size={12} />
             </a>
           </div>
 
           {releasesQuery.isLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-inkMuted">
-              <CircleNotch size={16} weight="bold" className="animate-spin" />
+              <CircleNotch size={16} className="animate-spin" />
               {t.info.fetchingReleases}
             </div>
           ) : releasesQuery.data?.panel_error ? (
@@ -1606,13 +1855,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         {isCurrent && <Badge tone="neutral">{t.info.currentBadge}</Badge>}
                         {rel.direction === 'upgrade' && (
                           <Badge tone="emerald">
-                            <ArrowCircleUp size={12} weight="bold" />
+                            <ArrowCircleUp size={12} />
                             {t.info.upgradeBadge}
                           </Badge>
                         )}
                         {rel.direction === 'downgrade' && (
                           <Badge tone="amber">
-                            <ArrowCircleDown size={12} weight="bold" />
+                            <ArrowCircleDown size={12} />
                             {t.info.downgradeBadge}
                           </Badge>
                         )}
@@ -1623,7 +1872,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         </div>
                       )}
                     </div>
-                    {isSelected && <Check size={16} weight="bold" className="shrink-0 text-accent" />}
+                    {isSelected && <Check size={16} className="shrink-0 text-accent" />}
                   </button>
                 );
               })}
@@ -1654,7 +1903,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               disabled={!selectedPanelRelease || versionApplying}
               onClick={handleApplyPanelVersion}
             >
-              {versionApplying ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <CloudArrowDown size={14} weight="bold" />}
+              {versionApplying ? <CircleNotch size={14} className="animate-spin" /> : <CloudArrowDown size={14} />}
               {selectedPanelRelease
                 ? t.info.installTag.replace('{tag}', selectedPanelRelease.tag_name)
                 : t.info.selectVersion}
@@ -1705,7 +1954,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
 
           {releasesQuery.isLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-inkMuted">
-              <CircleNotch size={16} weight="bold" className="animate-spin" />
+              <CircleNotch size={16} className="animate-spin" />
               {t.info.fetchingXrayReleases}
             </div>
           ) : releasesQuery.data?.xray_error ? (
@@ -1739,13 +1988,13 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         {isCurrent && <Badge tone="neutral">{t.info.currentBadge}</Badge>}
                         {rel.direction === 'upgrade' && (
                           <Badge tone="emerald">
-                            <ArrowCircleUp size={12} weight="bold" />
+                            <ArrowCircleUp size={12} />
                             {t.info.upgradeBadge}
                           </Badge>
                         )}
                         {rel.direction === 'downgrade' && (
                           <Badge tone="amber">
-                            <ArrowCircleDown size={12} weight="bold" />
+                            <ArrowCircleDown size={12} />
                             {t.info.downgradeBadge}
                           </Badge>
                         )}
@@ -1756,7 +2005,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
                         </div>
                       )}
                     </div>
-                    {isSelected && <Check size={16} weight="bold" className="shrink-0 text-accent" />}
+                    {isSelected && <Check size={16} className="shrink-0 text-accent" />}
                   </button>
                 );
               })}
@@ -1781,7 +2030,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               disabled={!selectedXrayRelease || versionApplying}
               onClick={handleApplyXrayVersion}
             >
-              {versionApplying ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <ShieldCheck size={14} weight="bold" />}
+              {versionApplying ? <CircleNotch size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
               {selectedXrayRelease
                 ? t.info.applyXrayTag.replace('{tag}', selectedXrayRelease.tag_name)
                 : t.info.selectVersion}
@@ -1793,7 +2042,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
       <Modal open={restoreOpen} title={t.settings.restoreConfirmTitle} onClose={() => setRestoreOpen(false)}>
         <div className="space-y-4">
           <div className="mg-sharp flex items-start gap-2.5 border-warn/30 bg-warn/10 p-3 text-xs text-warn">
-            <ArrowCounterClockwise size={16} weight="bold" className="mt-0.5 shrink-0" />
+            <ArrowCounterClockwise size={16} className="mt-0.5 shrink-0" />
             <div>
               <div className="font-semibold">{restoreFile?.name}</div>
               <p className="mt-1">{t.settings.restoreConfirmWarn}</p>
@@ -1814,7 +2063,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               {t.cancel}
             </Button>
             <Button variant="primary" disabled={backupBusy || !restoreFile} onClick={handleConfirmQuickRestore}>
-              {backupBusy ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <ArrowCounterClockwise size={14} weight="bold" />}
+              {backupBusy ? <CircleNotch size={14} className="animate-spin" /> : <ArrowCounterClockwise size={14} />}
               {t.settings.restoreBtn}
             </Button>
           </div>
@@ -1829,7 +2078,7 @@ export function InfoPage({ currentAdmin }: { currentAdmin?: Admin }) {
               {t.cancel}
             </Button>
             <Button variant="danger" onClick={handleConfirmRestartPanel}>
-              <Power size={14} weight="bold" />
+              <Power size={14} />
               {t.info.restartPanel}
             </Button>
           </div>

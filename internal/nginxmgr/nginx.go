@@ -22,7 +22,10 @@ const (
 	DefaultACMEWebroot     = "/var/www/mixgate-acme"
 )
 
-var validDomainRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+var (
+	validDomainRe    = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+	SitesEnabledPath = DefaultSitesEnabled
+)
 
 type Config struct {
 	PanelDomain      string `json:"panel_domain"`
@@ -134,6 +137,17 @@ func GenerateACMEChallengeConfig(domains []string, webroot string) (string, erro
 	return b.String(), nil
 }
 
+func writeSubLocation(b *strings.Builder, subPort int) {
+	b.WriteString("    location ^~ /sub/ {\n")
+	b.WriteString(fmt.Sprintf("        proxy_pass http://127.0.0.1:%d;\n", subPort))
+	b.WriteString("        proxy_http_version 1.1;\n")
+	b.WriteString("        proxy_set_header Host $host;\n")
+	b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
+	b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
+	b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
+	b.WriteString("    }\n")
+}
+
 func GenerateNginxConfig(cfg Config) (string, error) {
 	panelDomain := strings.ToLower(strings.TrimSpace(cfg.PanelDomain))
 	subDomain := strings.ToLower(strings.TrimSpace(cfg.SubDomain))
@@ -211,6 +225,9 @@ func GenerateNginxConfig(cfg Config) (string, error) {
 			b.WriteString("    }\n")
 		}
 		b.WriteString("    client_max_body_size 64m;\n")
+		if subDomain == "" || subDomain == panelDomain {
+			writeSubLocation(&b, subPort)
+		}
 		b.WriteString("    location / {\n")
 		b.WriteString(fmt.Sprintf("        proxy_pass http://127.0.0.1:%d;\n", panelPort))
 		b.WriteString("        proxy_http_version 1.1;\n")
@@ -222,16 +239,6 @@ func GenerateNginxConfig(cfg Config) (string, error) {
 		b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
 		b.WriteString("        proxy_read_timeout 600s;\n")
 		b.WriteString("    }\n")
-		if subDomain != "" && subDomain == panelDomain {
-			b.WriteString("    location /sub/ {\n")
-			b.WriteString(fmt.Sprintf("        proxy_pass http://127.0.0.1:%d/sub/;\n", subPort))
-			b.WriteString("        proxy_http_version 1.1;\n")
-			b.WriteString("        proxy_set_header Host $host;\n")
-			b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
-			b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
-			b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
-			b.WriteString("    }\n")
-		}
 		b.WriteString("}\n\n")
 	}
 
@@ -270,14 +277,7 @@ func GenerateNginxConfig(cfg Config) (string, error) {
 			b.WriteString("        default_type text/plain;\n")
 			b.WriteString("    }\n")
 		}
-		b.WriteString("    location /sub/ {\n")
-		b.WriteString(fmt.Sprintf("        proxy_pass http://127.0.0.1:%d/sub/;\n", subPort))
-		b.WriteString("        proxy_http_version 1.1;\n")
-		b.WriteString("        proxy_set_header Host $host;\n")
-		b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
-		b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
-		b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
-		b.WriteString("    }\n")
+		writeSubLocation(&b, subPort)
 		b.WriteString("    location / {\n")
 		b.WriteString("        return 404;\n")
 		b.WriteString("    }\n")
@@ -461,7 +461,7 @@ func writeAndReloadNginx(ctx context.Context, confText string, removeDefault boo
 }
 
 func IsNginxHTTPProxyActive() bool {
-	raw, err := os.ReadFile(DefaultSitesEnabled)
+	raw, err := os.ReadFile(SitesEnabledPath)
 	if err != nil {
 		return false
 	}
@@ -474,12 +474,18 @@ func HasActiveHTTPSForDomain(domain string) bool {
 	if d == "" {
 		return false
 	}
-	raw, err := os.ReadFile(DefaultSitesEnabled)
+	raw, err := os.ReadFile(SitesEnabledPath)
 	if err != nil {
 		return false
 	}
 	text := strings.ToLower(string(raw))
-	return strings.Contains(text, "listen 443 ssl") && strings.Contains(text, "server_name "+d+";")
+	serverNameNeedle := "server_name " + d + ";"
+	for _, block := range strings.Split(text, "server {") {
+		if strings.Contains(block, "listen 443 ssl") && strings.Contains(block, serverNameNeedle) {
+			return true
+		}
+	}
+	return false
 }
 
 func ApplyACMEChallengeConfig(ctx context.Context, domains []string, webroot string) (bool, error) {
@@ -499,6 +505,57 @@ func ApplyACMEChallengeConfig(ctx context.Context, domains []string, webroot str
 		return installedNow, err
 	}
 	return installedNow, nil
+}
+
+type DisableResult struct {
+	Disabled       bool   `json:"disabled"`
+	RemovedConfig  bool   `json:"removed_config"`
+	NginxInstalled bool   `json:"nginx_installed"`
+	NginxReloaded  bool   `json:"nginx_reloaded"`
+	ConfigPath     string `json:"config_path"`
+	Message        string `json:"message"`
+}
+
+func DisableNginxConfig(ctx context.Context) (DisableResult, error) {
+	_, lookErr := exec.LookPath("nginx")
+	res := DisableResult{
+		NginxInstalled: lookErr == nil,
+		ConfigPath:     SitesEnabledPath,
+	}
+
+	if _, statErr := os.Stat(SitesEnabledPath); statErr == nil {
+		if err := os.Remove(SitesEnabledPath); err != nil && !os.IsNotExist(err) {
+			return res, fmt.Errorf("remove nginx enabled site %s: %w", SitesEnabledPath, err)
+		}
+		res.RemovedConfig = true
+	}
+
+	if res.NginxInstalled {
+		testCtx, tCancel := context.WithTimeout(ctx, 10*time.Second)
+		defer tCancel()
+		if privilegedCommand(testCtx, "nginx", "-t").Run() == nil {
+			reloadCtx, rCancel := context.WithTimeout(ctx, 15*time.Second)
+			defer rCancel()
+			if hasBinary("systemctl") {
+				if privilegedCommand(reloadCtx, "systemctl", "reload", "nginx").Run() == nil {
+					res.NginxReloaded = true
+				}
+			}
+			if !res.NginxReloaded {
+				if privilegedCommand(reloadCtx, "nginx", "-s", "reload").Run() == nil {
+					res.NginxReloaded = true
+				}
+			}
+		}
+	}
+
+	res.Disabled = true
+	if res.RemovedConfig {
+		res.Message = "MixGate Nginx site removed and domain lock disabled; direct IP:port access restored"
+	} else {
+		res.Message = "Domain lock disabled; direct IP:port access restored"
+	}
+	return res, nil
 }
 
 func ApplyNginxConfig(ctx context.Context, cfg Config, expectedIP string, dryRun bool) (ApplyResult, error) {

@@ -11,13 +11,15 @@ import {
   Plus,
   Power,
   Trash,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { cn } from '../lib/utils';
 import type { Admin, HostSecurityMode, Inbound, InboundHost } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
+import { Tooltip } from '../components/ui/Tooltip';
 import { Select, type SelectOption } from '../components/ui/Select';
 import { MultiSelect } from '../components/ui/MultiSelect';
 import { Accordion, SegmentedControl, Switch } from '../components/ui/Controls';
@@ -176,6 +178,7 @@ function buildLivePreview(
 }
 
 export function HostsPage({ currentAdmin }: HostsPageProps) {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
@@ -461,7 +464,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
           </div>
           {canManage && (
             <Button onClick={() => openCreate()} disabled={inbounds.length === 0}>
-              <Plus size={15} weight="bold" />
+              <Plus size={15} />
               {t.hosts.addHost}
             </Button>
           )}
@@ -476,7 +479,7 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
             <Card key={inbound.id} className="overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-glass)] px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Globe size={17} weight="duotone" className="text-accent" />
+                  <Globe size={17} className="text-accent" />
                   <span className="text-sm font-semibold text-ink">{inbound.tag}</span>
                   <Badge tone="emerald" className="font-mono uppercase">
                     {inbound.protocol}
@@ -486,14 +489,14 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
                   </Badge>
                   {inbound.node_name && (
                     <Badge tone="slate">
-                      <HardDrives size={12} weight="duotone" />
+                      <HardDrives size={12} />
                       {inbound.node_name}
                     </Badge>
                   )}
                 </div>
                 {canManage && (
                   <Button size="sm" variant="secondary" onClick={() => openCreate(inbound.id)}>
-                    <Plus size={14} weight="bold" />
+                    <Plus size={14} />
                     {t.hosts.addHost}
                   </Button>
                 )}
@@ -549,45 +552,51 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
 
                       {canManage && (
                         <div className="flex items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={idx === 0 || reorderMutation.isPending}
-                            onClick={() => handleMove(groupHosts, idx, -1, inbound.id)}
-                            title={t.hosts.moveUp}
-                          >
-                            <ArrowUp size={14} weight="bold" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={idx === groupHosts.length - 1 || reorderMutation.isPending}
-                            onClick={() => handleMove(groupHosts, idx, 1, inbound.id)}
-                            title={t.hosts.moveDown}
-                          >
-                            <ArrowDown size={14} weight="bold" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => toggleMutation.mutate(h.id)}
-                            title={h.enabled ? t.disabled : t.active}
-                          >
-                            <Power size={14} weight="bold" />
-                          </Button>
+                          <Tooltip content={t.hosts.moveUp}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={idx === 0 || reorderMutation.isPending}
+                              onClick={() => handleMove(groupHosts, idx, -1, inbound.id)}
+                              aria-label={t.hosts.moveUp}
+                            >
+                              <ArrowUp size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={t.hosts.moveDown}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={idx === groupHosts.length - 1 || reorderMutation.isPending}
+                              onClick={() => handleMove(groupHosts, idx, 1, inbound.id)}
+                              aria-label={t.hosts.moveDown}
+                            >
+                              <ArrowDown size={14} />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content={h.enabled ? t.disabled : t.active}>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => toggleMutation.mutate(h.id)}
+                              aria-label={h.enabled ? t.disabled : t.active}
+                            >
+                              <Power size={14} />
+                            </Button>
+                          </Tooltip>
                           <Button size="sm" variant="secondary" onClick={() => openEdit(h)}>
-                            <PencilSimple size={14} weight="bold" />
+                            <PencilSimple size={14} />
                           </Button>
                           <Button
                             size="sm"
                             variant="danger"
-                            onClick={() => {
-                              if (window.confirm(`${t.confirmDelete} (${h.remark || h.address})`)) {
+                            onClick={async () => {
+                              if (await confirm(`${t.confirmDelete} (${h.remark || h.address})`)) {
                                 deleteMutation.mutate(h.id);
                               }
                             }}
                           >
-                            <Trash size={14} weight="bold" />
+                            <Trash size={14} />
                           </Button>
                         </div>
                       )}
@@ -865,9 +874,9 @@ export function HostsPage({ currentAdmin }: HostsPageProps) {
               <span className="text-xs font-semibold text-ink">{t.hosts.exportPreview}</span>
               <Button type="button" size="sm" variant="ghost" onClick={copyPreview}>
                 {copiedPreview ? (
-                  <Check size={14} weight="bold" className="text-ok" />
+                  <Check size={14} className="text-ok" />
                 ) : (
-                  <Copy size={14} weight="bold" />
+                  <Copy size={14} />
                 )}
                 {copiedPreview ? t.copied : t.copy}
               </Button>

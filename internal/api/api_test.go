@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"mixgate/internal/crypto"
 	"mixgate/internal/database"
 	"mixgate/internal/models"
+	"mixgate/internal/nginxmgr"
 )
 
 type testEnv struct {
@@ -243,5 +246,76 @@ func TestSettingsSubDomainFallback(t *testing.T) {
 	}
 	if resp.Settings.EffectiveSubURL != "http://panel.mixgate.example:2096" {
 		t.Fatalf("unexpected effective sub url: %q", resp.Settings.EffectiveSubURL)
+	}
+
+	certsDir := t.TempDir()
+	panelCertDir := filepath.Join(certsDir, "panel.mixgate.example")
+	if err := os.MkdirAll(panelCertDir, 0o755); err != nil {
+		t.Fatalf("mkdir cert dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(panelCertDir, "fullchain.pem"), []byte("cert"), 0o644); err != nil {
+		t.Fatalf("write cert: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(panelCertDir, "privkey.pem"), []byte("key"), 0o600); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	confText, err := nginxmgr.GenerateNginxConfig(nginxmgr.Config{
+		PanelDomain: "panel.mixgate.example",
+		SubDomain:   "",
+		PanelPort:   2053,
+		SubPort:     2096,
+		CertsDir:    certsDir,
+	})
+	if err != nil {
+		t.Fatalf("generate nginx config: %v", err)
+	}
+	confFile := filepath.Join(t.TempDir(), "mixgate.conf")
+	if err := os.WriteFile(confFile, []byte(confText), 0o644); err != nil {
+		t.Fatalf("write nginx conf: %v", err)
+	}
+	origSitesEnabled := nginxmgr.SitesEnabledPath
+	nginxmgr.SitesEnabledPath = confFile
+	t.Cleanup(func() { nginxmgr.SitesEnabledPath = origSitesEnabled })
+	if err := env.store.SetSetting(context.Background(), "ssl_mode", "acme", false); err != nil {
+		t.Fatalf("set ssl_mode: %v", err)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, env.superPath+"/api/settings", nil)
+	for _, c := range cookies {
+		getReq.AddCookie(c)
+	}
+	getRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get settings failed: %d %s", getRec.Code, getRec.Body.String())
+	}
+	var sslResp struct {
+		Settings models.PanelSettings `json:"settings"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &sslResp); err != nil {
+		t.Fatalf("decode ssl settings: %v", err)
+	}
+	if sslResp.Settings.EffectiveSubURL != "https://panel.mixgate.example" {
+		t.Fatalf("expected effective_sub_url without port when Nginx SSL active, got %q", sslResp.Settings.EffectiveSubURL)
+	}
+
+	previewBody, _ := json.Marshal(map[string]any{
+		"panel_domain":       "panel.mixgate.example",
+		"sub_domain":         "",
+		"strict_domain_lock": true,
+		"dry_run":            true,
+	})
+	previewReq := httptest.NewRequest(http.MethodPost, env.superPath+"/api/settings/nginx/apply", bytes.NewReader(previewBody))
+	for _, c := range cookies {
+		previewReq.AddCookie(c)
+	}
+	previewReq.Header.Set(auth.CSRFHeaderName, csrf)
+	previewRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(previewRec, previewReq)
+	if previewRec.Code != http.StatusOK {
+		t.Fatalf("preview nginx failed: %d %s", previewRec.Code, previewRec.Body.String())
+	}
+	if !strings.Contains(previewRec.Body.String(), "location ^~ /sub/") || !strings.Contains(previewRec.Body.String(), "proxy_pass http://127.0.0.1:2096;") {
+		t.Fatalf("expected shared-domain preview to route /sub/ to 2096 without trailing slash: %s", previewRec.Body.String())
 	}
 }

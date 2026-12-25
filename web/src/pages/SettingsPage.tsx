@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
@@ -18,6 +18,7 @@ import {
   Globe,
   Link,
   Lock,
+  LockOpen,
   PaperPlaneTilt,
   Plus,
   Robot,
@@ -29,7 +30,7 @@ import {
   Warning,
   WebhooksLogo,
   X,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
@@ -38,6 +39,8 @@ import { cn } from '../lib/utils';
 import type { Admin, SSLMode, SubTheme, TelegramSettings } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
 import { Switch, Tabs } from '../components/ui/Controls';
+import { useConfirm } from '../components/ui/ConfirmModal';
+import { FileDropButton } from '../components/ui/FileDropButton';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
 import { Select } from '../components/ui/Select';
 import { MultiSelect, TagChips } from '../components/ui/MultiSelect';
@@ -108,6 +111,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   const { lang, t } = useI18n();
   const { theme, themeId, setThemeId, accent, setAccent } = useTheme();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const isSuper = currentAdmin.role === 'super_admin';
   const activeThemePreset = THEME_PRESETS.find((p) => p.id === themeId) ?? THEME_PRESETS[0];
   const themeDescKey = (id: ThemeId) => `${id}Desc` as `${ThemeId}Desc`;
@@ -120,6 +124,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   const [subDomain, setSubDomain] = useState('');
   const [strictDomainLock, setStrictDomainLock] = useState(false);
   const [nginxBusy, setNginxBusy] = useState(false);
+  const [nginxDisableBusy, setNginxDisableBusy] = useState(false);
   const [nginxPreview, setNginxPreview] = useState<{
     message: string;
     config: string;
@@ -155,8 +160,6 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   const [subPreviewViewport, setSubPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [subPreviewSrcDoc, setSubPreviewSrcDoc] = useState<string | null>(null);
   const [subPreviewNonce, setSubPreviewNonce] = useState(0);
-  const [dragActive, setDragActive] = useState(false);
-  const subTemplateFileRef = useRef<HTMLInputElement | null>(null);
 
   const [sslMode, setSslMode] = useState<SSLMode>('none');
   const [certPath, setCertPath] = useState('');
@@ -438,6 +441,67 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     }
   };
 
+  const handleDisableNginx = async () => {
+    const ok = await confirm({
+      title: t.settings.disableNginxConfirmTitle,
+      message: t.settings.disableNginxConfirm,
+      confirmLabel: t.settings.disableNginxUnlock,
+      danger: true,
+    });
+    if (!ok) return;
+    setFeedback(null);
+    setNginxDisableBusy(true);
+    try {
+      const resp = await api.disableNginxSettings();
+      setStrictDomainLock(false);
+      setSslMode('none');
+      setNginxPreview(null);
+      setFeedback({ type: 'ok', text: resp.result?.message || t.settings.savedOk });
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['settings-ssl'] });
+    } catch (err) {
+      setFeedback({ type: 'err', text: (err as Error).message });
+    } finally {
+      setNginxDisableBusy(false);
+    }
+  };
+
+  const handleStrictDomainLockToggle = async (next: boolean) => {
+    if (next) {
+      setStrictDomainLock(true);
+      return;
+    }
+    const serverLocked = Boolean(
+      settingsQuery.data?.settings?.strict_domain_lock || settingsQuery.data?.settings?.nginx_active,
+    );
+    const ok = await confirm({
+      title: t.settings.disableNginxConfirmTitle,
+      message: serverLocked ? t.settings.disableNginxConfirm : t.settings.unlockDomainConfirm,
+      confirmLabel: t.confirmAction,
+      danger: serverLocked,
+    });
+    if (!ok) return;
+    if (serverLocked) {
+      setFeedback(null);
+      setNginxDisableBusy(true);
+      try {
+        const resp = await api.disableNginxSettings();
+        setStrictDomainLock(false);
+        setSslMode('none');
+        setNginxPreview(null);
+        setFeedback({ type: 'ok', text: resp.result?.message || t.settings.savedOk });
+        queryClient.invalidateQueries({ queryKey: ['settings'] });
+        queryClient.invalidateQueries({ queryKey: ['settings-ssl'] });
+      } catch (err) {
+        setFeedback({ type: 'err', text: (err as Error).message });
+      } finally {
+        setNginxDisableBusy(false);
+      }
+      return;
+    }
+    setStrictDomainLock(false);
+  };
+
   const generateRandomPanelPath = () => {
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
     let out = 'mg-';
@@ -451,7 +515,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     const clean = panelPathDraft.trim().replace(/^\/+|\/+$/g, '');
     if (!clean) return;
     const confirmMsg = t.settings.changePathConfirm.replace('{path}', clean);
-    if (!window.confirm(confirmMsg)) {
+    if (!(await confirm({ message: confirmMsg, danger: false }))) {
       return;
     }
     setFeedback(null);
@@ -894,13 +958,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     : '';
 
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode; superOnly?: boolean }[] = [
-    { id: 'general', label: t.settings.tabGeneral, icon: <Globe size={14} weight="duotone" />, superOnly: true },
-    { id: 'sub', label: t.settings.tabSub, icon: <Link size={14} weight="bold" />, superOnly: true },
-    { id: 'ssl', label: t.settings.tabSSL, icon: <Lock size={14} weight="duotone" />, superOnly: true },
-    { id: 'api', label: t.settings.tabAPI, icon: <WebhooksLogo size={14} weight="duotone" />, superOnly: true },
-    { id: 'telegram', label: t.settings.tabTelegram, icon: <Robot size={14} weight="duotone" />, superOnly: true },
-    { id: 'backup', label: t.settings.tabBackup, icon: <Database size={14} weight="duotone" />, superOnly: true },
-    { id: 'security', label: t.settings.tabSecurity, icon: <ShieldCheck size={14} weight="duotone" /> },
+    { id: 'general', label: t.settings.tabGeneral, icon: <Globe size={14} />, superOnly: true },
+    { id: 'sub', label: t.settings.tabSub, icon: <Link size={14} />, superOnly: true },
+    { id: 'ssl', label: t.settings.tabSSL, icon: <Lock size={14} />, superOnly: true },
+    { id: 'api', label: t.settings.tabAPI, icon: <WebhooksLogo size={14} />, superOnly: true },
+    { id: 'telegram', label: t.settings.tabTelegram, icon: <Robot size={14} />, superOnly: true },
+    { id: 'backup', label: t.settings.tabBackup, icon: <Database size={14} />, superOnly: true },
+    { id: 'security', label: t.settings.tabSecurity, icon: <ShieldCheck size={14} /> },
   ];
 
   const availableScopes = apiKeysQuery.data?.available_scopes ?? [
@@ -973,7 +1037,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               : 'mg-sharp border-bad/35 bg-bad/10 px-3.5 py-2 text-xs text-bad'
           }
         >
-          {feedback.type === 'ok' && <CheckCircle size={16} weight="duotone" className="shrink-0" />}
+          {feedback.type === 'ok' && <CheckCircle size={16} className="shrink-0" />}
           <span>{feedback.text}</span>
         </div>
       )}
@@ -987,7 +1051,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             <Card className="p-4 sm:p-5 space-y-5">
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                  <Swatches size={15} weight="duotone" className="text-accent" />
+                  <Swatches size={15} className="text-accent" />
                   <span>{t.settings.curatedThemesLabel}</span>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
@@ -1032,7 +1096,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             <Badge tone="neutral">
                               {preset.dark ? t.themes.darkTag : t.themes.lightTag}
                             </Badge>
-                            {selected && <Check size={14} weight="bold" className="text-accent" />}
+                            {selected && <Check size={14} className="text-accent" />}
                           </div>
                         </div>
                         <div className="space-y-0.5">
@@ -1112,7 +1176,24 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 <span className="text-xs font-semibold text-ink">
                   {t.settings.domainsLiveCert}
                 </span>
-                {renderLiveSslBadge()}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone={
+                      settingsQuery.data?.settings?.nginx_active ||
+                      settingsQuery.data?.settings?.strict_domain_lock
+                        ? 'emerald'
+                        : 'neutral'
+                    }
+                    dot
+                  >
+                    {t.settings.nginxStateLabel}:{' '}
+                    {settingsQuery.data?.settings?.nginx_active ||
+                    settingsQuery.data?.settings?.strict_domain_lock
+                      ? t.settings.nginxStateActive
+                      : t.settings.nginxStateDisabled}
+                  </Badge>
+                  {renderLiveSslBadge()}
+                </div>
               </div>
 
               <div className="grid gap-3.5 sm:grid-cols-2">
@@ -1143,7 +1224,8 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               <div className="mg-sharp bg-inset p-3 space-y-2.5">
                 <Switch
                   checked={strictDomainLock}
-                  onChange={setStrictDomainLock}
+                  onChange={handleStrictDomainLockToggle}
+                  disabled={nginxDisableBusy}
                   label={t.settings.strictDomainLockLabel}
                 />
                 <p className="text-[11px] text-inkMuted">
@@ -1159,11 +1241,12 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     disabled={
                       issueSslMutation.isPending ||
                       nginxBusy ||
+                      nginxDisableBusy ||
                       (!panelDomain.trim() && !subDomain.trim())
                     }
                     onClick={() => issueSslMutation.mutate()}
                   >
-                    <Lock size={14} weight="duotone" />
+                    <Lock size={14} />
                     {issueSslMutation.isPending
                       ? t.settings.settingUpNginxSsl
                       : t.settings.verifyDnsSetupSsl}
@@ -1172,7 +1255,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     type="button"
                     variant="secondary"
                     size="sm"
-                    disabled={nginxBusy || (!panelDomain.trim() && !subDomain.trim())}
+                    disabled={nginxBusy || nginxDisableBusy || (!panelDomain.trim() && !subDomain.trim())}
                     onClick={() => handleApplyNginx(true)}
                   >
                     {nginxBusy ? '...' : t.settings.previewNginx}
@@ -1181,12 +1264,22 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={nginxBusy || (!panelDomain.trim() && !subDomain.trim())}
+                    disabled={nginxBusy || nginxDisableBusy || (!panelDomain.trim() && !subDomain.trim())}
                     onClick={() => handleApplyNginx(false)}
                   >
                     {t.settings.applyNginxOnly}
                   </Button>
                 </div>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={nginxDisableBusy || nginxBusy || issueSslMutation.isPending}
+                  onClick={handleDisableNginx}
+                >
+                  <LockOpen size={14} />
+                  {nginxDisableBusy ? t.settings.disablingNginx : t.settings.disableNginxUnlock}
+                </Button>
               </div>
 
               {nginxPreview && (
@@ -1228,7 +1321,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 />
                 {!panelEnabled && (
                   <div className="mg-sharp flex items-start gap-2 border-warn/35 bg-warn/10 px-3 py-2 text-xs text-warn">
-                    <Warning size={16} weight="duotone" className="mt-0.5 shrink-0" />
+                    <Warning size={16} className="mt-0.5 shrink-0" />
                     <span>{t.settings.panelDisabledWarn}</span>
                   </div>
                 )}
@@ -1619,7 +1712,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   variant="secondary"
                   onClick={() => openSubPreview(subCustomMode ? 'custom' : subTheme, subCustomMode)}
                 >
-                  <Eye size={14} weight="duotone" />
+                  <Eye size={14} />
                   {t.settings.livePreviewBtn}
                 </Button>
               </div>
@@ -1651,7 +1744,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                           <span className="rounded-[3px] border border-current/20 px-1.5 py-0.5 text-[10px] font-medium opacity-75">
                             {meta.badge}
                           </span>
-                          {selected && <Check size={14} weight="bold" className="text-accent" />}
+                          {selected && <Check size={14} className="text-accent" />}
                         </span>
                       </div>
                       <p className="mt-2 text-[11px] leading-relaxed opacity-75">
@@ -1677,7 +1770,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                           }}
                           className="inline-flex items-center gap-1 underline hover:opacity-100"
                         >
-                          <Eye size={12} weight="duotone" />
+                          <Eye size={12} />
                           {t.preview}
                         </span>
                       </div>
@@ -1697,7 +1790,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <FileCode size={16} weight="duotone" className="text-inkSecondary" />
+                      <FileCode size={16} className="text-inkSecondary" />
                       {t.settings.customHtmlMode}
                     </span>
                     <div className="flex items-center gap-2">
@@ -1706,7 +1799,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                           {subCustomMode ? t.active : t.settings.savedBadge}
                         </Badge>
                       )}
-                      {subCustomMode && <Check size={15} weight="bold" className="text-accent" />}
+                      {subCustomMode && <Check size={15} className="text-accent" />}
                     </div>
                   </div>
                   <p className="mt-1 text-[11px] text-inkMuted">
@@ -1719,12 +1812,12 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 <div className="mg-sharp space-y-3.5 bg-inset p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                      <Code size={15} weight="bold" className="text-inkSecondary" />
+                      <Code size={15} className="text-inkSecondary" />
                       {t.settings.customHtmlEditor}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="button" size="sm" variant="secondary" onClick={handleDownloadStarterHtml}>
-                        <DownloadSimple size={14} weight="bold" />
+                        <DownloadSimple size={14} />
                         {t.settings.starterHtml}
                       </Button>
                       <Button
@@ -1734,7 +1827,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                         disabled={!customHtmlDraft.trim() && !hasCustomSaved}
                         onClick={() => openSubPreview('custom', Boolean(customHtmlDraft.trim()))}
                       >
-                        <Eye size={14} weight="duotone" />
+                        <Eye size={14} />
                         {t.preview}
                       </Button>
                       <Button
@@ -1750,42 +1843,14 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     </div>
                   </div>
 
-                  <div
-                    onDragOver={(ev) => {
-                      ev.preventDefault();
-                      setDragActive(true);
-                    }}
-                    onDragLeave={() => setDragActive(false)}
-                    onDrop={(ev) => {
-                      ev.preventDefault();
-                      setDragActive(false);
-                      const f = ev.dataTransfer.files?.[0] ?? null;
-                      handleSubTemplateFile(f);
-                    }}
-                    onClick={() => subTemplateFileRef.current?.click()}
-                    className={cn(
-                      'mg-sharp flex cursor-pointer flex-col items-center justify-center gap-1 border-dashed p-4 text-center transition-colors',
-                      dragActive
-                        ? 'border-accent bg-accent/10'
-                        : 'bg-subtle hover:border-accent',
-                    )}
-                  >
-                    <input
-                      ref={subTemplateFileRef}
-                      type="file"
-                      accept=".html,.htm,.tmpl,text/html"
-                      className="hidden"
-                      onChange={(ev) => {
-                        const f = ev.target.files?.[0] ?? null;
-                        handleSubTemplateFile(f);
-                        ev.target.value = '';
-                      }}
-                    />
-                    <UploadSimple size={18} weight="duotone" className="text-inkSecondary" />
-                    <div className="text-xs font-medium text-ink">
-                      {t.settings.dropHtmlHint}
-                    </div>
-                  </div>
+                  <FileDropButton
+                    variant="dropzone"
+                    accept=".html,.htm,.tmpl,text/html"
+                    busy={subTemplateBusy}
+                    label={t.settings.dropHtmlHint}
+                    icon={<UploadSimple size={18} />}
+                    onFileSelect={handleSubTemplateFile}
+                  />
 
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-inkMuted">
@@ -1825,7 +1890,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       disabled={subTemplateBusy || !customHtmlDraft.trim()}
                       onClick={handleSaveCustomHtml}
                     >
-                      <Sparkle size={14} weight="duotone" />
+                      <Sparkle size={14} />
                       {t.settings.validateSaveHtml}
                     </Button>
                   </div>
@@ -1841,7 +1906,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       rel="noopener noreferrer"
                       className="mg-sharp inline-flex h-8 items-center gap-1.5 bg-subtle px-3 text-xs font-medium text-ink hover:border-hairlineHover"
                     >
-                      <ArrowSquareOut size={14} weight="duotone" className="text-inkSecondary" />
+                      <ArrowSquareOut size={14} className="text-inkSecondary" />
                       {t.settings.livePreview}
                     </a>
                   )}
@@ -2016,7 +2081,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                       !uploadKeyPem.trim()
                     }
                   >
-                    <UploadSimple size={14} weight="bold" />
+                    <UploadSimple size={14} />
                     {t.settings.uploadPemBtn}
                   </Button>
                 </div>
@@ -2127,7 +2192,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   {t.settings.oneTimeKeyTitle}
                 </span>
                 <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setRevealedApiKey('')}>
-                  <X size={14} weight="bold" />
+                  <X size={14} />
                 </Button>
               </div>
               <div className="flex gap-2">
@@ -2136,7 +2201,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   size="sm"
                   onClick={() => handleCopy('new-api-key', revealedApiKey)}
                 >
-                  {copiedId === 'new-api-key' ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
+                  {copiedId === 'new-api-key' ? <Check size={14} /> : <Copy size={14} />}
                   {copiedId === 'new-api-key' ? t.copied : t.copy}
                 </Button>
               </div>
@@ -2160,7 +2225,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   setKeyModalOpen(true);
                 }}
               >
-                <Plus size={14} weight="bold" />
+                <Plus size={14} />
                 {t.settings.newApiKey}
               </Button>
             </div>
@@ -2210,7 +2275,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             variant="danger"
                             onClick={() => deleteKeyMutation.mutate(k.id)}
                           >
-                            <Trash size={14} weight="duotone" />
+                            <Trash size={14} />
                             {t.settings.revoke}
                           </Button>
                         </div>
@@ -2236,7 +2301,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   {t.settings.oneTimeKeyTitle}
                 </span>
                 <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setRevealedWhSecret('')}>
-                  <X size={14} weight="bold" />
+                  <X size={14} />
                 </Button>
               </div>
               <div className="flex gap-2">
@@ -2245,7 +2310,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   size="sm"
                   onClick={() => handleCopy('new-wh-secret', revealedWhSecret)}
                 >
-                  {copiedId === 'new-wh-secret' ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
+                  {copiedId === 'new-wh-secret' ? <Check size={14} /> : <Copy size={14} />}
                   {copiedId === 'new-wh-secret' ? t.copied : t.copy}
                 </Button>
               </div>
@@ -2268,7 +2333,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   setWhModalOpen(true);
                 }}
               >
-                <Plus size={14} weight="bold" />
+                <Plus size={14} />
                 {t.settings.newWebhook}
               </Button>
             </div>
@@ -2323,7 +2388,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             onClick={() => testWebhookMutation.mutate(wh.id)}
                             disabled={testWebhookMutation.isPending}
                           >
-                            <PaperPlaneTilt size={14} weight="duotone" />
+                            <PaperPlaneTilt size={14} />
                             {t.settings.testDelivery}
                           </Button>
                           <Button
@@ -2331,7 +2396,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                             variant="danger"
                             onClick={() => deleteWebhookMutation.mutate(wh.id)}
                           >
-                            <Trash size={14} weight="duotone" />
+                            <Trash size={14} />
                           </Button>
                         </div>
                       </td>
@@ -2378,7 +2443,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   }}
                   disabled={testTgReportMutation.isPending || saveTgMutation.isPending}
                 >
-                  <PaperPlaneTilt size={14} weight="duotone" />
+                  <PaperPlaneTilt size={14} />
                   {t.settings.tgSendTestReport}
                 </Button>
                 <Button
@@ -2396,7 +2461,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                   }}
                   disabled={sendTgBackupMutation.isPending || saveTgMutation.isPending}
                 >
-                  <Database size={14} weight="duotone" />
+                  <Database size={14} />
                   {t.settings.tgSendBackupNow}
                 </Button>
               </div>
@@ -2507,7 +2572,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                     }
                   }}
                 >
-                  <Database size={14} weight="duotone" />
+                  <Database size={14} />
                   {t.settings.tgSendBackupNow}
                 </Button>
               </div>
@@ -2631,7 +2696,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
           <SettingsSection title={t.settings.backupTitle} hint={t.settings.backupSubtitle}>
             <Card className="p-4 sm:p-5 space-y-4">
               <Button onClick={handleDownloadBackup} disabled={backupBusy}>
-                <DownloadSimple size={15} weight="bold" />
+                <DownloadSimple size={15} />
                 {t.settings.downloadBackupBtn}
               </Button>
 
@@ -2670,10 +2735,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 <label className="mb-1 block text-xs font-medium text-inkSecondary">
                   {t.settings.selectBackupFile}
                 </label>
-                <Input
-                  type="file"
+                <FileDropButton
+                  variant="dropzone"
                   accept=".mgbak,application/octet-stream"
-                  onChange={(e) => setRestoreFile(e.target.files?.[0] ?? null)}
+                  label={t.settings.selectBackupFile}
+                  selectedName={restoreFile?.name}
+                  disabled={backupBusy}
+                  onFileSelect={(file) => setRestoreFile(file)}
                 />
               </div>
 
@@ -2694,7 +2762,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 disabled={!restoreFile || backupBusy}
                 onClick={() => setRestoreConfirmOpen(true)}
               >
-                <Archive size={16} weight="duotone" />
+                <Archive size={16} />
                 {t.settings.restoreBtn}
               </Button>
             </Card>
@@ -3087,7 +3155,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 variant={subPreviewViewport === 'desktop' ? 'primary' : 'secondary'}
                 onClick={() => setSubPreviewViewport('desktop')}
               >
-                <Desktop size={14} weight="duotone" />
+                <Desktop size={14} />
               </Button>
               <Button
                 type="button"
@@ -3095,7 +3163,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
                 variant={subPreviewViewport === 'mobile' ? 'primary' : 'secondary'}
                 onClick={() => setSubPreviewViewport('mobile')}
               >
-                <DeviceMobile size={14} weight="duotone" />
+                <DeviceMobile size={14} />
               </Button>
               <Button
                 type="button"
@@ -3141,14 +3209,14 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
               {t.cancel}
             </Button>
             <Button variant="danger" onClick={handleConfirmRestore} disabled={backupBusy}>
-              <Archive size={14} weight="duotone" />
+              <Archive size={14} />
               {t.settings.restoreBtn}
             </Button>
           </>
         }
       >
         <div className="flex items-start gap-3 text-xs text-inkSecondary">
-          <Warning size={20} weight="duotone" className="mt-0.5 shrink-0 text-warn" />
+          <Warning size={20} className="mt-0.5 shrink-0 text-warn" />
           <div className="space-y-2">
             <p>{t.settings.restoreConfirmWarn}</p>
             {restoreFile && (

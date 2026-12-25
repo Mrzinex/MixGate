@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Plus, X } from '@phosphor-icons/react';
+import { Check, Plus, X } from '../icons';
 import { cn } from '../../lib/utils';
 
 interface MultiSelectProps {
@@ -34,7 +34,7 @@ export function MultiSelect({ values, onChange, options, className }: MultiSelec
                 : 'border-[var(--border-sharp)] bg-subtle text-inkMuted hover:border-hairlineHover hover:text-ink',
             )}
           >
-            {active && <Check size={12} weight="bold" className="text-accent" />}
+            {active && <Check size={12} className="text-accent" />}
             <span>{opt.label}</span>
           </button>
         );
@@ -111,7 +111,7 @@ export function TagChips({
               onClick={() => onChange(values.filter((v) => v !== tag))}
               className="text-inkMuted hover:text-ink"
             >
-              <X size={12} weight="bold" />
+              <X size={12} />
             </button>
           </span>
         ))}
@@ -132,7 +132,7 @@ export function TagChips({
             onClick={commitDraft}
             className="mg-sharp inline-flex shrink-0 items-center gap-1 rounded-[3px] bg-surface px-1.5 py-0.5 text-[11px] font-medium text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Plus size={12} weight="bold" />
+            <Plus size={12} />
           </button>
         </div>
       </div>

@@ -12,7 +12,7 @@ import {
   Play,
   ShieldCheck,
   WebhooksLogo,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api } from '../lib/api';
 import { getBasePath } from '../lib/basePath';
 import { copyToClipboard } from '../lib/clipboard';
@@ -655,7 +655,7 @@ export function ApiDocsPage() {
             {isBearerActive ? t.apiDocs.authorizedBadge : t.apiDocs.authorizeBtn}
           </Button>
           <Button size="sm" variant="secondary" onClick={handleDownloadSpec} disabled={!spec}>
-            <DownloadSimple size={14} weight="bold" />
+            <DownloadSimple size={14} />
             {t.apiDocs.downloadSpec}
           </Button>
         </div>
@@ -751,7 +751,7 @@ export function ApiDocsPage() {
                   </Badge>
                   {ep.op['x-scope'] && (
                     <Badge tone="emerald">
-                      <ShieldCheck size={11} weight="duotone" />
+                      <ShieldCheck size={11} />
                       <span dir="ltr" className="font-mono">{ep.op['x-scope']}</span>
                     </Badge>
                   )}
@@ -862,7 +862,7 @@ export function ApiDocsPage() {
                           disabled={runner?.pending}
                           onClick={() => handleRunLive(ep)}
                         >
-                          <Play size={13} weight="fill" />
+                          <Play size={13} />
                           {runner?.pending ? t.apiDocs.sending : t.apiDocs.sendRequest}
                         </Button>
                       </div>
@@ -891,7 +891,7 @@ export function ApiDocsPage() {
                       <div>
                         <div className="mb-1.5 flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-inkMuted">
-                            <Code size={13} weight="bold" />
+                            <Code size={13} />
                             {t.apiDocs.codeExamples}
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -911,7 +911,7 @@ export function ApiDocsPage() {
                               className="h-7 w-7 p-0"
                               onClick={() => handleCopy(`snip-${ep.id}`, snippet)}
                             >
-                              {copiedId === `snip-${ep.id}` ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                              {copiedId === `snip-${ep.id}` ? <Check size={13} /> : <Copy size={13} />}
                             </Button>
                           </div>
                         </div>
@@ -934,7 +934,7 @@ export function ApiDocsPage() {
                             className="h-7 w-7 p-0"
                             onClick={() => handleCopy(`resp-${ep.id}`, exampleResp)}
                           >
-                            {copiedId === `resp-${ep.id}` ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                            {copiedId === `resp-${ep.id}` ? <Check size={13} /> : <Copy size={13} />}
                           </Button>
                         </div>
                         <pre
@@ -966,7 +966,7 @@ export function ApiDocsPage() {
           className="flex w-full items-center justify-between gap-2 px-4 py-3 text-start transition-colors hover:bg-subtle/60"
         >
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
-            <WebhooksLogo size={16} weight="duotone" className="text-accent" />
+            <WebhooksLogo size={16} className="text-accent" />
             {t.apiDocs.webhooksTab}
             <Badge tone="neutral" className="font-mono">{webhookEventNames.length}</Badge>
           </span>
@@ -994,7 +994,7 @@ export function ApiDocsPage() {
                   handleCopy('wh-code', webhookLang === 'python' ? PYTHON_WEBHOOK_VERIFY : NODE_WEBHOOK_VERIFY)
                 }
               >
-                {copiedId === 'wh-code' ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                {copiedId === 'wh-code' ? <Check size={13} /> : <Copy size={13} />}
                 {copiedId === 'wh-code' ? t.copied : t.copy}
               </Button>
             </div>
@@ -1120,7 +1120,7 @@ export function ApiDocsPage() {
                 {t.apiDocs.bearerTokenInput}
               </label>
               <div className="relative">
-                <Key size={15} weight="duotone" className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
+                <Key size={15} className="pointer-events-none absolute start-3 top-2.5 text-inkMuted" />
                 <Input
                   type="password"
                   dir="ltr"

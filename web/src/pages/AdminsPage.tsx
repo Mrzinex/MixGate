@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Key, PencilSimple, Plus, Trash, Users } from '@phosphor-icons/react';
+import { Key, PencilSimple, Plus, Trash, Users } from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n/I18nContext';
 import { bytesToGB, formatBytes, gbToBytes } from '../lib/utils';
 import type { Admin, AdminPermissions } from '../types';
 import { Badge, Button, Card, Input, Modal, UnitInput } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
 import { Switch } from '../components/ui/Controls';
 import { DateDurationPicker } from '../components/ui/DateDurationPicker';
 
@@ -52,6 +53,7 @@ type BoolPermKey =
   | 'can_view_docs';
 
 export function AdminsPage({ currentAdmin }: AdminsPageProps) {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
@@ -208,7 +210,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
           <h1 className="text-xl font-semibold tracking-tight text-ink">{t.admins.title}</h1>
         </div>
         <Button size="sm" onClick={openCreate}>
-          <Plus size={14} weight="bold" />
+          <Plus size={14} />
           {t.admins.newAdmin}
         </Button>
       </div>
@@ -266,7 +268,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                   <div>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1 text-inkMuted">
-                        <Users size={13} weight="duotone" /> {t.admins.clients}
+                        <Users size={13} /> {t.admins.clients}
                       </span>
                       <span dir="ltr" className="font-mono text-ink">
                         {admin.client_count} / {admin.max_clients === 0 ? t.unlimited : admin.max_clients}
@@ -295,7 +297,7 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
 
               <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-hairline pt-3">
                 <Button size="sm" variant="secondary" onClick={() => openEdit(admin)}>
-                  <PencilSimple size={14} weight="duotone" />
+                  <PencilSimple size={14} />
                   {t.edit}
                 </Button>
                 <Button
@@ -307,20 +309,20 @@ export function AdminsPage({ currentAdmin }: AdminsPageProps) {
                     setResetTarget(admin);
                   }}
                 >
-                  <Key size={14} weight="duotone" />
+                  <Key size={14} />
                   {t.login.password}
                 </Button>
                 {admin.role !== 'super_admin' && (
                   <Button
                     size="sm"
                     variant="danger"
-                    onClick={() => {
-                      if (window.confirm(`${t.confirmDelete} (${admin.username})`)) {
+                    onClick={async () => {
+                      if (await confirm(`${t.confirmDelete} (${admin.username})`)) {
                         deleteMutation.mutate(admin.id);
                       }
                     }}
                   >
-                    <Trash size={14} weight="duotone" />
+                    <Trash size={14} />
                   </Button>
                 )}
               </div>

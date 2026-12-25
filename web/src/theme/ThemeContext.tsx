@@ -14,11 +14,11 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
-  { id: 'indigo', labelEn: 'Deep Indigo', labelFa: 'نیلی عمیق', dark: true, canvas: '#060A17', accent: '#4F8BFF' },
-  { id: 'obsidian', labelEn: 'Matte Black', labelFa: 'مشکی مات', dark: true, canvas: '#070709', accent: '#F4F4F5' },
-  { id: 'cream', labelEn: 'Cream & Ink', labelFa: 'کرمی و مشکی مات', dark: false, canvas: '#F4EFE6', accent: '#141416' },
-  { id: 'arctic', labelEn: 'Arctic Blue', labelFa: 'آبی سفید', dark: false, canvas: '#F0F6FF', accent: '#0969E6' },
-  { id: 'daylight', labelEn: 'Studio White', labelFa: 'سفید شفاف', dark: false, canvas: '#F8F9FB', accent: '#059669' },
+  { id: 'indigo', labelEn: 'Midnight Slate', labelFa: 'سرمه‌ای آرام', dark: true, canvas: '#0D1117', accent: '#5A8DEE' },
+  { id: 'obsidian', labelEn: 'Matte Graphite', labelFa: 'گرافیت مات', dark: true, canvas: '#0C0C0E', accent: '#DADAE0' },
+  { id: 'cream', labelEn: 'Cream & Ink', labelFa: 'کرمی و ذغالی', dark: false, canvas: '#FAF8F4', accent: '#202227' },
+  { id: 'arctic', labelEn: 'Arctic Mist', labelFa: 'آبی ملایم', dark: false, canvas: '#F5F8FC', accent: '#2563D8' },
+  { id: 'daylight', labelEn: 'Soft Daylight', labelFa: 'روشن ملایم', dark: false, canvas: '#F7F8FA', accent: '#0D8A66' },
 ];
 
 export interface AccentPreset {

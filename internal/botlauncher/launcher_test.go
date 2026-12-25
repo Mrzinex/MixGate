@@ -348,20 +348,27 @@ func TestPreExistingUnitAllowsNonRootInstallWithoutRewrite(t *testing.T) {
 
 	sawEnable := false
 	sawRestart := false
+	sawSudo := false
 	sawDaemonReload := false
 	for _, cmd := range cmdsSnapshot {
-		if strings.Contains(cmd, "sudo -n /usr/bin/systemctl enable mixgate-bot") {
+		if cmd == "systemctl enable mixgate-bot" {
 			sawEnable = true
 		}
-		if strings.Contains(cmd, "sudo -n /usr/bin/systemctl restart mixgate-bot") {
+		if cmd == "systemctl restart mixgate-bot" {
 			sawRestart = true
+		}
+		if strings.HasPrefix(cmd, "sudo ") {
+			sawSudo = true
 		}
 		if strings.Contains(cmd, "daemon-reload") {
 			sawDaemonReload = true
 		}
 	}
 	if !sawEnable || !sawRestart {
-		t.Fatalf("expected sudo -n systemctl enable and restart calls, got: %v", cmdsSnapshot)
+		t.Fatalf("expected direct systemctl enable and restart calls, got: %v", cmdsSnapshot)
+	}
+	if sawSudo {
+		t.Fatalf("expected direct systemctl success to skip sudo fallback, got: %v", cmdsSnapshot)
 	}
 	if sawDaemonReload {
 		t.Fatalf("expected daemon-reload to be skipped when pre-existing unit matched, got: %v", cmdsSnapshot)
@@ -439,5 +446,92 @@ func TestStaleBrokenVenvCleanedBeforeRetryAndPartialStateDetected(t *testing.T) 
 	}
 	if after.JobError != "" || !after.Installed || after.NeedsInstall {
 		t.Fatalf("expected retry install to succeed cleanly, got %+v", after)
+	}
+}
+
+func TestSystemctlDirectPolkitSuccessSkipsSudo(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mixgate-bot")
+	unitFile := filepath.Join(t.TempDir(), "mixgate-bot.service")
+	if err := os.WriteFile(unitFile, []byte("[Unit]\nDescription=MixGate Sales Bot\n"), 0o644); err != nil {
+		t.Fatalf("write unit: %v", err)
+	}
+
+	var cmds []string
+	mgr := NewManager(Options{
+		InstallDir:  dir,
+		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return true },
+		LookPath:    func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		Runner: func(ctx context.Context, workdir string, name string, args ...string) ([]byte, error) {
+			cmds = append(cmds, name+" "+strings.Join(args, " "))
+			if name == "systemctl" && len(args) > 0 && args[0] == "is-system-running" {
+				return []byte("running"), nil
+			}
+			return []byte("ok"), nil
+		},
+	})
+
+	if err := mgr.ServiceAction(context.Background(), "restart"); err != nil {
+		t.Fatalf("expected direct systemctl restart to succeed, got: %v", err)
+	}
+
+	sawDirect := false
+	for _, cmd := range cmds {
+		if cmd == "systemctl restart mixgate-bot" {
+			sawDirect = true
+		}
+		if strings.HasPrefix(cmd, "sudo ") {
+			t.Fatalf("expected no sudo call when direct systemctl succeeds, got: %v", cmds)
+		}
+	}
+	if !sawDirect {
+		t.Fatalf("expected direct systemctl restart call, got: %v", cmds)
+	}
+}
+
+func TestSystemctlFallsBackToSudoWhenDirectFails(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mixgate-bot")
+	unitFile := filepath.Join(t.TempDir(), "mixgate-bot.service")
+	if err := os.WriteFile(unitFile, []byte("[Unit]\nDescription=MixGate Sales Bot\n"), 0o644); err != nil {
+		t.Fatalf("write unit: %v", err)
+	}
+
+	var cmds []string
+	mgr := NewManager(Options{
+		InstallDir:  dir,
+		ServiceFile: unitFile,
+		IsNonRoot:   func() bool { return true },
+		LookPath:    func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		Runner: func(ctx context.Context, workdir string, name string, args ...string) ([]byte, error) {
+			cmds = append(cmds, name+" "+strings.Join(args, " "))
+			if name == "systemctl" && len(args) > 0 && args[0] == "is-system-running" {
+				return []byte("running"), nil
+			}
+			if name == "systemctl" && len(args) >= 2 && args[0] == "restart" {
+				return []byte("Interactive authentication required."), errors.New("exit status 1")
+			}
+			if name == "sudo" && len(args) >= 4 && args[0] == "-n" && args[1] == "/usr/bin/systemctl" && args[2] == "restart" {
+				return []byte("ok"), nil
+			}
+			return []byte("unexpected"), errors.New("unexpected command")
+		},
+	})
+
+	if err := mgr.ServiceAction(context.Background(), "restart"); err != nil {
+		t.Fatalf("expected sudo fallback to succeed, got: %v", err)
+	}
+
+	directIdx := -1
+	sudoIdx := -1
+	for i, cmd := range cmds {
+		if cmd == "systemctl restart mixgate-bot" {
+			directIdx = i
+		}
+		if cmd == "sudo -n /usr/bin/systemctl restart mixgate-bot" {
+			sudoIdx = i
+		}
+	}
+	if directIdx < 0 || sudoIdx < 0 || directIdx >= sudoIdx {
+		t.Fatalf("expected direct systemctl attempt before sudo -n fallback, got: %v", cmds)
 	}
 }

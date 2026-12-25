@@ -17,19 +17,21 @@ import {
   TerminalWindow,
   Trash,
   Warning,
-} from '@phosphor-icons/react';
+} from '../components/icons';
 import { api, ApiError } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { useI18n } from '../i18n/I18nContext';
 import { formatBytes } from '../lib/utils';
 import type { EnrollTokenResponse, NodeServer } from '../types';
 import { Badge, Button, Card, Input, Modal } from '../components/ui/Primitives';
+import { useConfirm } from '../components/ui/ConfirmModal';
 import { Tabs } from '../components/ui/Controls';
 import { NodePanelsTab } from '../components/NodePanelsTab';
 
 type NodesTab = 'servers' | 'panels';
 
 export function NodesPage() {
+  const confirm = useConfirm();
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<NodesTab>('servers');
@@ -196,7 +198,7 @@ export function NodesPage() {
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="mg-sharp flex h-9 w-9 items-center justify-center bg-subtle text-inkSecondary">
-              <HardDrives size={18} weight="duotone" />
+              <HardDrives size={18} />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -231,13 +233,13 @@ export function NodesPage() {
               size="sm"
               variant="ghost"
               className="h-8 w-8 p-0 hover:bg-bad/10 hover:text-bad"
-              onClick={() => {
-                if (window.confirm(`${t.nodes.revokeConfirm} "${node.name}"?`)) {
+              onClick={async () => {
+                if (await confirm(`${t.nodes.revokeConfirm} "${node.name}"?`)) {
                   deleteNodeMutation.mutate(node.id);
                 }
               }}
             >
-              <Trash size={15} weight="duotone" />
+              <Trash size={15} />
             </Button>
           </div>
         </div>
@@ -289,7 +291,7 @@ export function NodesPage() {
               {isUpdating ? (
                 <CircleNotch size={14} className="animate-spin" />
               ) : (
-                <CloudArrowDown size={14} weight="duotone" />
+                <CloudArrowDown size={14} />
               )}
               {t.nodes.updateNow}
             </Button>
@@ -312,7 +314,7 @@ export function NodesPage() {
             className="mg-sharp flex w-full items-center justify-between bg-subtle px-3.5 py-2 text-xs text-inkSecondary transition-colors hover:border-hairlineHover hover:text-ink"
           >
             <span className="flex items-center gap-1.5">
-              <Lock size={14} weight="duotone" className="text-accent" />
+              <Lock size={14} className="text-accent" />
               {t.nodes.mtlsDetails}
             </span>
             {mtlsOpen ? (
@@ -334,9 +336,9 @@ export function NodesPage() {
                     }
                   >
                     {fpVisible ? (
-                      <EyeSlash size={14} weight="duotone" />
+                      <EyeSlash size={14} />
                     ) : (
-                      <Eye size={14} weight="duotone" />
+                      <Eye size={14} />
                     )}
                     {fpVisible ? t.nodes.hide : t.nodes.reveal}
                   </Button>
@@ -346,7 +348,7 @@ export function NodesPage() {
                       variant="ghost"
                       onClick={() => handleCopy(node.cert_fingerprint)}
                     >
-                      <Copy size={14} weight="duotone" />
+                      <Copy size={14} />
                     </Button>
                   )}
                 </div>
@@ -365,7 +367,7 @@ export function NodesPage() {
                 className="mg-sharp flex w-full items-center justify-between border-warn/35 bg-warn/10 px-3 py-2 text-xs text-warn transition-colors"
               >
                 <span className="flex items-center gap-1.5">
-                  <Warning size={14} weight="duotone" />
+                  <Warning size={14} />
                   {t.info.errorLogs} ({node.error_logs.length})
                 </span>
                 {expanded ? (
@@ -411,14 +413,14 @@ export function NodesPage() {
               {updateAllMutation.isPending ? (
                 <CircleNotch size={14} className="animate-spin" />
               ) : (
-                <CloudArrowDown size={14} weight="duotone" />
+                <CloudArrowDown size={14} />
               )}
               {t.nodes.updateAllNodes} ({outdatedOnlineCount})
             </Button>
           )}
           {tab === 'servers' && (
             <Button size="sm" onClick={openEnrollModal}>
-              <Plus size={14} weight="bold" />
+              <Plus size={14} />
               {t.nodes.addNode}
             </Button>
           )}
@@ -506,7 +508,7 @@ export function NodesPage() {
                   {t.cancel}
                 </Button>
                 <Button type="submit" disabled={createTokenMutation.isPending}>
-                  <TerminalWindow size={15} weight="duotone" />
+                  <TerminalWindow size={15} />
                   {createTokenMutation.isPending ? t.nodes.generating : t.nodes.generateCmd}
                 </Button>
               </div>
@@ -516,7 +518,7 @@ export function NodesPage() {
               <div className="mg-sharp flex items-center justify-between bg-subtle px-3.5 py-2.5 text-xs">
                 <span className="font-semibold text-ink">{enrollData.node_name}</span>
                 <Badge tone={remainingSec > 0 ? 'amber' : 'rose'}>
-                  <Clock size={12} weight="duotone" />
+                  <Clock size={12} />
                   {remainingSec > 0
                     ? `${t.nodes.expiresIn} ${formatMMSS(remainingSec)}`
                     : t.nodes.expired}
@@ -540,7 +542,7 @@ export function NodesPage() {
                   variant={copied ? 'primary' : 'secondary'}
                   onClick={() => handleCopy(enrollData.command)}
                 >
-                  {copied ? <Check size={14} weight="bold" /> : <Copy size={14} weight="duotone" />}
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
                   {copied ? t.copied : t.copy}
                 </Button>
                 <Button onClick={() => setEnrollModalOpen(false)}>{t.close}</Button>

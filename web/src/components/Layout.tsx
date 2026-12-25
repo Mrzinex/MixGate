@@ -21,12 +21,13 @@ import {
   Users,
   X,
   type Icon,
-} from '@phosphor-icons/react';
+} from './icons';
 import type { Admin } from '../types';
 import { useI18n } from '../i18n/I18nContext';
 import { canAccessSection, type SectionKey } from '../lib/permissions';
 import { cn } from '../lib/utils';
 import { BrandLogo } from './BrandLogo';
+import { Tooltip } from './ui/Tooltip';
 
 interface LayoutProps {
   admin: Admin;
@@ -162,7 +163,7 @@ function NavSearch({
                 )}
               >
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-inset">
-                  <ItemIcon size={16} weight={idx === cursor ? 'fill' : 'duotone'} />
+                  <ItemIcon size={16} />
                 </span>
                 <span className="flex-1 truncate">{item.label}</span>
                 {idx === cursor && <ArrowElbowDownLeft size={14} mirrored={isRTL} className="text-inkMuted" />}
@@ -266,7 +267,7 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
                             isActive ? 'bg-accent text-accentFg' : 'bg-inset text-inkMuted',
                           )}
                         >
-                          <ItemIcon size={16} weight={isActive ? 'fill' : 'duotone'} />
+                          <ItemIcon size={16} />
                         </span>
                         <span className="truncate">{t.nav[item.key]}</span>
                       </>
@@ -296,15 +297,16 @@ export function Layout({ admin, onLogout, children }: LayoutProps) {
           >
             <GithubLogo size={16} />
           </a>
-          <button
-            type="button"
-            onClick={onLogout}
-            aria-label={t.signOut}
-            title={t.signOut}
-            className="flex h-8 w-8 items-center justify-center rounded-[9px] text-inkMuted transition-colors hover:bg-bad/10 hover:text-bad"
-          >
-            <SignOut size={16} mirrored={isRTL} />
-          </button>
+          <Tooltip content={t.signOut}>
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label={t.signOut}
+              className="flex h-8 w-8 items-center justify-center rounded-[9px] text-inkMuted transition-colors hover:bg-bad/10 hover:text-bad"
+            >
+              <SignOut size={16} mirrored={isRTL} />
+            </button>
+          </Tooltip>
         </div>
       </div>
     </div>

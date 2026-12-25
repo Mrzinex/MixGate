@@ -1,10 +1,14 @@
-import type { SVGProps } from 'react';
+import type { ComponentType, SVGProps } from 'react';
+import { cn } from '../../lib/utils';
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
-  size?: number;
+  size?: number | string;
+  mirrored?: boolean;
 }
 
-export function GithubIcon({ size = 18, className, ...props }: IconProps) {
+export type Icon = ComponentType<IconProps>;
+
+export function GithubIcon({ size = 18, mirrored = false, className, ...props }: IconProps) {
   return (
     <svg
       width={size}
@@ -12,7 +16,7 @@ export function GithubIcon({ size = 18, className, ...props }: IconProps) {
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
-      className={className}
+      className={cn('shrink-0', mirrored && 'scale-x-[-1]', className)}
       {...props}
     >
       <path

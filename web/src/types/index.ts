@@ -33,6 +33,7 @@ export interface PanelSettings {
   panel_domain: string;
   sub_domain: string;
   strict_domain_lock?: boolean;
+  nginx_active?: boolean;
   panel_path?: string;
   effective_sub_host: string;
   effective_sub_url: string;

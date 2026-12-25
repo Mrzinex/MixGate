@@ -1,17 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
   ArrowCounterClockwise,
   CalendarPlus,
+  CaretDown,
   Check,
   Copy,
+  DownloadSimple,
+  Globe,
+  Lightning,
+  PaperPlaneTilt,
   PencilSimple,
   Power,
   QrCode,
+  ShieldCheck,
   X,
-} from '@phosphor-icons/react';
-import type { ClientItem } from '../types';
+} from './icons';
+import type { ClientItem, ExportedConfigItem } from '../types';
 import { api } from '../lib/api';
 import { copyToClipboard } from '../lib/clipboard';
 import { cn, formatBytes } from '../lib/utils';
@@ -62,6 +68,124 @@ function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+type ProtocolCategoryKey = 'v2ray' | 'wireguard' | 'mtproto' | 'classic';
+
+interface GroupedConfigSection {
+  key: ProtocolCategoryKey;
+  items: ExportedConfigItem[];
+  copyText: string;
+}
+
+const V2RAY_SCHEMES = ['vless://', 'vmess://', 'trojan://', 'ss://', 'hy2://', 'hysteria2://', 'hysteria://', 'tuic://'];
+const V2RAY_PROTOS = new Set(['vless', 'vmess', 'trojan', 'shadowsocks', 'ss', 'hy2', 'hysteria2', 'hysteria', 'tuic']);
+
+function isWireGuardConfig(item: ExportedConfigItem): boolean {
+  const file = (item.filename || '').toLowerCase();
+  const proto = (item.protocol || item.remote_protocol || '').toLowerCase();
+  const uri = (item.share_uri || '').trim().toLowerCase();
+  const content = item.content || '';
+  return (
+    file.endsWith('.conf') ||
+    proto === 'wireguard' ||
+    proto === 'amneziawg' ||
+    uri.startsWith('wireguard://') ||
+    (content.includes('[Interface]') && content.includes('[Peer]'))
+  );
+}
+
+function isMtprotoConfig(item: ExportedConfigItem): boolean {
+  const uri = (item.share_uri || '').trim().toLowerCase();
+  const proto = (item.protocol || item.remote_protocol || '').toLowerCase();
+  return (
+    uri.startsWith('tg://') ||
+    uri.startsWith('https://t.me/proxy') ||
+    uri.startsWith('http://t.me/proxy') ||
+    proto === 'mtproto'
+  );
+}
+
+function classifyConfigCategory(item: ExportedConfigItem): ProtocolCategoryKey {
+  if (isMtprotoConfig(item)) return 'mtproto';
+  if (isWireGuardConfig(item)) return 'wireguard';
+  const uri = (item.share_uri || '').trim().toLowerCase();
+  if (V2RAY_SCHEMES.some((s) => uri.startsWith(s))) return 'v2ray';
+  const proto = (item.protocol || item.remote_protocol || '').toLowerCase();
+  if (V2RAY_PROTOS.has(proto)) return 'v2ray';
+  return 'classic';
+}
+
+function getConfigDisplayPayload(item: ExportedConfigItem): string {
+  if (isWireGuardConfig(item) && (item.content || '').trim()) {
+    return item.content.trim();
+  }
+  return (item.share_uri || '').trim() || (item.content || '').trim();
+}
+
+function getConfigBadgeLabel(item: ExportedConfigItem): string {
+  if (isMtprotoConfig(item)) return 'MTProto';
+  if (isWireGuardConfig(item)) {
+    const proto = (item.protocol || '').toLowerCase();
+    const file = (item.filename || '').toLowerCase();
+    return proto === 'amneziawg' || file.includes('awg') ? 'AmneziaWG' : 'WireGuard';
+  }
+  const uri = (item.share_uri || '').trim().toLowerCase();
+  if (uri.includes('://')) {
+    const scheme = uri.slice(0, uri.indexOf('://'));
+    if (scheme === 'ss') return 'SHADOWSOCKS';
+    return scheme.toUpperCase();
+  }
+  const file = (item.filename || '').toLowerCase();
+  if (file.endsWith('.ovpn')) return 'OpenVPN';
+  if (file.endsWith('.mobileconfig')) return 'Apple Profile';
+  if (item.protocol) return String(item.protocol).toUpperCase();
+  if (item.remote_protocol) return String(item.remote_protocol).toUpperCase();
+  return 'CONFIG';
+}
+
+function buildGroupCopyPayload(key: ProtocolCategoryKey, items: ExportedConfigItem[]): string {
+  const parts = items.map(getConfigDisplayPayload).filter(Boolean);
+  if (parts.length === 0) return '';
+  const multiline = key === 'wireguard' || parts.some((p) => p.includes('\n'));
+  return parts.join(multiline ? '\n\n' : '\n');
+}
+
+function buildAllConfigsPayload(configs: ExportedConfigItem[]): string {
+  const uriLines: string[] = [];
+  const wgBlocks: string[] = [];
+  const otherBlocks: string[] = [];
+  for (const item of configs) {
+    const cat = classifyConfigCategory(item);
+    const uri = (item.share_uri || '').trim();
+    const content = (item.content || '').trim();
+    if (uri && !uri.includes('\n') && cat !== 'wireguard') {
+      uriLines.push(uri);
+      continue;
+    }
+    if (cat === 'wireguard' && content) {
+      wgBlocks.push(content);
+      continue;
+    }
+    if (content) {
+      otherBlocks.push(content);
+    }
+  }
+  if (uriLines.length > 0) return uriLines.join('\n');
+  if (wgBlocks.length > 0) return wgBlocks.join('\n\n');
+  return otherBlocks.join('\n\n');
+}
+
+function triggerFileDownload(filename: string, content: string) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || 'config.conf';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export function ClientInfoDrawer({
   client,
   onClose,
@@ -75,6 +199,10 @@ export function ClientInfoDrawer({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showQR, setShowQR] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [activeConfigQRKey, setActiveConfigQRKey] = useState<string | null>(null);
+  const [activeConfigQRPayload, setActiveConfigQRPayload] = useState('');
+  const [configQRDataUrl, setConfigQRDataUrl] = useState('');
 
   const exportQuery = useQuery({
     queryKey: ['client-export-drawer', client?.id],
@@ -83,6 +211,64 @@ export function ClientInfoDrawer({
   });
 
   const subUrl = exportQuery.data?.sub_url || '';
+  const exportedConfigs = useMemo(
+    () => exportQuery.data?.configs ?? [],
+    [exportQuery.data?.configs],
+  );
+
+  const configGroups = useMemo<GroupedConfigSection[]>(() => {
+    const order: ProtocolCategoryKey[] = ['v2ray', 'wireguard', 'mtproto', 'classic'];
+    const buckets: Record<ProtocolCategoryKey, ExportedConfigItem[]> = {
+      v2ray: [],
+      wireguard: [],
+      mtproto: [],
+      classic: [],
+    };
+    for (const item of exportedConfigs) {
+      buckets[classifyConfigCategory(item)].push(item);
+    }
+    return order
+      .filter((key) => buckets[key].length > 0)
+      .map((key) => ({
+        key,
+        items: buckets[key],
+        copyText: buildGroupCopyPayload(key, buckets[key]),
+      }));
+  }, [exportedConfigs]);
+
+  const allConfigsText = useMemo(
+    () => buildAllConfigsPayload(exportedConfigs),
+    [exportedConfigs],
+  );
+
+  const groupKeysSignature = configGroups.map((g) => g.key).join(',');
+
+  useEffect(() => {
+    const next: Record<string, boolean> = {};
+    configGroups.forEach((g, idx) => {
+      next[g.key] = idx === 0;
+    });
+    setOpenGroups(next);
+    setActiveConfigQRKey(null);
+    setActiveConfigQRPayload('');
+    setConfigQRDataUrl('');
+  }, [client?.id, groupKeysSignature]);
+
+  useEffect(() => {
+    if (!activeConfigQRKey || !activeConfigQRPayload) {
+      setConfigQRDataUrl('');
+      return;
+    }
+    let active = true;
+    QRCode.toDataURL(activeConfigQRPayload, { width: 200, margin: 1 })
+      .then((url) => {
+        if (active) setConfigQRDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeConfigQRKey, activeConfigQRPayload]);
 
   useEffect(() => {
     if (!showQR || !subUrl) {
@@ -163,8 +349,41 @@ export function ClientInfoDrawer({
     const ok = await copyToClipboard(text);
     if (ok) {
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1500);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
     }
+  };
+
+  const toggleGroup = (key: ProtocolCategoryKey) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleConfigQR = (rowKey: string, payload: string) => {
+    if (activeConfigQRKey === rowKey) {
+      setActiveConfigQRKey(null);
+      setActiveConfigQRPayload('');
+      return;
+    }
+    setActiveConfigQRKey(rowKey);
+    setActiveConfigQRPayload(payload);
+  };
+
+  const groupMeta: Record<ProtocolCategoryKey, { title: string; icon: JSX.Element }> = {
+    v2ray: {
+      title: t.clients.protocolGroupV2ray,
+      icon: <Lightning size={13} />,
+    },
+    wireguard: {
+      title: t.clients.protocolGroupWireguard,
+      icon: <ShieldCheck size={13} />,
+    },
+    mtproto: {
+      title: t.clients.protocolGroupMtproto,
+      icon: <PaperPlaneTilt size={13} />,
+    },
+    classic: {
+      title: t.clients.protocolGroupClassic,
+      icon: <Globe size={13} />,
+    },
   };
 
   return (
@@ -354,21 +573,35 @@ export function ClientInfoDrawer({
 
           {subUrl && (
             <div>
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-inkMuted">
                   {t.clients.subscriptionSection}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button size="sm" variant="secondary" onClick={() => handleCopy(subUrl, 'sub')}>
                     {copiedKey === 'sub' ? (
-                      <Check size={13} weight="bold" className="text-accent" />
+                      <Check size={13} className="text-accent" />
                     ) : (
-                      <Copy size={13} weight="bold" />
+                      <Copy size={13} />
                     )}
-                    {t.copy}
+                    {copiedKey === 'sub' ? t.copied : t.clients.copySubscriptionLink}
                   </Button>
+                  {allConfigsText && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => handleCopy(allConfigsText, 'all-configs')}
+                    >
+                      {copiedKey === 'all-configs' ? (
+                        <Check size={13} />
+                      ) : (
+                        <Copy size={13} />
+                      )}
+                      {copiedKey === 'all-configs' ? t.copied : t.clients.copyAllConfigs}
+                    </Button>
+                  )}
                   <Button size="sm" variant="secondary" onClick={() => setShowQR((v) => !v)}>
-                    <QrCode size={13} weight="bold" />
+                    <QrCode size={13} />
                     QR
                   </Button>
                 </div>
@@ -386,6 +619,201 @@ export function ClientInfoDrawer({
                   <img src={qrDataUrl} alt="Subscription QR" className="h-44 w-44" />
                 </div>
               )}
+            </div>
+          )}
+
+          {configGroups.length > 0 && (
+            <div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-inkMuted">
+                  {t.clients.configsSection} ({exportedConfigs.length})
+                </span>
+                {allConfigsText && !subUrl && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => handleCopy(allConfigsText, 'all-configs')}
+                  >
+                    {copiedKey === 'all-configs' ? (
+                      <Check size={13} />
+                    ) : (
+                      <Copy size={13} />
+                    )}
+                    {copiedKey === 'all-configs' ? t.copied : t.clients.copyAllConfigs}
+                  </Button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {configGroups.map((group) => {
+                  const isOpen = Boolean(openGroups[group.key]);
+                  const meta = groupMeta[group.key];
+                  const groupCopyId = `group-${group.key}`;
+                  return (
+                    <div
+                      key={group.key}
+                      className="mg-sharp overflow-hidden border border-hairline bg-inset"
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isOpen}
+                        onClick={() => toggleGroup(group.key)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleGroup(group.key);
+                          }
+                        }}
+                        className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 transition-colors hover:bg-subtle/60"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-accent/15 text-accent">
+                            {meta.icon}
+                          </span>
+                          <span className="truncate text-xs font-semibold text-ink">
+                            {meta.title}
+                          </span>
+                          <span className="mg-sharp shrink-0 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-inkMuted">
+                            {group.items.length}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {group.copyText && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleCopy(group.copyText, groupCopyId);
+                              }}
+                            >
+                              {copiedKey === groupCopyId ? (
+                                <Check size={12} className="text-accent" />
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                              {copiedKey === groupCopyId ? t.copied : t.copy}
+                            </Button>
+                          )}
+                          <CaretDown
+                            size={14}
+                            className={cn(
+                              'text-inkMuted transition-transform duration-200',
+                              isOpen && 'rotate-180 text-ink',
+                            )}
+                          />
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="divide-y divide-hairline border-t border-hairline bg-surface/40">
+                          {group.items.map((item, idx) => {
+                            const rowKey = `${group.key}-${idx}`;
+                            const payload = getConfigDisplayPayload(item);
+                            const wg = isWireGuardConfig(item);
+                            const mtproto = isMtprotoConfig(item);
+                            const isMultiline = wg || payload.includes('\n');
+                            const openHref = mtproto ? (item.share_uri || '').trim() : '';
+                            const downloadable =
+                              wg ||
+                              (item.filename || '').toLowerCase().endsWith('.ovpn') ||
+                              (item.filename || '').toLowerCase().endsWith('.mobileconfig');
+                            return (
+                              <div key={rowKey} className="space-y-2 px-3 py-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <span className="truncate font-medium text-ink">
+                                      {item.label}
+                                    </span>
+                                    <Badge tone="neutral">{getConfigBadgeLabel(item)}</Badge>
+                                    {item.is_remote && item.remote_panel_name && (
+                                      <Badge tone="neutral">{item.remote_panel_name}</Badge>
+                                    )}
+                                  </div>
+                                  <div className="flex shrink-0 flex-wrap items-center gap-1">
+                                    {openHref && (
+                                      <a
+                                        href={openHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="mg-sharp inline-flex items-center gap-1 bg-accent px-2 py-1 text-[11px] font-medium text-white transition-opacity hover:opacity-90"
+                                      >
+                                        <PaperPlaneTilt size={12} />
+                                        {t.clients.openInTelegram}
+                                      </a>
+                                    )}
+                                    {downloadable && item.content && (
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={() =>
+                                          triggerFileDownload(
+                                            item.filename || (wg ? 'wireguard.conf' : 'config.txt'),
+                                            item.content,
+                                          )
+                                        }
+                                      >
+                                        <DownloadSimple size={12} />
+                                        {wg ? t.clients.downloadConf : t.download}
+                                      </Button>
+                                    )}
+                                    {payload && (
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={() => handleCopy(payload, rowKey)}
+                                      >
+                                        {copiedKey === rowKey ? (
+                                          <Check size={12} className="text-accent" />
+                                        ) : (
+                                          <Copy size={12} />
+                                        )}
+                                        {copiedKey === rowKey ? t.copied : t.copy}
+                                      </Button>
+                                    )}
+                                    {payload && (
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={() => toggleConfigQR(rowKey, payload)}
+                                      >
+                                        <QrCode size={12} />
+                                        QR
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                                {payload && (
+                                  <div
+                                    dir="ltr"
+                                    className={cn(
+                                      'mg-sharp bg-inset px-2.5 py-2 font-mono text-[11px] text-inkSecondary',
+                                      isMultiline
+                                        ? 'max-h-40 overflow-auto whitespace-pre-wrap break-words'
+                                        : 'truncate',
+                                    )}
+                                  >
+                                    {payload}
+                                  </div>
+                                )}
+                                {activeConfigQRKey === rowKey && configQRDataUrl && (
+                                  <div className="mg-sharp flex justify-center bg-white p-2.5">
+                                    <img
+                                      src={configQRDataUrl}
+                                      alt={`${item.label} QR`}
+                                      className="h-40 w-40"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -420,15 +848,15 @@ export function ClientInfoDrawer({
         {canEdit && (
           <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-[var(--border-glass)] px-5 py-3">
             <Button size="sm" variant="secondary" onClick={() => onResetTraffic(client)}>
-              <ArrowCounterClockwise size={14} weight="bold" />
+              <ArrowCounterClockwise size={14} />
               {t.clients.resetTraffic}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onAddDays(client, 30)}>
-              <CalendarPlus size={14} weight="bold" />
+              <CalendarPlus size={14} />
               {t.clients.add30Days}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onToggle(client)}>
-              <Power size={14} weight="bold" />
+              <Power size={14} />
               {client.enabled ? t.disable : t.enable}
             </Button>
             <Button
@@ -439,7 +867,7 @@ export function ClientInfoDrawer({
                 onEdit(client);
               }}
             >
-              <PencilSimple size={14} weight="bold" />
+              <PencilSimple size={14} />
               {t.edit}
             </Button>
           </div>

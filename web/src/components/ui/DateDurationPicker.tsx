@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarBlank, CaretLeft, CaretRight, X } from '@phosphor-icons/react';
+import { CalendarBlank, CaretLeft, CaretRight, X } from '../icons';
 import { cn } from '../../lib/utils';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -172,7 +172,7 @@ export function DateDurationPicker({
           )}
         >
           <span className="flex items-center gap-2 truncate">
-            <CalendarBlank size={14} weight="duotone" className="shrink-0 text-inkMuted" />
+            <CalendarBlank size={14} className="shrink-0 text-inkMuted" />
             {value ? (
               <span dir="ltr" className="font-mono text-xs text-ink">
                 {value}
@@ -196,7 +196,7 @@ export function DateDurationPicker({
               }}
               className="rounded p-0.5 text-inkMuted hover:bg-panel hover:text-ink"
             >
-              <X size={12} weight="bold" />
+              <X size={12} />
             </span>
           )}
         </button>
@@ -213,7 +213,7 @@ export function DateDurationPicker({
               onClick={prevMonth}
               className="rounded-[6px] p-1 text-inkMuted hover:bg-subtle hover:text-ink"
             >
-              <CaretLeft size={14} weight="bold" />
+              <CaretLeft size={14} />
             </button>
             <div className="text-xs font-semibold text-ink">
               {MONTHS_EN[viewMonth]} {viewYear}
@@ -223,7 +223,7 @@ export function DateDurationPicker({
               onClick={nextMonth}
               className="rounded-[6px] p-1 text-inkMuted hover:bg-subtle hover:text-ink"
             >
-              <CaretRight size={14} weight="bold" />
+              <CaretRight size={14} />
             </button>
           </div>
 
