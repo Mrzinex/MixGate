@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -19,7 +20,6 @@ import (
 	"github.com/9seconds/mtg/v2/antireplay"
 	"github.com/9seconds/mtg/v2/essentials"
 	"github.com/9seconds/mtg/v2/ipblocklist"
-	"github.com/9seconds/mtg/v2/logger"
 	"github.com/9seconds/mtg/v2/mtglib"
 	"github.com/9seconds/mtg/v2/network"
 
@@ -35,8 +35,10 @@ type InboundSettings struct {
 	ListenIP      string `json:"listen_ip,omitempty"`
 	PublicIPv4    string `json:"public_ipv4,omitempty"`
 	PublicIPv6    string `json:"public_ipv6,omitempty"`
-	Concurrency   uint   `json:"concurrency,omitempty"`
-	PreferIP      string `json:"prefer_ip,omitempty"`
+	Concurrency        uint   `json:"concurrency,omitempty"`
+	PreferIP           string `json:"prefer_ip,omitempty"`
+	DomainFrontingHost string `json:"domain_fronting_host,omitempty"`
+	DomainFrontingPort uint   `json:"domain_fronting_port,omitempty"`
 }
 
 type ClientConfig struct {
@@ -236,6 +238,11 @@ func FetchMiddleProxyConfig(ctx context.Context) (string, error) {
 	return string(body), nil
 }
 
+var (
+	_ essentials.Conn = (*countingConn)(nil)
+	_ essentials.Conn = (*countingDualConn)(nil)
+)
+
 type countingConn struct {
 	essentials.Conn
 	rxBytes *atomic.Int64
@@ -256,6 +263,20 @@ func (c *countingConn) Write(p []byte) (int, error) {
 		c.txBytes.Add(int64(n))
 	}
 	return n, err
+}
+
+func (c *countingConn) CloseRead() error {
+	if c.Conn == nil {
+		return nil
+	}
+	return c.Conn.CloseRead()
+}
+
+func (c *countingConn) CloseWrite() error {
+	if c.Conn == nil {
+		return nil
+	}
+	return c.Conn.CloseWrite()
 }
 
 func WrapCountingConn(conn net.Conn, rxBytes, txBytes *atomic.Int64) essentials.Conn {
@@ -296,6 +317,12 @@ func (n *countingNetwork) NativeDialer() *net.Dialer {
 	return n.base.NativeDialer()
 }
 
+type allowAllIPList struct{}
+
+func (allowAllIPList) Shutdown()            {}
+func (allowAllIPList) Run(time.Duration)    {}
+func (allowAllIPList) Contains(net.IP) bool { return true }
+
 type metricsEventStream struct {
 	activeConns *atomic.Int64
 }
@@ -314,17 +341,110 @@ func (m *metricsEventStream) Send(ctx context.Context, evt mtglib.Event) {
 	}
 }
 
+type stdMTGLogger struct {
+	prefix string
+	fields []string
+}
+
+func newStdMTGLogger(prefix string) mtglib.Logger {
+	return &stdMTGLogger{prefix: prefix}
+}
+
+func (l *stdMTGLogger) cloneWith(extra string) *stdMTGLogger {
+	next := make([]string, len(l.fields), len(l.fields)+1)
+	copy(next, l.fields)
+	if extra != "" {
+		next = append(next, extra)
+	}
+	return &stdMTGLogger{prefix: l.prefix, fields: next}
+}
+
+func (l *stdMTGLogger) Named(name string) mtglib.Logger {
+	if name == "" {
+		return l
+	}
+	p := name
+	if l.prefix != "" {
+		p = l.prefix + "." + name
+	}
+	cp := l.cloneWith("")
+	cp.prefix = p
+	return cp
+}
+
+func (l *stdMTGLogger) BindInt(name string, value int) mtglib.Logger {
+	return l.cloneWith(fmt.Sprintf("%s=%d", name, value))
+}
+
+func (l *stdMTGLogger) BindStr(name, value string) mtglib.Logger {
+	if strings.Contains(strings.ToLower(name), "secret") {
+		value = "[redacted]"
+	}
+	return l.cloneWith(fmt.Sprintf("%s=%s", name, value))
+}
+
+func (l *stdMTGLogger) BindJSON(name, value string) mtglib.Logger {
+	if strings.Contains(strings.ToLower(name), "secret") {
+		value = "[redacted]"
+	}
+	return l.cloneWith(fmt.Sprintf("%s=%s", name, value))
+}
+
+func (l *stdMTGLogger) formatFields() string {
+	if len(l.fields) == 0 {
+		return ""
+	}
+	return " [" + strings.Join(l.fields, " ") + "]"
+}
+
+func (l *stdMTGLogger) Printf(format string, args ...any) {
+	log.Printf("%s: %s%s", l.prefix, fmt.Sprintf(format, args...), l.formatFields())
+}
+
+func (l *stdMTGLogger) Info(_ string) {}
+
+func (l *stdMTGLogger) InfoError(_ string, _ error) {}
+
+func (l *stdMTGLogger) Warning(msg string) {
+	log.Printf("WARN %s: %s%s", l.prefix, msg, l.formatFields())
+}
+
+func (l *stdMTGLogger) WarningError(msg string, err error) {
+	log.Printf("WARN %s: %s: %v%s", l.prefix, msg, err, l.formatFields())
+}
+
+func (l *stdMTGLogger) Debug(_ string) {}
+
+func (l *stdMTGLogger) DebugError(_ string, _ error) {}
+
 type readyListener struct {
 	net.Listener
-	once  sync.Once
-	ready chan struct{}
+	once    sync.Once
+	ready   chan struct{}
+	totalRx *atomic.Int64
+	totalTx *atomic.Int64
+	deltaRx *atomic.Int64
+	deltaTx *atomic.Int64
 }
 
 func (rl *readyListener) Accept() (net.Conn, error) {
 	rl.once.Do(func() {
 		close(rl.ready)
 	})
-	return rl.Listener.Accept()
+	conn, err := rl.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if rl.totalRx != nil && rl.totalTx != nil && rl.deltaRx != nil && rl.deltaTx != nil {
+		return &countingDualConn{
+			Conn:    essentials.WrapNetConn(conn),
+			totalRx: rl.totalRx,
+			totalTx: rl.totalTx,
+			deltaRx: rl.deltaRx,
+			deltaTx: rl.deltaTx,
+		}, nil
+	}
+	return essentials.WrapNetConn(conn), nil
 }
 
 type listenerInstance struct {
@@ -375,11 +495,11 @@ func (li *listenerInstance) stop() {
 	if ln != nil {
 		_ = ln.Close()
 	}
-	if proxy != nil {
-		proxy.Shutdown()
-	}
 	if done != nil {
 		<-done
+	}
+	if proxy != nil {
+		proxy.Shutdown()
 	}
 }
 
@@ -409,6 +529,20 @@ func (c *countingDualConn) Write(p []byte) (int, error) {
 		c.deltaTx.Add(v)
 	}
 	return n, err
+}
+
+func (c *countingDualConn) CloseRead() error {
+	if c.Conn == nil {
+		return nil
+	}
+	return c.Conn.CloseRead()
+}
+
+func (c *countingDualConn) CloseWrite() error {
+	if c.Conn == nil {
+		return nil
+	}
+	return c.Conn.CloseWrite()
 }
 
 type dualCountingNetwork struct {
@@ -624,19 +758,25 @@ func (m *Manager) Reconcile(inbounds []agenthub.SyncInbound) error {
 			continue
 		}
 
+		frontingPort := settings.DomainFrontingPort
+		if frontingPort == 0 {
+			frontingPort = mtglib.DefaultDomainFrontingPort
+		}
+		frontingHost := strings.TrimSpace(settings.DomainFrontingHost)
+
 		proxy, err := mtglib.NewProxy(mtglib.ProxyOpts{
 			Secret:                   parsedSecret,
 			Network:                  mtgNet,
 			AntiReplayCache:          antireplay.NewNoop(),
 			IPBlocklist:              ipblocklist.NewNoop(),
-			IPAllowlist:              ipblocklist.NewNoop(),
+			IPAllowlist:              allowAllIPList{},
 			EventStream:              &metricsEventStream{activeConns: &inst.activeConns},
-			Logger:                   logger.NewNoopLogger(),
+			Logger:                   newStdMTGLogger(fmt.Sprintf("mtproto[%d]", id)),
 			PreferIP:                 preferIP,
-			DomainFrontingPort:       443,
+			DomainFrontingHost:       frontingHost,
+			DomainFrontingPort:       frontingPort,
 			TolerateTimeSkewness:     5 * time.Second,
 			Concurrency:              concurrency,
-			BufferSize:               16384,
 			AllowFallbackOnUnknownDC: true,
 		})
 		if err != nil {
@@ -661,7 +801,14 @@ func (m *Manager) Reconcile(inbounds []agenthub.SyncInbound) error {
 
 		ready := make(chan struct{})
 		done := make(chan struct{})
-		wrappedLn := &readyListener{Listener: ln, ready: ready}
+		wrappedLn := &readyListener{
+			Listener: ln,
+			ready:    ready,
+			totalRx:  &inst.rxBytes,
+			totalTx:  &inst.txBytes,
+			deltaRx:  &inst.rxBytesDelta,
+			deltaTx:  &inst.txBytesDelta,
+		}
 
 		inst.ln = ln
 		inst.proxy = proxy
