@@ -125,6 +125,9 @@ var sensitiveHeaderNames = map[string]bool{
 	"x-mixgate-signature-256": true,
 	"proxy-authorization":     true,
 	"x-csrf-token":            true,
+	"x-step-up-token":         true,
+	"x-backup-passphrase":     true,
+	"x-mixgate-step-up":       true,
 }
 
 func RedactHeaders(h http.Header) http.Header {
@@ -161,7 +164,8 @@ func redactSensitivePath(path string) string {
 			i++
 			continue
 		}
-		if lower == "bootstrap" && i+2 < len(segments) && (segments[i+1] == "node" || segments[i+1] == "mixel") && segments[i+2] != "" {
+    if (lower == "bootstrap" || lower == "enroll") && i+1 < len(segments) && segments[i+1] != "" && segments[i+1] != "node" && segments[i+1] != "mixel" { segments[i+1] = "[REDACTED]"; i++; continue }
+    if (lower == "bootstrap" || lower == "enroll") && i+2 < len(segments) && (segments[i+1] == "node" || segments[i+1] == "mixel") && segments[i+2] != "" {
 			segments[i+2] = "[REDACTED]"
 			i += 2
 			continue
