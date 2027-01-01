@@ -741,7 +741,13 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
   });
 
   const createKeyMutation = useMutation({
-    mutationFn: api.createAPIKey,
+    mutationFn: ({
+      payload,
+      creds,
+    }: {
+      payload: Parameters<typeof api.createAPIKey>[0];
+      creds: StepUpCreds;
+    }) => api.createAPIKey(payload, creds),
     onSuccess: (res) => {
       setRevealedApiKey(res.raw_key);
       setKeyModalOpen(false);
@@ -922,56 +928,64 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
     onError: (err) => showError(err, t.operationFailed),
   });
 
-  const startTotpSetup = async () => {
+  const startTotpSetup = () => {
     if (totpBusy) return;
-    setTotpBusy(true);
     setFeedback(null);
-    try {
-      const res = await api.setupTOTP();
-      setTotpSecret(res.secret);
-      const dataUrl = await QRCode.toDataURL(res.otpauth_uri, { width: 200, margin: 1 });
-      setTotpQrDataUrl(dataUrl);
-    } catch (err) {
-      showError(err, t.operationFailed);
-    } finally {
-      setTotpBusy(false);
-    }
+    requestStepUp(async (creds) => {
+      setTotpBusy(true);
+      try {
+        const res = await api.setupTOTP(creds);
+        setTotpSecret(res.secret);
+        const dataUrl = await QRCode.toDataURL(res.otpauth_uri, { width: 200, margin: 1 });
+        setTotpQrDataUrl(dataUrl);
+      } catch (err) {
+        showError(err, t.operationFailed);
+      } finally {
+        setTotpBusy(false);
+      }
+    });
   };
 
-  const enableTotp = async (e: React.FormEvent) => {
+  const enableTotp = (e: React.FormEvent) => {
     e.preventDefault();
     if (totpBusy) return;
-    setTotpBusy(true);
     setFeedback(null);
-    try {
-      await api.enableTOTP(totpCode.trim());
-      setTotpSecret('');
-      setTotpQrDataUrl('');
-      setTotpCode('');
-      onAdminUpdated();
-      setFeedback({ type: 'ok', text: t.settings.activate2FA });
-    } catch (err) {
-      showError(err, t.operationFailed);
-    } finally {
-      setTotpBusy(false);
-    }
+    const code = totpCode.trim();
+    requestStepUp(async (creds) => {
+      setTotpBusy(true);
+      try {
+        await api.enableTOTP(code, creds);
+        setTotpSecret('');
+        setTotpQrDataUrl('');
+        setTotpCode('');
+        onAdminUpdated();
+        setFeedback({ type: 'ok', text: t.settings.activate2FA });
+      } catch (err) {
+        showError(err, t.operationFailed);
+      } finally {
+        setTotpBusy(false);
+      }
+    });
   };
 
-  const disableTotp = async (e: React.FormEvent) => {
+  const disableTotp = (e: React.FormEvent) => {
     e.preventDefault();
     if (totpBusy) return;
-    setTotpBusy(true);
     setFeedback(null);
-    try {
-      await api.disableTOTP(totpCode.trim());
-      setTotpCode('');
-      onAdminUpdated();
-      setFeedback({ type: 'ok', text: t.settings.disable2FA });
-    } catch (err) {
-      showError(err, t.operationFailed);
-    } finally {
-      setTotpBusy(false);
-    }
+    const code = totpCode.trim();
+    requestStepUp(async (creds) => {
+      setTotpBusy(true);
+      try {
+        await api.disableTOTP(creds.totpCode ?? code, creds);
+        setTotpCode('');
+        onAdminUpdated();
+        setFeedback({ type: 'ok', text: t.settings.disable2FA });
+      } catch (err) {
+        showError(err, t.operationFailed);
+      } finally {
+        setTotpBusy(false);
+      }
+    });
   };
 
   const settings = settingsQuery.data?.settings;
@@ -3046,14 +3060,19 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             </Button>
             <Button
               onClick={() =>
-                createKeyMutation.mutate({
-                  name: newKeyName.trim(),
-                  admin_id: Number(newKeyAdminId) || currentAdmin.id,
-                  rate_limit_rpm: Math.min(60000, Math.max(1, Math.trunc(Number(newKeyRpm) || 120))),
-                  scopes: newKeyScopes,
-                  expires_at: newKeyExpiry ? `${newKeyExpiry}T23:59:59Z` : undefined,
-                  enabled: true,
-                })
+                requestStepUp((creds) =>
+                  createKeyMutation.mutate({
+                    payload: {
+                      name: newKeyName.trim(),
+                      admin_id: Number(newKeyAdminId) || currentAdmin.id,
+                      rate_limit_rpm: Math.min(60000, Math.max(1, Math.trunc(Number(newKeyRpm) || 120))),
+                      scopes: newKeyScopes,
+                      expires_at: newKeyExpiry ? `${newKeyExpiry}T23:59:59Z` : undefined,
+                      enabled: true,
+                    },
+                    creds,
+                  }),
+                )
               }
               disabled={createKeyMutation.isPending || !newKeyName.trim() || newKeyScopes.length === 0}
             >
@@ -3270,7 +3289,7 @@ export function SettingsPage({ currentAdmin, onAdminUpdated }: SettingsPageProps
             <iframe
               key={`${subPreviewTheme}-${subPreviewLang}-${subPreviewNonce}`}
               title="Subscription Page Preview"
-              sandbox="allow-scripts"
+              sandbox={subPreviewTheme === 'custom' ? '' : 'allow-scripts'}
               src={
                 subPreviewSrcDoc
                   ? undefined

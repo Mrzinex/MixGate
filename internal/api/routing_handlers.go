@@ -115,7 +115,7 @@ func (s *Server) handleUpdateRoutingRule(w http.ResponseWriter, r *http.Request)
 	}
 
 	if admin.Role != models.RoleSuperAdmin && !canAccessInboundID(admin, existing.InboundID, existing.NodeID) {
-		writeError(w, http.StatusForbidden, "permission denied for target node")
+		writeError(w, http.StatusForbidden, "permission denied for target inbound")
 		return
 	}
 
@@ -173,7 +173,7 @@ func (s *Server) handleDeleteRoutingRule(w http.ResponseWriter, r *http.Request)
 	}
 
 	if admin.Role != models.RoleSuperAdmin && !canAccessInboundID(admin, existing.InboundID, existing.NodeID) {
-		writeError(w, http.StatusForbidden, "permission denied for target node")
+		writeError(w, http.StatusForbidden, "permission denied for target inbound")
 		return
 	}
 

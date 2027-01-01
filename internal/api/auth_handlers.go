@@ -28,17 +28,13 @@ type totpCodeRequest struct {
 	Code string `json:"code"`
 }
 
-func loginRateLimitKeys(ip string, username string) (string, string) {
-	userKey := strings.ToLower(strings.TrimSpace(username))
-	if len(userKey) > 128 {
-		userKey = userKey[:128]
-	}
-	return "ip:" + ip, "user:" + userKey
+func loginRateLimitKeys(ip string, adminID int64) (string, string) {
+	return "ip:" + ip, fmt.Sprintf("user:%d", adminID)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := auth.ClientIP(r)
-	ipKey, _ := loginRateLimitKeys(ip, "")
+	ipKey, _ := loginRateLimitKeys(ip, 0)
 	if blocked, retryAfter := s.limiter.IsBlocked(ipKey); blocked {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(retryAfter.Seconds())+1))
 		writeError(w, http.StatusTooManyRequests, "too many failed attempts; try again later")
@@ -56,11 +52,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	usernameForLimit := strings.TrimSpace(req.Username)
-	if usernameForLimit == "" {
-		usernameForLimit = routeAdmin.Username
-	}
-	ipKey, userKey := loginRateLimitKeys(ip, usernameForLimit)
+	ipKey, userKey := loginRateLimitKeys(ip, routeAdmin.ID)
 	if blocked, retryAfter := s.limiter.IsBlockedAny(ipKey, userKey); blocked {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(retryAfter.Seconds())+1))
 		writeError(w, http.StatusTooManyRequests, "too many failed attempts; try again later")
@@ -285,10 +277,46 @@ func (s *Server) revokeOtherSessionsAndReissue(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// verifyTOTPCodeRateLimited combines the PR's per-IP/per-user rate limiting
+// with upstream's single-use (anti-replay) verification. Callers pass a
+// scope distinct from the login/step-up scope ("admin:<id>") and from each
+// other, so the same code can satisfy step-up and then this check once,
+// while a replay of either request is rejected.
+func (s *Server) verifyTOTPCodeRateLimited(w http.ResponseWriter, r *http.Request, admin *models.Admin, secret string, code string, scope string) bool {
+	ip := auth.ClientIP(r)
+	ipKey := "totp:ip:" + ip
+	userKey := fmt.Sprintf("totp:user:%d", admin.ID)
+	if blocked, retryAfter := s.limiter.IsBlockedAny(ipKey, userKey); blocked {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(retryAfter.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "too many failed verification attempts; try again later")
+		return false
+	}
+	if !auth.VerifyTOTPCodeOnce(secret, code, time.Now().UTC(), scope) {
+		banned, banDur := s.limiter.RecordFailureAll(ipKey, userKey)
+		adminID := admin.ID
+		_ = s.store.InsertAuditLog(r.Context(), &adminID, "auth.totp_verify_failed", "admin", fmt.Sprintf("%d", admin.ID), ip, map[string]any{
+			"path":   r.URL.Path,
+			"banned": banned,
+		})
+		if banned {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", int(banDur.Seconds())+1))
+			writeError(w, http.StatusTooManyRequests, "too many failed verification attempts; temporarily banned")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "invalid verification code")
+		return false
+	}
+	s.limiter.ResetAll(ipKey, userKey)
+	return true
+}
+
 func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request) {
 	admin, ok := middleware.AuthAdminFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if !s.requireStepUp(w, r) {
 		return
 	}
 	if admin.TOTPEnabled {
@@ -325,6 +353,9 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	if !s.requireStepUp(w, r) {
+		return
+	}
 
 	var req totpCodeRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -343,8 +374,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !auth.VerifyTOTPCodeOnce(secret, req.Code, time.Now().UTC(), fmt.Sprintf("admin:%d", admin.ID)) {
-		writeError(w, http.StatusBadRequest, "invalid verification code")
+	if !s.verifyTOTPCodeRateLimited(w, r, admin, secret, req.Code, fmt.Sprintf("admin:%d:totp-enable", admin.ID)) {
 		return
 	}
 
@@ -363,6 +393,9 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	if !s.requireStepUp(w, r) {
+		return
+	}
 
 	var req totpCodeRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -376,8 +409,11 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		secret, err := s.store.Encryptor().Decrypt(admin.TOTPSecretEnc)
-		if err != nil || !auth.VerifyTOTPCodeOnce(secret, req.Code, time.Now().UTC(), fmt.Sprintf("admin:%d", admin.ID)) {
-			writeError(w, http.StatusBadRequest, "invalid verification code")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read totp secret")
+			return
+		}
+		if !s.verifyTOTPCodeRateLimited(w, r, admin, secret, req.Code, fmt.Sprintf("admin:%d:totp-disable", admin.ID)) {
 			return
 		}
 	}
